@@ -154,17 +154,25 @@ def measure(apk, port):
         adb('uninstall', PACKAGE)
 
 
-previous, current = map(Path, sys.argv[1:])
-if not previous.is_file():
-    raise SystemExit('The previously tested APK was unavailable.')
+def compare(previous, current):
+    if not previous.is_file():
+        raise RuntimeError('The previously tested APK was unavailable.')
+    with catalog_server() as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_port
+        try:
+            adb('reverse', f'tcp:{port}', f'tcp:{port}')
+            for label, apk in [('Before', previous), ('After', current)]:
+                print(f'::notice title=Navigation benchmark {label}::{measure(apk, port)}', flush=True)
+        finally:
+            server.shutdown()
 
-with catalog_server() as server:
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    port = server.server_port
+
+if __name__ == '__main__':
     try:
-        adb('reverse', f'tcp:{port}', f'tcp:{port}')
-        for label, apk in [('Before', previous), ('After', current)]:
-            print(f'::notice title=Navigation benchmark {label}::{measure(apk, port)}', flush=True)
-    finally:
-        server.shutdown()
+        compare(*map(Path, sys.argv[1:]))
+    except Exception as error:
+        message = str(error).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f'::warning title=Navigation benchmark unavailable::{message}', flush=True)
+        raise

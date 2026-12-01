@@ -127,6 +127,28 @@ jobs:
           unzip -tq "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
 
+      - name: Install Android 16 emulator components
+        if: env.BENCHMARK_ANDROID_NAVIGATION == 'true'
+        run: |
+          packages=(
+            'build-tools;37.0.0'
+            'platforms;android-36'
+            emulator
+            'system-images;android-36;google_apis;x86_64'
+          )
+          for package in "${packages[@]}"; do
+            for attempt in 1 2 3; do
+              if sdkmanager --sdk_root="$ANDROID_HOME" --install "$package"; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error title=Emulator SDK setup::Could not install $package after $attempt attempts."
+                exit 1
+              fi
+              sleep 5
+            done
+          done
+
       - name: Test clean installation and launch on Android 16
         if: env.VERIFY_ANDROID_INSTALL == 'true'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -135,7 +157,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disk-size: 4096M
-          disable-animations: ${{ env.BENCHMARK_ANDROID_NAVIGATION == 'true' && 'false' || 'true' }}
+          disable-animations: true
           script: bash .github/scripts/verify-full-debug-install.sh androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk "$RUNNER_TEMP/reported-full-debug/androidApp-full-debug.apk"
 
       - name: Upload debug APK

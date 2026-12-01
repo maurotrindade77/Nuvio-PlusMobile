@@ -6,6 +6,8 @@ reported_apk=$2
 package=com.nuviodebug.com
 reported_sha256=fab21c8652625ff949c1fccb3938ac4ff01b7d2c2836cd24f4d242add19e852a
 
+trap 'echo "::error title=FullDebug installation::Command failed at line $LINENO: $BASH_COMMAND"' ERR
+
 if adb shell pm path "$package" | grep -q '^package:'; then
     echo 'Expected a clean emulator without Nuvio Debug installed' >&2
     exit 1
@@ -42,6 +44,10 @@ echo '::notice title=FullDebug installation::Android 16 accepted a clean install
 
 if [[ "${BENCHMARK_ANDROID_NAVIGATION:-false}" == true ]]; then
     adb uninstall "$package"
-    python3 .github/scripts/measure-navigation.py "$reported_apk" "$apk" ||
-        echo '::warning title=Navigation benchmark unavailable::The automated frame comparison did not finish.'
+    for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+        adb shell settings put global "$setting" 1
+    done
+    if ! python3 .github/scripts/measure-navigation.py "$reported_apk" "$apk"; then
+        echo 'The navigation comparison did not finish. See the benchmark annotation for details.'
+    fi
 fi

@@ -5,11 +5,11 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
-import com.nuvio.app.core.network.IPv4FirstDns
+import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import com.nuvio.app.core.network.withAppDns
 import okhttp3.OkHttpClient
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -46,7 +46,7 @@ internal object PlayerPlaybackNetworking {
 
     internal val playbackHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .dns(IPv4FirstDns())
+            .withAppDns(preferIpv4 = true)
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier(playbackHostnameVerifier)
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -125,7 +125,7 @@ internal object PlayerPlaybackNetworking {
         range: String? = null,
     ): HttpURLConnection {
         val mergedHeaders = withDefaultUserAgent(headers)
-        return (URL(url).openConnection() as HttpURLConnection).apply {
+        return AppDns.openConnection(url) { playbackHttpClient }.apply {
             if (this is HttpsURLConnection) {
                 sslSocketFactory = sslContext.socketFactory
                 hostnameVerifier = playbackHostnameVerifier

@@ -61,6 +61,11 @@ internal enum class SettingsPage(
         category = SettingsCategory.Look,
         parentPage = Root,
     ),
+    Network(
+        titleRes = Res.string.dns_settings_network,
+        category = SettingsCategory.System,
+        parentPage = Root,
+    ),
     About(
         titleRes = Res.string.compose_settings_category_about,
         category = SettingsCategory.System,
@@ -269,6 +274,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.Playback -> Icons.Rounded.PlayArrow
         SettingsPage.Appearance -> Icons.Default.Palette
         SettingsPage.Layout -> Icons.Default.GridView
+        SettingsPage.Network -> Icons.Default.NetworkCheck
         SettingsPage.About -> Icons.Default.Info
         SettingsPage.Streams -> Icons.AutoMirrored.Filled.ViewList
         SettingsPage.Advanced -> Icons.Default.Build

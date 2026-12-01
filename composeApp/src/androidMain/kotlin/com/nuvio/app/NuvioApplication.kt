@@ -1,6 +1,7 @@
 package com.nuvio.app
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -11,7 +12,10 @@ import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.network.withAppDns
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
 import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
@@ -25,6 +29,14 @@ import io.ktor.client.engine.okhttp.OkHttp
  * before MainActivity.onCreate, and interceptors registered later are ignored.
  */
 class NuvioApplication : Application(), SingletonImageLoader.Factory {
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        AppDns.initialize(base)
+        if (AppDns.activeCloudflare) {
+            SupabaseProvider.httpEngineFactory = { OkHttp.create { config { withAppDns() } } }
+        }
+    }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {
         return ImageLoader.Builder(context)
@@ -41,6 +53,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                         httpClient = {
                             HttpClient(OkHttp) {
                                 engine {
+                                    config { withAppDns() }
                                     addInterceptor(NetworkErrorInterceptor())
                                 }
                             }

@@ -22,6 +22,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.Operation
 import androidx.work.WorkManager
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import com.nuvio.app.core.network.withAppDns
 import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.features.settings.AppIconPlatform
 import io.ktor.client.HttpClient
@@ -63,6 +64,7 @@ internal actual object EpisodeReleaseNotificationPlatform {
                 socketTimeoutMillis = 15_000
             }
             engine {
+                config { withAppDns() }
                 addInterceptor(NetworkErrorInterceptor())
             }
         }

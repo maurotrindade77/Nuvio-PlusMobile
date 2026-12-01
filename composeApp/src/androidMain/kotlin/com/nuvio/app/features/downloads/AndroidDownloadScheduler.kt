@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.nuvio.app.core.network.AppDns
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -146,7 +147,9 @@ internal class AndroidDownloadScheduler(val context: Context) {
         val client = if (network != null) {
             downloadHttpClient.newBuilder()
                 .socketFactory(network.socketFactory)
-                .dns { network.getAllByName(it).toList() }
+                .apply {
+                    if (!AppDns.activeCloudflare) dns { network.getAllByName(it).toList() }
+                }
                 .connectionPool(ConnectionPool())
                 .build()
         } else downloadHttpClient

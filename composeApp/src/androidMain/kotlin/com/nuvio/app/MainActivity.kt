@@ -2,6 +2,9 @@ package com.nuvio.app
 
 import android.content.Intent
 import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import com.nuvio.app.features.settings.AndroidDnsSettings
+import com.nuvio.app.features.settings.LocalNetworkSettingsContent
 import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncPreferencesAndroid
 import android.os.Bundle
@@ -155,7 +158,11 @@ open class MainActivity : AppCompatActivity() {
         handleIncomingAppIntent(intent)
 
         setContent {
-            App()
+            CompositionLocalProvider(LocalNetworkSettingsContent provides { isTablet ->
+                AndroidDnsSettings(isTablet)
+            }) {
+                App()
+            }
         }
     }
 

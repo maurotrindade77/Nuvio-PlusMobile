@@ -19,10 +19,9 @@ import android.os.SystemClock
 import android.util.Log
 import com.nuvio.app.R
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.network.AppDns
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -461,7 +460,7 @@ private fun buildContentIntent(context: Context): PendingIntent? {
 }
 
 private fun downloadArtwork(urlString: String): Bitmap? {
-    val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+    val connection = AppDns.openConnection(urlString).apply {
         connectTimeout = 10_000
         readTimeout = 15_000
         instanceFollowRedirects = true

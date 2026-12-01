@@ -7,8 +7,10 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import com.nuvio.app.core.auth.findCause
+import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.features.usenet.UsenetPlayback
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.dns_resolution_error
 import nuvio.composeapp.generated.resources.player_error_source_invalid_content
 import nuvio.composeapp.generated.resources.player_error_stream_blocked
 import nuvio.composeapp.generated.resources.player_error_stream_expired
@@ -54,6 +56,9 @@ internal fun PlaybackException.findInvalidResponseCodeException(): HttpDataSourc
 /** The error screen text for an ExoPlayer failure. */
 @OptIn(UnstableApi::class)
 internal suspend fun PlaybackException.toDisplayMessage(): String {
+    if (findCause<CloudflareDns.LookupFailure>() != null) {
+        return getString(Res.string.dns_resolution_error)
+    }
     val responseException = findInvalidResponseCodeException()
     if (responseException != null) {
         val code = responseException.responseCode

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.usenet
 
+import com.nuvio.app.core.network.withAppDns
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
@@ -452,7 +453,7 @@ internal class NntpProviderTuner(
         }
 
         private val http by lazy {
-            OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+            OkHttpClient.Builder().withAppDns().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         }
 
         fun downloadTestArticles(): List<String> {

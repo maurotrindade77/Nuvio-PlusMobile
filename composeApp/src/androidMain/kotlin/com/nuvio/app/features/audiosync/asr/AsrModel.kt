@@ -2,6 +2,7 @@ package com.nuvio.app.features.audiosync.asr
 
 import android.content.Context
 import android.net.ConnectivityManager
+import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.audiosync.SpeechModelActions
 import com.nuvio.app.features.audiosync.SpeechModelState
 import com.nuvio.app.features.audiosync.SubtitleSyncStatus
@@ -153,7 +154,7 @@ object AsrModel {
             var redirects = 0
             // HttpURLConnection does not follow cross-host redirects (GitHub release or Hugging Face -> CDN).
             while (true) {
-                val current = (location.openConnection() as HttpURLConnection).apply {
+                val current = AppDns.openConnection(location.toString()).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = 30_000

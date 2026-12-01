@@ -14,6 +14,7 @@ internal actual fun createApiHttpClient(): HttpClient = HttpClient(OkHttp) {
     }
     engine {
         config {
+            withAppDns()
             followRedirects(false)
             followSslRedirects(false)
             retryOnConnectionFailure(false)

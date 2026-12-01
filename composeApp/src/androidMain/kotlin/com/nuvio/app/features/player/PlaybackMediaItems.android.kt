@@ -3,14 +3,13 @@ package com.nuvio.app.features.player
 import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.MediaItem
+import com.nuvio.app.core.network.AppDns
 import androidx.media3.common.MimeTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLDecoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -295,7 +294,7 @@ internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
     val methods = listOf("HEAD", "GET")
     methods.forEach { method ->
         runCatching {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            val connection = AppDns.openConnection(url).apply {
                 requestMethod = method
                 connectTimeout = 3_000
                 readTimeout = 3_000

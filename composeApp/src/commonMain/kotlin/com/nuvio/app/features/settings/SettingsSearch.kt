@@ -236,6 +236,24 @@ internal fun settingsSearchEntries(
             section = pageTitles.getValue(section.page),
         )
     }
+    if (!isIos) {
+        addPage(
+            page = SettingsPage.Network,
+            key = "network",
+            title = pageTitles.getValue(SettingsPage.Network),
+            description = stringResource(Res.string.dns_network_subtitle),
+            category = advancedCategory,
+        )
+        addRow(
+            page = SettingsPage.Network,
+            key = "cloudflare-dns",
+            title = stringResource(Res.string.dns_cloudflare),
+            description = stringResource(Res.string.dns_test_title),
+            pageLabel = pageTitles.getValue(SettingsPage.Network),
+            section = pageTitles.getValue(SettingsPage.Network),
+            category = advancedCategory,
+        )
+    }
     addPage(
         page = SettingsPage.Advanced,
         key = "advanced",

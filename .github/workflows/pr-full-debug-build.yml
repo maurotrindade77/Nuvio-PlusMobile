@@ -4,6 +4,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
+  push:
+    branches: [android-cloudflare-dns]
   workflow_dispatch:
 
 permissions:
@@ -15,8 +17,14 @@ concurrency:
 
 jobs:
   full-debug-build:
-    name: Build fullDebug APK
+    name: Build ${{ matrix.distribution }} debug APK
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: ${{ fromJSON(github.ref_name == 'android-cloudflare-dns' && '["full", "playstore"]' || '["full"]') }}
+    env:
+      DISTRIBUTION: ${{ matrix.distribution }}
 
     steps:
       - name: Checkout
@@ -26,7 +34,10 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: ${{ github.ref_name == 'android-cloudflare-dns' && '21' || '17' }}
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37.1' 'platforms;android-37.0' 'build-tools;36.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -42,13 +53,42 @@ jobs:
             touch local.properties
           fi
 
-      - name: Build fullDebug APK
-        run: ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+      - name: Build debug APK
+        run: |
+          ./gradlew ":androidApp:assemble${DISTRIBUTION^}Debug" \
+            -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
+            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
 
-      - name: Upload fullDebug APK
+      - name: Run Android DNS tests
+        if: github.ref_name == 'android-cloudflare-dns'
+        run: |
+          ./gradlew :composeApp:testAndroidHostTest \
+            --tests 'com.nuvio.app.core.network.CloudflareDns*' \
+            --tests 'com.nuvio.app.core.network.DnsHttpConnectionTest' \
+            --tests 'com.nuvio.app.features.settings.AndroidDnsSettingsTest' \
+            -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
+            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
+
+      - name: Verify debug APK
+        run: |
+          apk="androidApp/build/outputs/apk/${DISTRIBUTION}/debug/androidApp-${DISTRIBUTION}-debug.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" | sed -n '/^package:/p; /^native-code:/p'
+          sha256sum "$apk"
+
+      - name: Upload debug APK
+        id: upload
         uses: actions/upload-artifact@v7
         with:
-          path: androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+          path: androidApp/build/outputs/apk/${{ matrix.distribution }}/debug/androidApp-${{ matrix.distribution }}-debug.apk
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+      - name: Link debug APK
+        env:
+          APK_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: printf '[Download %s debug APK](%s)\n' "$DISTRIBUTION" "$APK_URL" >> "$GITHUB_STEP_SUMMARY"

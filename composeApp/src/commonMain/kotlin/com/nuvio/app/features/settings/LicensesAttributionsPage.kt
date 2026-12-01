@@ -49,6 +49,7 @@ private const val TorboxUrl = "https://torbox.app"
 private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
 private const val NuvioRepositoryUrl = "https://github.com/NuvioMedia/NuvioMobile"
+private const val NativeLegacyDnsUrl = "https://github.com/maurotrindade77/nuvio-plus/tree/8425838a2331fac9e5008087f24946d2f23cd23e/docs/features/dns-cloudflare"
 private const val MpvKitUrl = "https://github.com/mpvkit/MPVKit"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val SherpaOnnxUrl = "https://github.com/k2-fsa/sherpa-onnx"
@@ -111,6 +112,18 @@ private fun LicensesAttributionsBody(
                 item = appLicenseItem(),
                 isTablet = isTablet,
             )
+            if (!isIos) {
+                PlainStackDivider()
+                LicenseRow(
+                    item = LicenseItem(
+                        titleRes = Res.string.dns_cloudflare,
+                        bodyRes = Res.string.dns_license_attribution,
+                        licenseRes = Res.string.settings_licenses_attributions_nuvio_license,
+                        link = NativeLegacyDnsUrl,
+                    ),
+                    isTablet = isTablet,
+                )
+            }
         }
 
         PlainSettingsStack(

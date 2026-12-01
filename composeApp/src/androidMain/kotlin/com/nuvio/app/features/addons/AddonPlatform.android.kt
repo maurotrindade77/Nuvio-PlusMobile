@@ -2,17 +2,19 @@ package com.nuvio.app.features.addons
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.nuvio.app.core.auth.findCause
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
-import com.nuvio.app.core.network.IPv4FirstDns
+import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import com.nuvio.app.core.network.withAppDns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.dns_resolution_error
 import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
 import org.jetbrains.compose.resources.getString
@@ -104,7 +106,7 @@ internal object AddonHttpClientProvider {
 
 private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
     OkHttpClient.Builder()
-        .dns(IPv4FirstDns())
+        .withAppDns(preferIpv4 = true)
         .connectTimeout(60, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
@@ -203,15 +205,19 @@ private suspend fun executeTextRequest(
         builder.method(normalizedMethod, null)
     }.build()
 
-    AddonHttpClientProvider.get().newCall(request).execute().use { response ->
-        val payload = readResponseBody(response.body)
-        if (!response.isSuccessful) {
-            error(runBlocking { getString(Res.string.network_request_failed_http, response.code) })
+    try {
+        AddonHttpClientProvider.get().newCall(request).execute().use { response ->
+            val payload = readResponseBody(response.body)
+            if (!response.isSuccessful) {
+                error(getString(Res.string.network_request_failed_http, response.code))
+            }
+            if (payload.isBlank()) {
+                throw IllegalStateException(getString(Res.string.network_empty_response_body))
+            }
+            payload
         }
-        if (payload.isBlank()) {
-            throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
-        }
-        payload
+    } catch (error: IOException) {
+        throw error.localizedDnsFailure()
     }
 }
 
@@ -324,8 +330,15 @@ actual suspend fun httpRequestRaw(
             }
         } catch (error: IOException) {
             if (call.isCanceled()) throw CancellationException("Cancelled HTTP request", error)
-            throw error
+            throw error.localizedDnsFailure()
         } finally {
             cancelHandle?.dispose()
         }
+    }
+
+private suspend fun IOException.localizedDnsFailure(): IOException =
+    if (findCause<CloudflareDns.LookupFailure>() != null) {
+        IOException(getString(Res.string.dns_resolution_error), this)
+    } else {
+        this
     }

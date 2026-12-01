@@ -143,6 +143,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val videoModifier = if (fold != null) Modifier.fillMaxWidth().height(fold.top) else Modifier.fillMaxSize()
     val panelModifier = if (fold != null) Modifier.fillMaxSize().padding(top = fold.bottom) else Modifier.fillMaxSize()
     val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
+    val cloudflareError = if (isIos) null else stringResource(Res.string.dns_resolution_error)
     val keyFocusRequester = remember { FocusRequester() }
     LaunchedEffect(keyFocusRequester) {
         keyFocusRequester.requestFocus()
@@ -263,25 +264,20 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
-                        if (message != null && tryRefreshExpiredLinkAfterError(message)) {
-                            return@PlatformPlayerSurface
-                        }
-                        if (message != null && tryNextUsenetReleaseAfterError(message)) {
-                            return@PlatformPlayerSurface
-                        }
-                        if (message != null && tryFallbackToNextSourceAfterError(message)) {
-                            return@PlatformPlayerSurface
-                        }
-                        // Engine failover is decided here, driven by its own player setting;
-                        // the engine's own decoder/MIME retries have already been tried.
-                        if (message != null && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
-                            return@PlatformPlayerSurface
+                        val sourceFailure = message != null && message != cloudflareError
+                        if (sourceFailure) {
+                            if (tryRefreshExpiredLinkAfterError(message) ||
+                                tryNextUsenetReleaseAfterError(message) ||
+                                tryFallbackToNextSourceAfterError(message) ||
+                                // Engine failover runs after the engine's decoder and MIME retries.
+                                maybeFailoverPlaybackEngine(resolvedAutoEngine)
+                            ) return@PlatformPlayerSurface
                         }
                         errorMessage = message
                         if (message != null) {
                             scrubbingPositionMs = null
                             controlsVisible = !playerControlsLocked
-                            removeFailedStreamFromCache()
+                            if (sourceFailure) removeFailedStreamFromCache()
                         }
                     },
                 )

@@ -2,7 +2,7 @@ package com.nuvio.app.features.player
 
 import android.util.Log
 import androidx.media3.common.MimeTypes
-import com.nuvio.app.core.network.IPv4FirstDns
+import com.nuvio.app.core.network.withAppDns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -62,7 +62,7 @@ internal object MatroskaChapterLoader {
     }
 
     private val httpClient = OkHttpClient.Builder()
-        .dns(IPv4FirstDns())
+        .withAppDns(preferIpv4 = true)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)

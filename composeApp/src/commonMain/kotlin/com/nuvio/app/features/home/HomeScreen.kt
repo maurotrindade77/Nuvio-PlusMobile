@@ -225,44 +225,28 @@ fun HomeScreen(
         if (progressProviderOwnsCompletedHistory) emptyList() else watchedUiState.items
     }
 
-    val effectiveWatchProgressEntries = remember(
-        watchProgressUiState.entries,
-        watchProgressUiState.hiddenContentIds,
-        continueWatchingCutoffEpochMs,
-    ) {
-        val droppedShows = HashMap<String, Boolean>()
-        val visibleProviderEntries = watchProgressUiState.entries.filterNot { entry ->
-            entry.parentMetaId in watchProgressUiState.hiddenContentIds ||
-                droppedShows.getOrPut(entry.parentMetaId) {
-                    WatchProgressRepository.isDroppedShow(entry.parentMetaId)
-                }
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    val historyRequest = HomeWatchHistoryRequest(
+        progressEntries = watchProgressUiState.entries,
+        hiddenContentIds = watchProgressUiState.hiddenContentIds,
+        watchedItems = nextUpWatchedItems,
+        providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
+        preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
+        cutoffEpochMs = continueWatchingCutoffEpochMs,
+    )
+    var preparedHistory by remember(activeProfileId, effectiveWatchProgressSource) {
+        mutableStateOf<Pair<HomeWatchHistoryRequest, HomeWatchHistory>?>(null)
+    }
+    ScreenActivityEffect(historyRequest, activeProfileId, effectiveWatchProgressSource) { active ->
+        if (active && preparedHistory?.first != historyRequest) {
+            val history = withContext(Dispatchers.Default) { historyRequest.build() }
+            preparedHistory = historyRequest to history
         }
-        filterEntriesForContinueWatchingWindow(
-            entries = visibleProviderEntries,
-            cutoffEpochMs = continueWatchingCutoffEpochMs,
-        )
     }
-
-    val allNextUpSeedCandidates = remember(
-        watchProgressUiState.entries,
-        watchProgressUiState.hiddenContentIds,
-        nextUpWatchedItems,
-        progressProviderOwnsCompletedHistory,
-        continueWatchingPreferences.upNextFromFurthestEpisode,
-    ) {
-        buildHomeNextUpSeedCandidates(
-            progressEntries = watchProgressUiState.entries,
-            watchedItems = nextUpWatchedItems,
-            providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
-            preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
-            nowEpochMs = WatchProgressClock.nowEpochMs(),
-            shouldUseProgressSeed = WatchProgressRepository::shouldUseAsNextUpSeed,
-            isContentHidden = { contentId ->
-                contentId in watchProgressUiState.hiddenContentIds ||
-                    WatchProgressRepository.isDroppedShow(contentId)
-            },
-        )
-    }
+    val historyReady = preparedHistory?.first == historyRequest
+    val watchHistory = preparedHistory?.second
+    val allNextUpSeedCandidates = watchHistory?.nextUpSeeds.orEmpty()
 
     val recentNextUpSeedCandidates = remember(
         allNextUpSeedCandidates,
@@ -284,15 +268,7 @@ fun HomeScreen(
         }.toMap()
     }
 
-    val visibleContinueWatchingEntries = remember(effectiveWatchProgressEntries) {
-        effectiveWatchProgressEntries.continueWatchingEntries(limit = HomeContinueWatchingMaxRecentProgressItems)
-    }
-
-    val watchProgressSeedKey = remember(watchProgressUiState.entries) {
-        watchProgressUiState.entries.map { entry ->
-            Triple(entry.parentMetaId, entry.seasonNumber, entry.episodeNumber)
-        }
-    }
+    val visibleContinueWatchingEntries = watchHistory?.visibleEntries.orEmpty()
 
     ScreenActivityEffect(visibleContinueWatchingEntries) { active ->
         if (!active) return@ScreenActivityEffect
@@ -327,8 +303,6 @@ fun HomeScreen(
             candidate.content.id !in nextUpSuppressedSeriesIds
         }
     }
-    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
-    val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
     var hasUserScrolledContinueWatching by remember(activeProfileId) { mutableStateOf(false) }
     var hasUserScrolledUpcoming by remember(activeProfileId) { mutableStateOf(false) }
@@ -380,12 +354,13 @@ fun HomeScreen(
         cachedSnapshots.first.map(::CachedNextUpRelease)
     }
     val shouldValidateMissingNextUpSeeds = remember(
+        historyReady,
         watchProgressUiState.hasLoadedRemoteProgress,
         watchedUiState.isLoaded,
         watchedUiState.hasLoadedRemoteItems,
         progressProviderOwnsCompletedHistory,
     ) {
-        isHomeNextUpSeedSourceLoaded(
+        historyReady && isHomeNextUpSeedSourceLoaded(
             providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
             hasLoadedRemoteProgress = watchProgressUiState.hasLoadedRemoteProgress,
             hasLoadedWatchedItems = watchedUiState.isLoaded,
@@ -627,7 +602,8 @@ fun HomeScreen(
         continueWatchingPreferences.showUnairedNextUp,
         continueWatchingPreferences.upNextFromFurthestEpisode,
         continueWatchingPreferences.dismissedNextUpKeys,
-        watchProgressSeedKey,
+        historyReady,
+        watchHistory,
         visibleContinueWatchingEntries,
         nextUpWatchedItems,
         watchedUiState.isLoaded,
@@ -637,7 +613,9 @@ fun HomeScreen(
         effectiveWatchProgressSource,
         cwCacheGeneration,
     ) { active ->
-        if (!active || preparedProjectionGeneration != cachedProjectionGeneration) return@ScreenActivityEffect
+        if (!active || !historyReady || preparedProjectionGeneration != cachedProjectionGeneration) {
+            return@ScreenActivityEffect
+        }
         if (
             !isHomeNextUpSeedSourceLoaded(
                 providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
@@ -1309,6 +1287,41 @@ internal fun filterHomeNextUpCandidatesForContinueWatchingWindow(
 ): List<CompletedSeriesCandidate> = cutoffEpochMs
     ?.let { cutoff -> candidates.filter { candidate -> candidate.markedAtEpochMs >= cutoff } }
     ?: candidates
+
+private data class HomeWatchHistoryRequest(
+    val progressEntries: List<WatchProgressEntry>,
+    val hiddenContentIds: Set<String>,
+    val watchedItems: List<WatchedItem>,
+    val providerOwnsCompletedHistory: Boolean,
+    val preferFurthestEpisode: Boolean,
+    val cutoffEpochMs: Long?,
+) {
+    fun build(): HomeWatchHistory {
+        val droppedShows = mutableMapOf<String, Boolean>()
+        val isHidden: (String) -> Boolean = { id ->
+            id in hiddenContentIds || droppedShows.getOrPut(id) { WatchProgressRepository.isDroppedShow(id) }
+        }
+        val visibleEntries = filterEntriesForContinueWatchingWindow(
+            entries = progressEntries.filterNot { isHidden(it.parentMetaId) },
+            cutoffEpochMs = cutoffEpochMs,
+        ).continueWatchingEntries(limit = HomeContinueWatchingMaxRecentProgressItems)
+        val nextUpSeeds = buildHomeNextUpSeedCandidates(
+            progressEntries = progressEntries,
+            watchedItems = watchedItems,
+            providerOwnsCompletedHistory = providerOwnsCompletedHistory,
+            preferFurthestEpisode = preferFurthestEpisode,
+            nowEpochMs = WatchProgressClock.nowEpochMs(),
+            shouldUseProgressSeed = WatchProgressRepository::shouldUseAsNextUpSeed,
+            isContentHidden = isHidden,
+        )
+        return HomeWatchHistory(visibleEntries, nextUpSeeds)
+    }
+}
+
+private data class HomeWatchHistory(
+    val visibleEntries: List<WatchProgressEntry>,
+    val nextUpSeeds: List<CompletedSeriesCandidate>,
+)
 
 internal fun buildHomeNextUpSeedCandidates(
     progressEntries: List<WatchProgressEntry>,

@@ -95,9 +95,11 @@ import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.core.poster.CustomPosterScreen
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.withCustomPosterUrl
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -187,59 +189,42 @@ fun LibraryScreen(
     }
     val providerOrders = rememberLibraryProviderOrders(uiState.sourceMode, orderListKeys, effectiveSortOption)
     val visibleSortOption = if (providerOrders.failed) LibrarySortOption.DEFAULT else effectiveSortOption
-    val sortedSections = remember(uiState.sections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
-        if (sourceMode == LibraryViewMode.Saved && displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
-            sortLibrarySections(
-                sections = uiState.sections,
-                selected = visibleSortOption,
-                sourceMode = uiState.sourceMode,
-                providerOrders = providerOrders.ranks,
-            )
-        } else {
-            emptyList()
+    val presentationRequest = if (sourceMode == LibraryViewMode.Saved && uiState.sections.isNotEmpty()) {
+        val settings = displaySettings
+        val vertical = settings.layoutMode == LibraryLayoutMode.VERTICAL
+        LibraryPresentationRequest(
+            sections = uiState.sections,
+            sourceMode = uiState.sourceMode,
+            layoutMode = settings.layoutMode,
+            sortOption = visibleSortOption,
+            providerOrders = providerOrders.ranks,
+            selectedSection = settings.selectedSectionKey.takeIf { vertical },
+            selectedType = settings.selectedType.takeIf { vertical },
+            selectedGenre = libraryGenre.takeIf { vertical },
+            selectedYear = libraryYear.takeIf { vertical },
+            watchedFilter = if (vertical) libraryWatchedFilter else LibraryWatchedFilter.ALL,
+            watchedKeys = if (vertical && libraryWatchedFilter != LibraryWatchedFilter.ALL) watchedUiState.watchedKeys else emptySet(),
+            fullyWatchedSeriesKeys = if (vertical && libraryWatchedFilter != LibraryWatchedFilter.ALL) fullyWatchedSeriesKeys else emptySet(),
+        )
+    } else {
+        null
+    }
+    val activeProfileId = ProfileRepository.activeProfileId
+    var preparedPresentation by remember(activeProfileId) {
+        mutableStateOf<Pair<LibraryPresentationRequest, LibraryPresentation>?>(null)
+    }
+    ScreenActivityEffect(presentationRequest, activeProfileId) { active ->
+        if (active && presentationRequest != null && preparedPresentation?.first != presentationRequest) {
+            val presentation = withContext(Dispatchers.Default) { presentationRequest.build() }
+            preparedPresentation = presentationRequest to presentation
         }
     }
-    val verticalProjection = remember(
-        uiState.sections,
-        uiState.sourceMode,
-        libraryGenre,
-        libraryYear,
-        libraryWatchedFilter,
-        watchedUiState.watchedKeys,
-        fullyWatchedSeriesKeys,
-        displaySettings,
-        sourceMode,
-        providerOrders,
-    ) {
-        if (sourceMode == LibraryViewMode.Saved && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
-            buildLibraryVerticalProjection(
-                sections = uiState.sections,
-                sourceMode = uiState.sourceMode,
-                selectedSectionKey = displaySettings.selectedSectionKey,
-                selectedType = displaySettings.selectedType,
-                sortOption = visibleSortOption,
-                providerOrders = providerOrders.ranks,
-                selectedGenre = libraryGenre,
-                selectedYear = libraryYear,
-                watchedFilter = libraryWatchedFilter,
-                isWatched = { item ->
-                    WatchingState.isPosterWatched(
-                        watchedKeys = watchedUiState.watchedKeys,
-                        item = item.toMetaPreview(),
-                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    )
-                },
-            )
-        } else {
-            LibraryVerticalProjection(
-                availableSections = emptyList(),
-                selectedSectionKey = null,
-                availableTypes = emptyList(),
-                selectedType = null,
-                entries = emptyList(),
-            )
-        }
-    }
+    val presentation = preparedPresentation?.takeIf { (request, _) ->
+        presentationRequest != null && request.layoutMode == presentationRequest.layoutMode &&
+            request.sourceMode == presentationRequest.sourceMode
+    }?.second
+    val sortedSections = presentation?.horizontal.orEmpty()
+    val verticalProjection = presentation?.vertical ?: EmptyVerticalProjection
     val retryLibraryLoad: () -> Unit = {
         NetworkStatusRepository.requestRefresh(force = true)
         coroutineScope.launch {
@@ -444,7 +429,8 @@ fun LibraryScreen(
                 )
             } else {
                 when {
-                    !uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty()) -> {
+                    !uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty()) ||
+                        (presentationRequest != null && presentation == null) -> {
                         if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
                             libraryVerticalSkeletonItems(gridColumns)
                         } else {
@@ -1235,6 +1221,51 @@ private fun CloudLibrarySkeletonRow(
                 SkeletonBlock(width = 48.dp, height = 48.dp, cornerRadius = 24.dp)
             }
         }
+    }
+}
+
+private val EmptyVerticalProjection = LibraryVerticalProjection(
+    availableSections = emptyList(),
+    selectedSectionKey = null,
+    availableTypes = emptyList(),
+    selectedType = null,
+    entries = emptyList(),
+)
+
+private data class LibraryPresentation(
+    val horizontal: List<LibrarySection> = emptyList(),
+    val vertical: LibraryVerticalProjection? = null,
+)
+
+private data class LibraryPresentationRequest(
+    val sections: List<LibrarySection>,
+    val sourceMode: LibrarySourceMode,
+    val layoutMode: LibraryLayoutMode,
+    val sortOption: LibrarySortOption,
+    val providerOrders: Map<String, Map<String, Int>>,
+    val selectedSection: String?,
+    val selectedType: String?,
+    val selectedGenre: String?,
+    val selectedYear: String?,
+    val watchedFilter: LibraryWatchedFilter,
+    val watchedKeys: Set<String>,
+    val fullyWatchedSeriesKeys: Set<String>,
+) {
+    fun build(): LibraryPresentation = if (layoutMode == LibraryLayoutMode.HORIZONTAL) {
+        LibraryPresentation(horizontal = sortLibrarySections(sections, sortOption, sourceMode, providerOrders))
+    } else {
+        LibraryPresentation(vertical = buildLibraryVerticalProjection(
+            sections = sections,
+            sourceMode = sourceMode,
+            selectedSectionKey = selectedSection,
+            selectedType = selectedType,
+            sortOption = sortOption,
+            providerOrders = providerOrders,
+            selectedGenre = selectedGenre,
+            selectedYear = selectedYear,
+            watchedFilter = watchedFilter,
+            isWatched = { item -> WatchingState.isPosterWatched(watchedKeys, item.toMetaPreview(), fullyWatchedSeriesKeys) },
+        ))
     }
 }
 

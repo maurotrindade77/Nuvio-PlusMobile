@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
   push:
-    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix]
+    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload]
   workflow_dispatch:
 
 permissions:
@@ -26,8 +26,9 @@ jobs:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       DISTRIBUTION: ${{ matrix.distribution }}
-      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || github.ref_name == 'android-navigation-performance' || github.ref_name == 'android-apk-install-fix' }}
-      VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' }}
+      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' }}
+      VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-navigation-workload' }}
+      BENCHMARK_ANDROID_NAVIGATION: ${{ github.ref_name == 'android-navigation-workload' }}
 
     steps:
       - name: Checkout
@@ -93,6 +94,8 @@ jobs:
             --tests 'com.nuvio.app.RootTabHostTest' \
             --tests 'com.nuvio.app.core.ui.NavigationBarBackdropStateTest' \
             --tests 'com.nuvio.app.core.ui.FloatingNavigationBarGestureTest' \
+            --tests 'com.nuvio.app.features.home.HomeScreenTest' \
+            --tests 'com.nuvio.app.features.library.LibraryDisplaySettingsTest' \
             -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
@@ -111,8 +114,8 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 46751812642
-          artifact-ids: 15545285931
+          run-id: ${{ env.BENCHMARK_ANDROID_NAVIGATION == 'true' && '46755682284' || '46751812642' }}
+          artifact-ids: ${{ env.BENCHMARK_ANDROID_NAVIGATION == 'true' && '15546935706' || '15545285931' }}
           path: ${{ runner.temp }}/reported-full-debug
 
       - name: Prepare emulator and verify APK file integrity
@@ -132,6 +135,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disk-size: 4096M
+          disable-animations: ${{ env.BENCHMARK_ANDROID_NAVIGATION == 'true' && 'false' || 'true' }}
           script: bash .github/scripts/verify-full-debug-install.sh androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk "$RUNNER_TEMP/reported-full-debug/androidApp-full-debug.apk"
 
       - name: Upload debug APK

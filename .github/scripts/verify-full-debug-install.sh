@@ -11,7 +11,9 @@ if adb shell pm path "$package" | grep -q '^package:'; then
     exit 1
 fi
 
-if [[ ! -f "$reported_apk" ]]; then
+if [[ "${BENCHMARK_ANDROID_NAVIGATION:-false}" == true ]]; then
+    echo 'Comparison APK will be used for the navigation benchmark.'
+elif [[ ! -f "$reported_apk" ]]; then
     echo '::warning title=Previous APK::The reported artifact was unavailable for comparison.'
 elif ! printf '%s  %s\n' "$reported_sha256" "$reported_apk" | sha256sum --check; then
     echo '::warning title=Previous APK::The downloaded APK did not match the original SHA-256.'
@@ -37,3 +39,9 @@ if ! adb shell pidof "$package"; then
 fi
 
 echo '::notice title=FullDebug installation::Android 16 accepted a clean install and launched Nuvio Debug.'
+
+if [[ "${BENCHMARK_ANDROID_NAVIGATION:-false}" == true ]]; then
+    adb uninstall "$package"
+    python3 .github/scripts/measure-navigation.py "$reported_apk" "$apk" ||
+        echo '::warning title=Navigation benchmark unavailable::The automated frame comparison did not finish.'
+fi

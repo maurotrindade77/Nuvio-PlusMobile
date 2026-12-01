@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -80,7 +82,9 @@ private fun RefractedGlassBar(hazeState: HazeState, modifier: Modifier, glowStre
     )
 }
 
+@OptIn(ExperimentalHazeApi::class)
 private fun Modifier.barBackdrop(hazeState: HazeState): Modifier = hazeEffect(state = hazeState) {
+    inputScale = HazeInputScale.Fixed(0.5f)
     blurRadius = 24.dp
     backgroundColor = GlassSurfaceColor
     tints = listOf(HazeTint(Color.Transparent))

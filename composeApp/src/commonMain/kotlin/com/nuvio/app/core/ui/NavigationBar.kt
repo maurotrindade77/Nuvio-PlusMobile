@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
@@ -95,6 +100,29 @@ class NuvioNavBarScrollState {
 
     companion object {
         private const val SCROLL_THRESHOLD = 60f
+    }
+}
+
+@Stable
+internal class NavigationBarBackdropState : NestedScrollConnection {
+    private val movement = Channel<Unit>(Channel.CONFLATED)
+
+    var contentMoving by mutableStateOf(false)
+        private set
+
+    fun onContentMovement() {
+        contentMoving = true
+        movement.trySend(Unit)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (consumed != Offset.Zero) onContentMovement()
+        return Offset.Zero
+    }
+
+    @OptIn(FlowPreview::class)
+    suspend fun observeIdle() {
+        movement.receiveAsFlow().debounce(200L).collect { contentMoving = false }
     }
 }
 

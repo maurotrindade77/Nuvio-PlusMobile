@@ -66,10 +66,8 @@ import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 import com.nuvio.app.features.watched.WatchedRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_nav_search
@@ -173,15 +171,16 @@ fun SearchScreen(
     }
 
     ScreenActivityEffect(listState, query, discoverUiState.canLoadMore, discoverUiState.isLoading) { screenActive ->
-        if (!screenActive || query.isNotBlank()) return@ScreenActivityEffect
+        if (!screenActive || query.isNotBlank() || !discoverUiState.canLoadMore || discoverUiState.isLoading) {
+            return@ScreenActivityEffect
+        }
 
-        snapshotFlow { listState.layoutInfo }
-            .map { layoutInfo ->
-                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                lastVisible >= layoutInfo.totalItemsCount - 4
-            }
-            .distinctUntilChanged()
-            .filter { it && discoverUiState.canLoadMore && !discoverUiState.isLoading }
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            lastVisible != null && lastVisible >= layoutInfo.totalItemsCount - 4
+        }
+            .filter { it }
             .collect {
                 SearchRepository.loadMoreDiscover()
             }

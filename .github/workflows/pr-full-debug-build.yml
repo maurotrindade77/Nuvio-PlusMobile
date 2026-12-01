@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
   push:
-    branches: [android-cloudflare-dns, android-cloudflare-feedback]
+    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,7 @@ jobs:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       DISTRIBUTION: ${{ matrix.distribution }}
+      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || github.ref_name == 'android-navigation-performance' }}
 
     steps:
       - name: Checkout
@@ -34,7 +35,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: ${{ startsWith(github.ref_name, 'android-cloudflare-') && '21' || '17' }}
+          java-version: ${{ env.RUN_ANDROID_REGRESSION_TESTS == 'true' && '21' || '17' }}
 
       - name: Install Android SDK packages
         run: |
@@ -66,7 +67,7 @@ jobs:
           fi
 
       - name: Provision debug authentication
-        if: startsWith(github.ref_name, 'android-cloudflare-')
+        if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
         run: python3 scripts/prepare-android-debug-auth.py local.properties
 
       - name: Build debug APK
@@ -76,8 +77,8 @@ jobs:
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
 
-      - name: Test Android DNS, authentication and metadata
-        if: startsWith(github.ref_name, 'android-cloudflare-')
+      - name: Test Android navigation and networking
+        if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
         run: |
           ./gradlew :composeApp:testAndroidHostTest \
             --tests 'com.nuvio.app.core.network.CloudflareDns*' \
@@ -86,6 +87,9 @@ jobs:
             --tests 'com.nuvio.app.core.auth.AuthConfigurationTest' \
             --tests 'com.nuvio.app.features.tmdb.TmdbSettingsRepositoryTest' \
             --tests 'com.nuvio.app.features.addons.AddonRequestCancellationTest' \
+            --tests 'com.nuvio.app.RootTabHostTest' \
+            --tests 'com.nuvio.app.core.ui.NavigationBarBackdropStateTest' \
+            --tests 'com.nuvio.app.core.ui.FloatingNavigationBarGestureTest' \
             -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace

@@ -25,7 +25,7 @@ class AddonRequestCancellationTest {
 
     private fun checkCancellation(request: suspend (String) -> Unit) = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("response").setBodyDelay(10, TimeUnit.SECONDS))
+            server.enqueue(MockResponse().setBody("response").setBodyDelay(3, TimeUnit.SECONDS))
             val pending = launch { request(server.url("/addon").toString()) }
             assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS) })
             withTimeout(2_000) { pending.cancelAndJoin() }

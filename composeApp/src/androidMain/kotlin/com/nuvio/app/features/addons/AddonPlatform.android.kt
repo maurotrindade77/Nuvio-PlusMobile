@@ -8,9 +8,8 @@ import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.withAppDns
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import nuvio.composeapp.generated.resources.Res
@@ -19,6 +18,9 @@ import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
 import org.jetbrains.compose.resources.getString
 import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -28,6 +30,7 @@ import java.net.Proxy
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import kotlin.coroutines.resumeWithException
 import kotlin.text.Charsets
 import java.util.concurrent.TimeUnit
 
@@ -182,6 +185,26 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
 private fun readResponseBody(body: ResponseBody?): String =
     readResponseBodyLimited(body, API_RESPONSE_MAX_BYTES)
 
+private suspend fun <T> Call.awaitResponse(read: (Response) -> T): T =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (!continuation.isActive) return
+                        read(it)
+                    }
+                }
+                continuation.resumeWith(result)
+            }
+        })
+    }
+
 private suspend fun executeTextRequest(
     method: String,
     url: String,
@@ -206,16 +229,12 @@ private suspend fun executeTextRequest(
     }.build()
 
     try {
-        AddonHttpClientProvider.get().newCall(request).execute().use { response ->
-            val payload = readResponseBody(response.body)
-            if (!response.isSuccessful) {
-                error(getString(Res.string.network_request_failed_http, response.code))
-            }
-            if (payload.isBlank()) {
-                throw IllegalStateException(getString(Res.string.network_empty_response_body))
-            }
-            payload
+        val (code, payload) = AddonHttpClientProvider.get().newCall(request).awaitResponse { response ->
+            response.code to readResponseBody(response.body)
         }
+        if (code !in 200..299) error(getString(Res.string.network_request_failed_http, code))
+        if (payload.isBlank()) error(getString(Res.string.network_empty_response_body))
+        payload
     } catch (error: IOException) {
         throw error.localizedDnsFailure()
     }
@@ -300,14 +319,8 @@ actual suspend fun httpRequestRaw(
                 .build()
         }
 
-        val call = client.newCall(request)
-        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                call.cancel()
-            }
-        }
         try {
-            call.execute().use { response ->
+            client.newCall(request).awaitResponse { response ->
                 val contentType = response.body?.contentType()
                 val readResult = response.body?.byteStream()?.use { stream ->
                     readAtMostBytes(stream, maxResponseBodyBytes.coerceAtLeast(0))
@@ -329,10 +342,7 @@ actual suspend fun httpRequestRaw(
                 )
             }
         } catch (error: IOException) {
-            if (call.isCanceled()) throw CancellationException("Cancelled HTTP request", error)
             throw error.localizedDnsFailure()
-        } finally {
-            cancelHandle?.dispose()
         }
     }
 

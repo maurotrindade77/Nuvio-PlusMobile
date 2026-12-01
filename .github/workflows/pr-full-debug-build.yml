@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
   push:
-    branches: [android-cloudflare-dns]
+    branches: [android-cloudflare-dns, android-cloudflare-feedback]
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distribution: ${{ fromJSON(github.ref_name == 'android-cloudflare-dns' && '["full", "playstore"]' || '["full"]') }}
+        distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       DISTRIBUTION: ${{ matrix.distribution }}
 
@@ -34,7 +34,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: ${{ github.ref_name == 'android-cloudflare-dns' && '21' || '17' }}
+          java-version: ${{ startsWith(github.ref_name, 'android-cloudflare-') && '21' || '17' }}
 
       - name: Install Android SDK packages
         run: |
@@ -65,6 +65,10 @@ jobs:
             touch local.properties
           fi
 
+      - name: Provision debug authentication
+        if: startsWith(github.ref_name, 'android-cloudflare-')
+        run: python3 scripts/prepare-android-debug-auth.py local.properties
+
       - name: Build debug APK
         run: |
           ./gradlew ":androidApp:assemble${DISTRIBUTION^}Debug" \
@@ -72,13 +76,16 @@ jobs:
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
 
-      - name: Run Android DNS tests
-        if: github.ref_name == 'android-cloudflare-dns'
+      - name: Test Android DNS, authentication and metadata
+        if: startsWith(github.ref_name, 'android-cloudflare-')
         run: |
           ./gradlew :composeApp:testAndroidHostTest \
             --tests 'com.nuvio.app.core.network.CloudflareDns*' \
             --tests 'com.nuvio.app.core.network.DnsHttpConnectionTest' \
             --tests 'com.nuvio.app.features.settings.AndroidDnsSettingsTest' \
+            --tests 'com.nuvio.app.core.auth.AuthConfigurationTest' \
+            --tests 'com.nuvio.app.features.tmdb.TmdbSettingsRepositoryTest' \
+            --tests 'com.nuvio.app.features.addons.AddonRequestCancellationTest' \
             -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace

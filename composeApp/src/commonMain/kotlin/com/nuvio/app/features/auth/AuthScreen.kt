@@ -191,6 +191,9 @@ fun AuthScreen(
     val authError by AuthRepository.error.collectAsStateWithLifecycle()
     val deviceLinkAuthState by DeviceLinkAuthRepository.state.collectAsStateWithLifecycle()
     val serverConnectionState by ServerConnectionController.state.collectAsStateWithLifecycle()
+    val deviceLinkEnabled = serverConnectionState.activeServer.let {
+        it.hasAuthConfiguration && it.capabilities.tvLogin
+    }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     var isSignUp by rememberSaveable { mutableStateOf(false) }
@@ -287,7 +290,7 @@ fun AuthScreen(
                         isLoading = isLoading,
                         authError = authError,
                         deviceLinkAuthState = deviceLinkAuthState,
-                        deviceLinkEnabled = serverConnectionState.activeServer.capabilities.tvLogin,
+                        deviceLinkEnabled = deviceLinkEnabled,
                         formPaneWidth = if (compactLargeScreen) 460.dp else formPaneWidth,
                         brandHorizontalPadding = brandHorizontalPadding,
                         formHorizontalPadding = formHorizontalPadding,
@@ -323,7 +326,7 @@ fun AuthScreen(
                         isLoading = isLoading,
                         authError = authError,
                         deviceLinkAuthState = deviceLinkAuthState,
-                        deviceLinkEnabled = serverConnectionState.activeServer.capabilities.tvLogin,
+                        deviceLinkEnabled = deviceLinkEnabled,
                         statusBarTop = statusBarTop,
                         onEmailChange = {
                             email = it

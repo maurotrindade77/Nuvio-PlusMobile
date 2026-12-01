@@ -1353,6 +1353,7 @@
     <string name="app_brand_name">Nuvio</string>
     <string name="auth_account_deletion_failed">Falha ao eliminar a conta</string>
     <string name="auth_sign_in_failed">Falha ao iniciar sessão</string>
+    <string name="auth_server_not_configured">O início de sessão está indisponível porque esta versão não tem a configuração do servidor.</string>
     <string name="auth_sign_out_failed">Falha ao terminar sessão</string>
     <string name="auth_sign_up_failed">Falha no registo</string>
     <string name="catalog_load_failed">Não foi possível carregar os itens do catálogo.</string>

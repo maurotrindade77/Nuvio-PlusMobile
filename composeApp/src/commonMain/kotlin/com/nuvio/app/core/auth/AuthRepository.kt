@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import io.github.jan.supabase.auth.auth
@@ -27,6 +28,7 @@ import org.jetbrains.compose.resources.getString
 
 private const val KEY_HAD_ACCOUNT_SESSION = "had_account_session"
 private const val KEY_SIGNED_OUT_NOTICE = "signed_out_notice"
+private class AuthServerNotConfigured : IllegalStateException()
 
 object AuthRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -54,6 +56,10 @@ object AuthRepository {
                 email = null,
                 isAnonymous = true,
             )
+        }
+        if (!ServerConfigurationRepository.active.value.hasAuthConfiguration) {
+            if (savedAnonId == null) _state.value = AuthState.Unauthenticated
+            return
         }
 
         sessionStatusJob = scope.launch {
@@ -127,12 +133,14 @@ object AuthRepository {
 
     suspend fun signUpWithEmail(email: String, password: String): Result<Unit> = runCatching {
         _error.value = null
+        requireAuthConfiguration()
         SupabaseProvider.client.auth.signUpWith(Email) {
             this.email = email
             this.password = password
         }
         Unit
     }.onFailure { e ->
+        if (e is CancellationException) throw e
         log.e(e) { "Email sign-up failed" }
         _error.value = e.safeAuthErrorDescription()
             ?: getString(Res.string.auth_sign_up_failed)
@@ -140,11 +148,13 @@ object AuthRepository {
 
     suspend fun signInWithEmail(email: String, password: String): Result<Unit> = runCatching {
         _error.value = null
+        requireAuthConfiguration()
         SupabaseProvider.client.auth.signInWith(Email) {
             this.email = email
             this.password = password
         }
     }.onFailure { e ->
+        if (e is CancellationException) throw e
         log.e(e) { "Email sign-in failed" }
         _error.value = e.safeAuthErrorDescription()
             ?: getString(Res.string.auth_sign_in_failed)
@@ -279,8 +289,13 @@ object AuthRepository {
         _error.value = null
     }
 
-    private fun Throwable.safeAuthErrorDescription(): String? =
-        findCause<AuthRestException>()
+    private fun requireAuthConfiguration() {
+        if (!ServerConfigurationRepository.active.value.hasAuthConfiguration) throw AuthServerNotConfigured()
+    }
+
+    private suspend fun Throwable.safeAuthErrorDescription(): String? =
+        if (this is AuthServerNotConfigured) getString(Res.string.auth_server_not_configured)
+        else findCause<AuthRestException>()
             ?.errorDescription
             ?.trim()
             ?.takeIf { it.isNotEmpty() }

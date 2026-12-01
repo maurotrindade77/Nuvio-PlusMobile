@@ -1800,6 +1800,7 @@
     <string name="app_brand_name">Nuvio</string>
     <string name="auth_account_deletion_failed">Falha na exclusão da conta</string>
     <string name="auth_sign_in_failed">Falha no login</string>
+    <string name="auth_server_not_configured">O login está indisponível porque esta versão não tem a configuração do servidor.</string>
     <string name="auth_sign_out_failed">Falha ao sair</string>
     <string name="auth_notice_signed_out">Você foi desconectado do Nuvio. Entre novamente.</string>
     <string name="auth_sign_up_failed">Falha no cadastro</string>

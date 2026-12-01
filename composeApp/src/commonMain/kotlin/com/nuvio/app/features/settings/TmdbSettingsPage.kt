@@ -96,7 +96,8 @@ internal fun LazyListScope.tmdbSettingsContent(
             SettingsGroup(isTablet = isTablet) {
                 TmdbLanguageRow(
                     isTablet = isTablet,
-                    value = settings.language,
+                    value = settings.languageOverride,
+                    effectiveLanguage = settings.language,
                     enabled = true,
                     onLanguageCommitted = TmdbSettingsRepository::setLanguage,
                 )
@@ -263,6 +264,7 @@ private fun TmdbApiKeyRow(
 private fun TmdbLanguageRow(
     isTablet: Boolean,
     value: String,
+    effectiveLanguage: String,
     enabled: Boolean,
     onLanguageCommitted: (String) -> Unit,
 ) {
@@ -300,6 +302,7 @@ private fun TmdbLanguageRow(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text(stringResource(Res.string.settings_tmdb_language_code_label)) },
+            placeholder = { Text(effectiveLanguage) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),

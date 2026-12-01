@@ -1817,6 +1817,7 @@
     <string name="app_brand_name">Nuvio</string>
     <string name="auth_account_deletion_failed">Account deletion failed</string>
     <string name="auth_sign_in_failed">Sign-in failed</string>
+    <string name="auth_server_not_configured">Account sign-in is unavailable because this build has no server configuration.</string>
     <string name="auth_sign_out_failed">Sign-out failed</string>
     <string name="auth_notice_signed_out">You have been signed out of Nuvio. Please sign in again.</string>
     <string name="auth_sign_up_failed">Sign-up failed</string>

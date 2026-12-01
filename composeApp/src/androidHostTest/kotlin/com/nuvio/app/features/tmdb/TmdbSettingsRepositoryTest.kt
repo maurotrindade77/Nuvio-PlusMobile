@@ -3,6 +3,7 @@ package com.nuvio.app.features.tmdb
 import android.app.Application
 import android.content.Context
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.features.settings.AppLanguage
 import com.nuvio.app.core.sync.encodeSyncBoolean
 import com.nuvio.app.core.sync.encodeSyncString
 import kotlinx.serialization.json.buildJsonObject
@@ -46,6 +47,25 @@ class TmdbSettingsRepositoryTest {
         assertEquals("", settings.apiKey)
         assertTrue(TmdbSettingsRepository.effectiveApiKey() == TmdbConfig.API_KEY)
         assertNull(TmdbSettingsStorage.exportToSyncPayload()["tmdb_api_key"])
+    }
+
+    @Test
+    fun defaultLanguageUsesBrazilianPortugueseFromTheAppOrDevice() {
+        assertEquals("pt-BR", defaultTmdbLanguage(AppLanguage.PORTUGUESE_BRAZIL, "en-US"))
+        assertEquals("pt-BR", defaultTmdbLanguage(AppLanguage.DEVICE, "pt-BR"))
+        assertEquals("pt-PT", defaultTmdbLanguage(AppLanguage.PORTUGUESE, "pt-BR"))
+    }
+
+    @Test
+    fun explicitLanguageSurvivesReloadAndCanBeCleared() {
+        assertEquals("", TmdbSettingsRepository.snapshot().languageOverride)
+        TmdbSettingsRepository.setLanguage("en-US")
+        TmdbSettingsRepository.onProfileChanged()
+        assertEquals("en-US", TmdbSettingsRepository.snapshot().language)
+        assertEquals("en-US", TmdbSettingsRepository.snapshot().languageOverride)
+        TmdbSettingsRepository.setLanguage("")
+        assertEquals("", TmdbSettingsRepository.snapshot().languageOverride)
+        assertTrue(TmdbSettingsRepository.snapshot().language.isNotBlank())
     }
 
     @Test

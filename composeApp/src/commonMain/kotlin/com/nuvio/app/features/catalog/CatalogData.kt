@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 const val CATALOG_PAGE_SIZE = 100
 private const val DUPLICATE_CATALOG_PAGE_ADVANCE_LIMIT = 3
@@ -89,10 +90,9 @@ suspend fun fetchCatalogPage(
         url = url,
         forceRefresh = forceRefresh,
     )
-    val parsed = HomeCatalogParser.parseCatalogResponse(
-        payload = payload,
-        maxItems = maxItems,
-    )
+    val parsed = withContext(Dispatchers.Default) {
+        HomeCatalogParser.parseCatalogResponse(payload = payload, maxItems = maxItems)
+    }
     val nextSkip = if (parsed.rawItemCount > 0) {
         (skip ?: 0) + parsed.rawItemCount
     } else {

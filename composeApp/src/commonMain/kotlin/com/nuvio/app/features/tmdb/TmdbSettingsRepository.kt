@@ -1,8 +1,12 @@
 package com.nuvio.app.features.tmdb
 
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.player.DeviceLanguagePreferences
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.AppLanguage
+import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
+import com.nuvio.app.isIos
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +41,13 @@ object TmdbSettingsRepository {
         loadFromDisk()
     }
 
+    internal fun onAppLanguageChanged() {
+        if (isIos || !hasLoaded || language.isNotBlank()) return
+        val previousLanguage = _uiState.value.language
+        publish()
+        if (_uiState.value.language != previousLanguage) invalidateMetadata()
+    }
+
     fun snapshot(): TmdbSettings {
         ensureLoaded()
         return _uiState.value
@@ -50,6 +61,7 @@ object TmdbSettingsRepository {
         enabled = value
         publish()
         TmdbSettingsStorage.saveEnabled(value)
+        invalidateMetadata()
     }
 
     fun setApiKey(value: String) {
@@ -69,6 +81,7 @@ object TmdbSettingsRepository {
         language = normalized
         publish()
         TmdbSettingsStorage.saveLanguage(normalized)
+        invalidateMetadata()
     }
 
     fun setUseTrailers(value: Boolean) = setBoolean(
@@ -164,11 +177,12 @@ object TmdbSettingsRepository {
     private fun loadFromDisk() {
         val wasLoaded = hasLoaded
         val previousApiKey = apiKey
+        val previousLanguage = _uiState.value.language
         hasLoaded = true
         enabled = TmdbSettingsStorage.loadEnabled() ?: false
         apiKey = TmdbSettingsStorage.loadApiKey()?.trim().orEmpty()
         val storedLanguage = TmdbSettingsStorage.loadLanguage()
-        language = if (storedLanguage == null) "en" else normalizeLanguage(storedLanguage)
+        language = if (storedLanguage == null && isIos) "en" else normalizeLanguage(storedLanguage)
         useTrailers = TmdbSettingsStorage.loadUseTrailers() ?: true
         useArtwork = TmdbSettingsStorage.loadUseArtwork() ?: true
         useBasicInfo = TmdbSettingsStorage.loadUseBasicInfo() ?: true
@@ -181,7 +195,7 @@ object TmdbSettingsRepository {
         useMoreLikeThis = TmdbSettingsStorage.loadUseMoreLikeThis() ?: true
         useCollections = TmdbSettingsStorage.loadUseCollections() ?: true
         publish()
-        if (wasLoaded && previousApiKey != apiKey) {
+        if (wasLoaded && (previousApiKey != apiKey || previousLanguage != _uiState.value.language)) {
             invalidateMetadata()
         }
     }
@@ -190,7 +204,14 @@ object TmdbSettingsRepository {
         _uiState.value = TmdbSettings(
             enabled = enabled,
             apiKey = apiKey,
-            language = language,
+            language = if (!isIos && language.isBlank()) {
+                defaultTmdbLanguage(
+                    ThemeSettingsRepository.selectedAppLanguage.value,
+                    DeviceLanguagePreferences.preferredLanguageCodes().firstOrNull(),
+                )
+            } else {
+                language
+            },
             useTrailers = useTrailers,
             useArtwork = useArtwork,
             useBasicInfo = useBasicInfo,
@@ -202,6 +223,7 @@ object TmdbSettingsRepository {
             useSeasonPosters = useSeasonPosters,
             useMoreLikeThis = useMoreLikeThis,
             useCollections = useCollections,
+            languageOverride = language,
         )
     }
 
@@ -210,6 +232,15 @@ object TmdbSettingsRepository {
         ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
     }
 }
+
+internal fun defaultTmdbLanguage(appLanguage: AppLanguage, deviceLanguage: String?): String =
+    normalizeTmdbLanguage(
+        when (appLanguage) {
+            AppLanguage.DEVICE -> deviceLanguage
+            AppLanguage.PORTUGUESE -> "pt-PT"
+            else -> appLanguage.code
+        },
+    )
 
 internal fun normalizeLanguage(value: String?): String {
     val trimmed = value?.trim()?.replace('_', '-') ?: return ""

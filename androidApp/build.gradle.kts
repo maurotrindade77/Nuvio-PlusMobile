@@ -49,6 +49,9 @@ val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfter
 val buildsReleaseApks = requestedTaskNames.any {
     it.startsWith("assemble", ignoreCase = true) && it.endsWith("Release", ignoreCase = true)
 }
+val separatePerformancePackage = providers.gradleProperty("nuvio.android.performanceTest")
+    .map(String::toBooleanStrict)
+    .getOrElse(false)
 
 android {
     namespace = "com.nuvio.android"
@@ -171,7 +174,7 @@ androidComponents {
         variant.applicationId.set("com.nuviodebug.com")
     }
     onVariants(selector().withBuildType("benchmark")) { variant ->
-        variant.applicationId.set("com.nuviodebug.com")
+        variant.applicationId.set(if (separatePerformancePackage) "com.nuvio.plus.performance" else "com.nuviodebug.com")
     }
     onVariants { variant ->
         val buildType = variant.buildType.orEmpty()

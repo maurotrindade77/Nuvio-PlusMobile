@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
   push:
-    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload]
+    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   full-debug-build:
-    name: Build ${{ matrix.distribution }} debug APK
+    name: Build ${{ matrix.distribution }} ${{ github.ref_name == 'android-optimized-full' && 'optimized' || 'debug' }} APK
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,6 +26,7 @@ jobs:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       DISTRIBUTION: ${{ matrix.distribution }}
+      OPTIMIZED_FULL: ${{ github.ref_name == 'android-optimized-full' }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' }}
       VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-navigation-workload' }}
       BENCHMARK_ANDROID_NAVIGATION: ${{ github.ref_name == 'android-navigation-workload' }}
@@ -38,7 +39,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: ${{ env.RUN_ANDROID_REGRESSION_TESTS == 'true' && '21' || '17' }}
+          java-version: ${{ (env.RUN_ANDROID_REGRESSION_TESTS == 'true' || env.OPTIMIZED_FULL == 'true') && '21' || '17' }}
 
       - name: Install Android SDK packages
         run: |
@@ -71,15 +72,25 @@ jobs:
           fi
 
       - name: Provision debug authentication
-        if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
+        if: env.RUN_ANDROID_REGRESSION_TESTS == 'true' || env.OPTIMIZED_FULL == 'true'
         run: python3 scripts/prepare-android-debug-auth.py local.properties
 
       - name: Build debug APK
+        if: env.OPTIMIZED_FULL != 'true'
         run: |
           ./gradlew ":androidApp:assemble${DISTRIBUTION^}Debug" \
             -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
+
+      - name: Build optimized Full APK
+        if: env.OPTIMIZED_FULL == 'true'
+        run: |
+          ./gradlew :androidApp:assembleFullBenchmark \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Pnuvio.android.performanceTest=true \
+            -Dorg.gradle.jvmargs='-Xmx7g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
+            -Pkotlin.daemon.jvmargs=-Xmx4g --max-workers=3 --stacktrace
 
       - name: Test Android navigation and networking
         if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
@@ -101,12 +112,35 @@ jobs:
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
 
       - name: Verify debug APK
+        if: env.OPTIMIZED_FULL != 'true'
         run: |
           apk="androidApp/build/outputs/apk/${DISTRIBUTION}/debug/androidApp-${DISTRIBUTION}-debug.apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify "$apk"
           "$tools/aapt" dump badging "$apk" | sed -n '/^package:/p; /^native-code:/p'
           sha256sum "$apk"
+
+      - name: Verify optimized Full APK and package properties
+        if: env.OPTIMIZED_FULL == 'true'
+        run: |
+          source=androidApp/build/outputs/apk/full/benchmark/androidApp-full-benchmark.apk
+          apk="$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          cp "$source" "$apk"
+          "$tools/apksigner" verify "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          unzip -tq "$apk"
+          test -s androidApp/build/outputs/mapping/fullBenchmark/mapping.txt
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/optimized-apk-entries.txt"
+          grep -x 'assets/dexopt/baseline.prof' "$RUNNER_TEMP/optimized-apk-entries.txt"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -F "package: name='com.nuvio.plus.performance'" <<< "$badging"
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo '::error title=Optimized APK properties::The test package must be non-debuggable.'
+            exit 1
+          fi
+          architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
+          echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
 
       - name: Download reported FullDebug APK for comparison
         if: env.VERIFY_ANDROID_INSTALL == 'true'
@@ -128,8 +162,12 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
 
       - name: Install Android 16 emulator components
-        if: env.BENCHMARK_ANDROID_NAVIGATION == 'true'
+        if: env.BENCHMARK_ANDROID_NAVIGATION == 'true' || env.OPTIMIZED_FULL == 'true'
         run: |
+          if [[ "$OPTIMIZED_FULL" == true ]]; then
+            ./gradlew --stop
+            sudo chmod a+rw /dev/kvm
+          fi
           packages=(
             'build-tools;37.0.0'
             'platforms;android-36'
@@ -160,13 +198,43 @@ jobs:
           disable-animations: true
           script: bash .github/scripts/verify-full-debug-install.sh androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk "$RUNNER_TEMP/reported-full-debug/androidApp-full-debug.apk"
 
+      - name: Install and launch the optimized Full APK on Android 16
+        if: env.OPTIMIZED_FULL == 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disk-size: 4096M
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            adb install --no-streaming "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.nuvio.plus.performance | tee "$RUNNER_TEMP/optimized-launch.txt"
+            grep -q '^Status: ok' "$RUNNER_TEMP/optimized-launch.txt"
+            sleep 5
+            adb shell pidof com.nuvio.plus.performance
+            echo '::notice title=Optimized Full installation::The verified package installed and launched on Android 16 x86_64.'
+
       - name: Upload debug APK
         id: upload
+        if: env.OPTIMIZED_FULL != 'true'
         uses: actions/upload-artifact@v7
         with:
           path: androidApp/build/outputs/apk/${{ matrix.distribution }}/debug/androidApp-${{ matrix.distribution }}-debug.apk
           name: ${{ env.VERIFY_ANDROID_INSTALL == 'true' && 'nuvio-mobile-full-debug' || format('androidApp-{0}-debug.apk', matrix.distribution) }}
           archive: ${{ env.VERIFY_ANDROID_INSTALL == 'true' }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload optimized Full APK in ZIP
+        id: upload-optimized
+        if: env.OPTIMIZED_FULL == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/nuvio-mobile-full-optimized.apk
+          name: nuvio-mobile-full-optimized
+          archive: true
           if-no-files-found: error
           retention-days: 7
 
@@ -186,6 +254,24 @@ jobs:
           sha256sum "$downloaded"
 
       - name: Link debug APK
+        if: env.OPTIMIZED_FULL != 'true'
         env:
           APK_URL: ${{ steps.upload.outputs.artifact-url }}
         run: printf '[Download %s debug APK](%s)\n' "$DISTRIBUTION" "$APK_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download uploaded optimized Full APK
+        if: env.OPTIMIZED_FULL == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.upload-optimized.outputs.artifact-id }}
+          path: ${{ runner.temp }}/published-full-optimized
+
+      - name: Confirm the downloaded APK matches the installed APK
+        if: env.OPTIMIZED_FULL == 'true'
+        env:
+          APK_URL: ${{ steps.upload-optimized.outputs.artifact-url }}
+        run: |
+          downloaded="$RUNNER_TEMP/published-full-optimized/nuvio-mobile-full-optimized.apk"
+          cmp "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" "$downloaded"
+          sha256sum "$downloaded"
+          printf '[Download optimized Full APK in ZIP](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"

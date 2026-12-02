@@ -70,6 +70,8 @@
 -dontwarn sun.net.spi.nameservice.**
 -dontwarn java.net.spi.InetAddressResolver
 -dontwarn java.net.spi.InetAddressResolverProvider
+# dnsjava uses this compile-only annotation on generated fields.
+-dontwarn lombok.Generated
 
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }

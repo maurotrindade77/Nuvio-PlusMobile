@@ -117,8 +117,16 @@ jobs:
 
           log = Path(sys.argv[1])
           if log.is_file():
-              for line in [line for line in log.read_text(errors='replace').splitlines() if line.startswith('e: ')][:10]:
+              lines = log.read_text(errors='replace').splitlines()
+              for line in [line for line in lines if line.startswith('e: ')][:10]:
                   report(line)
+              if '* What went wrong:' in lines:
+                  reason = lines[lines.index('* What went wrong:') + 1:]
+                  for line in reason[:18]:
+                      if line.startswith('* '):
+                          break
+                      if line.strip():
+                          report(line)
           for file in Path('composeApp/build/test-results').glob('**/TEST-*.xml'):
               for case in ElementTree.parse(file).iter('testcase'):
                   failure = case.find('failure')

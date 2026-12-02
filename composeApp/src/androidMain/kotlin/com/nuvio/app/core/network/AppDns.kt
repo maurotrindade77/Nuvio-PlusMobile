@@ -5,9 +5,14 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.os.Looper
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.Proxy
 import java.net.URL
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Dns
@@ -24,63 +29,151 @@ internal object AppDns {
     internal class Session(
         val cloudflareEnabled: Boolean,
         systemDns: Dns = Dns.SYSTEM,
-        private val createResolver: () -> CloudflareDns = { CloudflareDns.create() }
+        private val createResolver: () -> CloudflareDns = { CloudflareDns.create() },
+        initialNetworkAvailable: Boolean = true,
+        private val now: () -> Long = ::dnsMonotonicMillis,
+        private val mayWaitForNetwork: () -> Boolean = { true },
     ) {
-        private var resolver: CloudflareDns? = null
+        private class Generation(val available: Boolean) {
+            var resolver: CloudflareDns? = null
+        }
 
-        @Synchronized
-        private fun resolver(): CloudflareDns =
-            resolver ?: createResolver().also { resolver = it }
+        private val lock = ReentrantLock()
+        private val networkAvailable = lock.newCondition()
+        private var generation = Generation(initialNetworkAvailable)
+        private var closed = false
 
         val dns: Dns = IPv4FirstDns(
             if (cloudflareEnabled) {
                 object : Dns {
-                    override fun lookup(hostname: String) = resolver().lookup(hostname)
+                    override fun lookup(hostname: String) = lookupCloudflare(hostname)
                 }
             } else {
                 systemDns
             }
         )
 
-        val diagnostic = DnsDiagnostic(probe = { resolver().probe() })
+        val diagnostic = DnsDiagnostic(now = now)
+        val httpClient by lazy { configure(OkHttpClient.Builder(), preferIpv4 = false).build() }
 
-        fun test() {
-            if (cloudflareEnabled) diagnostic.start()
+        fun configure(builder: OkHttpClient.Builder, preferIpv4: Boolean): OkHttpClient.Builder =
+            builder.apply {
+                if (cloudflareEnabled) {
+                    // An HTTP proxy could resolve origin names without OkHttp's DNS.
+                    dns(this@Session.dns)
+                    proxy(Proxy.NO_PROXY)
+                } else if (preferIpv4) {
+                    dns(IPv4FirstDns())
+                }
+            }
+
+        private fun lookupCloudflare(hostname: String): List<InetAddress> {
+            val deadline = now() + CloudflareDns.TOTAL_MS
+            CloudflareDns.localAddresses(hostname)?.let { return it }
+            val initial = lock.withLock { generation }
+            try {
+                return lookupIn(initial, hostname, deadline)
+            } catch (error: CloudflareDns.LookupFailure) {
+                if (error is CloudflareDns.InvalidHost || Thread.currentThread().isInterrupted) throw error
+                // Only an obsolete generation makes an attempt eligible for recovery.
+                val next = awaitReplacement(initial, deadline) ?: throw error
+                return lookupIn(next, hostname, deadline)
+            }
         }
 
-        @Synchronized
-        fun networkChanged() {
-            diagnostic.networkChanged()
-            resolver?.close()
-            resolver = null
+        private fun resolverFor(expected: Generation, deadline: Long): CloudflareDns = lock.withLock {
+            if (closed || generation !== expected) throw CloudflareDns.GenerationClosed()
+            if (!expected.available || now() >= deadline || Thread.currentThread().isInterrupted) {
+                throw CloudflareDns.Unavailable()
+            }
+            expected.resolver ?: createResolver().also { expected.resolver = it }
+        }
+
+        private fun lookupIn(expected: Generation, hostname: String, deadline: Long): List<InetAddress> {
+            val addresses = resolverFor(expected, deadline).lookup(hostname, deadline)
+            lock.withLock {
+                if (closed || generation !== expected) throw CloudflareDns.GenerationClosed()
+                if (now() >= deadline || Thread.currentThread().isInterrupted) throw CloudflareDns.Unavailable()
+            }
+            return addresses
+        }
+
+        private fun awaitReplacement(previous: Generation, deadline: Long): Generation? = lock.withLock {
+            if (closed || generation === previous || now() >= deadline) return null
+            val waitUntil = minOf(deadline, now() + REPLACEMENT_WAIT_MS)
+            var waitNanos = TimeUnit.MILLISECONDS.toNanos(waitUntil - now())
+            while (!closed && !generation.available) {
+                if (!mayWaitForNetwork() || waitNanos <= 0 || now() >= waitUntil) return null
+                try {
+                    waitNanos = networkAvailable.awaitNanos(waitNanos)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                }
+            }
+            generation.takeIf { !closed && now() < waitUntil && !Thread.currentThread().isInterrupted }
+        }
+
+        fun test() = lock.withLock {
+            if (closed) return
+            val expected = generation
+            diagnostic.start { start -> resolverFor(expected, start + CloudflareDns.TOTAL_MS).probe(start) }
+        }
+
+        fun networkChanged(available: Boolean = true) = replaceNetwork(available, shutdown = false)
+
+        fun close() = replaceNetwork(available = false, shutdown = true)
+
+        private fun replaceNetwork(available: Boolean, shutdown: Boolean) {
+            val obsolete = lock.withLock {
+                if (closed) return
+                val previous = generation.resolver
+                diagnostic.networkChanged()
+                closed = shutdown
+                generation = Generation(available)
+                networkAvailable.signalAll()
+                previous
+            }
+            obsolete?.close()
         }
     }
 
+    private const val REPLACEMENT_WAIT_MS = 1000L
+
     // The application initializes this before constructing its HTTP clients.
     @Volatile private var session = Session(cloudflareEnabled = false)
+    private var registration: Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>? = null
     private val preference = MutableStateFlow(false)
     val requestedCloudflare = preference.asStateFlow()
     val activeCloudflare get() = session.cloudflareEnabled
     val diagnostic get() = session.diagnostic.snapshots
 
-    private val httpClient by lazy { OkHttpClient.Builder().withAppDns().build() }
-
-    fun openConnection(url: String, client: () -> OkHttpClient = { httpClient }): HttpURLConnection {
+    fun openConnection(url: String, client: () -> OkHttpClient = { session.httpClient }): HttpURLConnection {
         val target = URL(url)
         return if (activeCloudflare) DnsHttpConnection(target, client())
         else target.openConnection() as HttpURLConnection
     }
 
-    fun initialize(context: Context) {
+    @Synchronized
+    fun initialize(context: Context, createResolver: () -> CloudflareDns = { CloudflareDns.create() }) {
+        registration?.let { (manager, callback) -> manager.unregisterNetworkCallback(callback) }
+        registration = null
+        session.close()
         preferences = context.getSharedPreferences("app_network", Context.MODE_PRIVATE)
         val enabled = preferences.getBoolean(KEY, false)
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val initialNetwork = connectivity?.activeNetwork
+        val current = Session(
+            enabled,
+            createResolver = createResolver,
+            initialNetworkAvailable = connectivity == null || initialNetwork != null,
+            mayWaitForNetwork = { Looper.myLooper() != Looper.getMainLooper() },
+        )
+        session = current
         preference.value = enabled
-        session = Session(enabled)
-        if (!enabled) return
+        if (connectivity == null) return
 
-        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
-        val initialNetwork = connectivity.activeNetwork
-        connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val callback = object : ConnectivityManager.NetworkCallback() {
             private var network = initialNetwork
             private var link = initialNetwork?.let(connectivity::getLinkProperties)
 
@@ -88,23 +181,25 @@ internal object AppDns {
                 if (this.network == network) return
                 this.network = network
                 link = null
-                session.networkChanged()
+                current.networkChanged()
             }
 
             override fun onLost(network: Network) {
                 if (this.network != network) return
                 this.network = null
                 link = null
-                session.networkChanged()
+                current.networkChanged(available = false)
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 if (this.network != network) return
                 val previous = link
                 link = linkProperties
-                if (previous != null && previous != linkProperties) session.networkChanged()
+                if (previous != null && previous != linkProperties) current.networkChanged()
             }
-        })
+        }
+        connectivity.registerDefaultNetworkCallback(callback)
+        registration = connectivity to callback
     }
 
     fun setCloudflarePreference(enabled: Boolean): Boolean {
@@ -116,15 +211,7 @@ internal object AppDns {
     fun test() = session.test()
 
     fun configure(builder: OkHttpClient.Builder, preferIpv4: Boolean): OkHttpClient.Builder =
-        builder.apply {
-            if (activeCloudflare) {
-                // An HTTP proxy can resolve origin names itself, bypassing OkHttp's DNS.
-                dns(session.dns)
-                proxy(Proxy.NO_PROXY)
-            } else if (preferIpv4) {
-                dns(IPv4FirstDns())
-            }
-        }
+        session.configure(builder, preferIpv4)
 }
 
 internal fun OkHttpClient.Builder.withAppDns(preferIpv4: Boolean = false): OkHttpClient.Builder =

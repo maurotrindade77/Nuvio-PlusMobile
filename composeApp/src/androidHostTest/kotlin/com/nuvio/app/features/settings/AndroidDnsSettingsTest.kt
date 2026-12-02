@@ -10,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.nuvio.app.core.network.AppDns
+import com.nuvio.app.core.network.CloudflareDns
+import com.nuvio.app.core.network.DnsDiagnostic
 import com.nuvio.app.core.ui.NuvioTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.test.assertFalse
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -31,11 +35,33 @@ class AndroidDnsSettingsTest {
         val preferences = context.getSharedPreferences("app_network", Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
         AppDns.initialize(context)
+        val snapshots = MutableStateFlow(DnsDiagnostic.Snapshot())
+        var attempts = 0
+        val result = CloudflareDns.Probe(
+            CloudflareDns.QueryReport(CloudflareDns.QueryStatus.NO_ADDRESSES, route = 1, elapsedMs = 31),
+            CloudflareDns.QueryReport(CloudflareDns.QueryStatus.TIMEOUT, elapsedMs = 96),
+            elapsedMs = 96,
+        )
         try {
-            compose.setContent { NuvioTheme { AndroidDnsSettings(isTablet = false) } }
+            compose.setContent {
+                NuvioTheme {
+                    AndroidDnsSettings(isTablet = false, diagnostics = snapshots, runDiagnostic = {
+                        attempts++
+                        snapshots.value = DnsDiagnostic.Snapshot(attempts, DnsDiagnostic.Phase.DONE, result)
+                    })
+                }
+            }
             compose.onNodeWithText("In use: Android system DNS").assertIsDisplayed()
             compose.onNodeWithText("Test Cloudflare DNS").performTouchInput { click() }
-            compose.onNodeWithText("Cloudflare DNS is off.", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("This test queries Cloudflare. App connections still use Android system DNS.")
+                .assertIsDisplayed()
+            compose.onNodeWithText("Partial result").assertIsDisplayed()
+            compose.onNodeWithText("1.0.0.1 (alternate route) · 31 ms", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Test again").performClick()
+            compose.onNodeWithText("Attempt 2 · 96 ms").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(2, attempts) }
+            assertFalse(preferences.getBoolean("cloudflare_doh", false))
+            assertFalse(AppDns.activeCloudflare)
             compose.onNodeWithText("Close").performClick()
 
             compose.onNodeWithText("Cloudflare DNS").performClick()
@@ -48,6 +74,7 @@ class AndroidDnsSettingsTest {
 
             compose.onNodeWithText("Test Cloudflare DNS").performClick()
             compose.onNodeWithText("Restart pending.", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Partial result").assertIsDisplayed()
         } finally {
             preferences.edit().clear().commit()
             AppDns.initialize(context)

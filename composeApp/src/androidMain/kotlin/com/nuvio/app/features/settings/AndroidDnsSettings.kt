@@ -27,13 +27,18 @@ import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.DnsDiagnostic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun AndroidDnsSettings(isTablet: Boolean) {
+internal fun AndroidDnsSettings(
+    isTablet: Boolean,
+    diagnostics: StateFlow<DnsDiagnostic.Snapshot> = AppDns.diagnostic,
+    runDiagnostic: () -> Unit = AppDns::test,
+) {
     val requested by AppDns.requestedCloudflare.collectAsStateWithLifecycle()
     val active = AppDns.activeCloudflare
     val scope = rememberCoroutineScope()
@@ -76,18 +81,30 @@ internal fun AndroidDnsSettings(isTablet: Boolean) {
             isTablet = isTablet,
             onClick = {
                 showDiagnostic = true
-                AppDns.test()
+                runDiagnostic()
             },
         )
     }
     if (showDiagnostic) {
-        DnsDiagnosticDialog(active, requested, onClose = { showDiagnostic = false })
+        DnsDiagnosticDialog(
+            activeMode = activeMode,
+            restartPending = requested != active,
+            diagnostics = diagnostics,
+            onRetry = runDiagnostic,
+            onClose = { showDiagnostic = false },
+        )
     }
 }
 
 @Composable
-private fun DnsDiagnosticDialog(active: Boolean, requested: Boolean, onClose: () -> Unit) {
-    val snapshot by AppDns.diagnostic.collectAsStateWithLifecycle()
+private fun DnsDiagnosticDialog(
+    activeMode: String,
+    restartPending: Boolean,
+    diagnostics: StateFlow<DnsDiagnostic.Snapshot>,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val snapshot by diagnostics.collectAsStateWithLifecycle()
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(Res.string.dns_test_title)) },
@@ -98,28 +115,26 @@ private fun DnsDiagnosticDialog(active: Boolean, requested: Boolean, onClose: ()
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(Res.string.dns_test_domain, CloudflareDns.PROBE_HOST))
-                if (!active) {
-                    Text(stringResource(if (requested) Res.string.dns_test_pending else Res.string.dns_test_disabled))
-                } else {
-                    when (snapshot.phase) {
-                        DnsDiagnostic.Phase.IDLE, DnsDiagnostic.Phase.RUNNING -> {
-                            Text(stringResource(Res.string.dns_test_running))
-                            if (snapshot.attempt > 0) Text(stringResource(Res.string.dns_test_attempt, snapshot.attempt))
+                Text(stringResource(Res.string.dns_test_mode, activeMode))
+                if (restartPending) Text(stringResource(Res.string.dns_test_pending))
+                when (snapshot.phase) {
+                    DnsDiagnostic.Phase.IDLE, DnsDiagnostic.Phase.RUNNING -> {
+                        Text(stringResource(Res.string.dns_test_running))
+                        if (snapshot.attempt > 0) Text(stringResource(Res.string.dns_test_attempt, snapshot.attempt))
+                    }
+                    DnsDiagnostic.Phase.NETWORK_CHANGED -> Text(stringResource(Res.string.dns_test_network_changed))
+                    DnsDiagnostic.Phase.DONE -> {
+                        val result = snapshot.result
+                        val outcome = when (DnsDiagnostic.outcome(result)) {
+                            DnsDiagnostic.Outcome.WORKING -> Res.string.dns_test_working
+                            DnsDiagnostic.Outcome.PARTIAL -> Res.string.dns_test_partial
+                            DnsDiagnostic.Outcome.NO_ADDRESSES -> Res.string.dns_test_no_addresses
+                            DnsDiagnostic.Outcome.NO_RESPONSE -> Res.string.dns_test_no_response
                         }
-                        DnsDiagnostic.Phase.NETWORK_CHANGED -> Text(stringResource(Res.string.dns_test_network_changed))
-                        DnsDiagnostic.Phase.DONE -> {
-                            val result = snapshot.result
-                            val outcome = when (DnsDiagnostic.outcome(result)) {
-                                DnsDiagnostic.Outcome.WORKING -> Res.string.dns_test_working
-                                DnsDiagnostic.Outcome.PARTIAL -> Res.string.dns_test_partial
-                                DnsDiagnostic.Outcome.NO_ADDRESSES -> Res.string.dns_test_no_addresses
-                                DnsDiagnostic.Outcome.NO_RESPONSE -> Res.string.dns_test_no_response
-                            }
-                            Text(stringResource(outcome), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(Res.string.dns_test_attempt_duration, snapshot.attempt, result.elapsedMs))
-                            DnsQueryResult(stringResource(Res.string.dns_test_ipv4), result.a)
-                            DnsQueryResult(stringResource(Res.string.dns_test_ipv6), result.aaaa)
-                        }
+                        Text(stringResource(outcome), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(Res.string.dns_test_attempt_duration, snapshot.attempt, result.elapsedMs))
+                        DnsQueryResult(stringResource(Res.string.dns_test_ipv4), result.a)
+                        DnsQueryResult(stringResource(Res.string.dns_test_ipv6), result.aaaa)
                     }
                 }
                 Text(stringResource(Res.string.dns_test_scope))
@@ -129,10 +144,8 @@ private fun DnsDiagnosticDialog(active: Boolean, requested: Boolean, onClose: ()
             TextButton(onClick = onClose) { Text(stringResource(Res.string.dns_test_close)) }
         },
         dismissButton = {
-            if (active) {
-                TextButton(onClick = AppDns::test, enabled = snapshot.phase != DnsDiagnostic.Phase.RUNNING) {
-                    Text(stringResource(Res.string.dns_test_retry))
-                }
+            TextButton(onClick = onRetry, enabled = !snapshot.inProgress) {
+                Text(stringResource(Res.string.dns_test_retry))
             }
         },
     )

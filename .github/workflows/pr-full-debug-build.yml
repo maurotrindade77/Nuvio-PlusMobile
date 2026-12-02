@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
   push:
-    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness]
+    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness, android-dns-network-recovery]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   full-debug-build:
-    name: Build ${{ matrix.distribution }} ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-dns-robustness') && 'optimized' || 'debug' }} APK
+    name: Build ${{ matrix.distribution }} ${{ (github.ref_name == 'android-optimized-full' || startsWith(github.ref_name, 'android-dns-')) && 'optimized' || 'debug' }} APK
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,8 +26,8 @@ jobs:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       DISTRIBUTION: ${{ matrix.distribution }}
-      OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-dns-robustness') }}
-      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-dns-robustness' }}
+      OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || startsWith(github.ref_name, 'android-dns-')) }}
+      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-') }}
       VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-navigation-workload' }}
       BENCHMARK_ANDROID_NAVIGATION: ${{ github.ref_name == 'android-navigation-workload' }}
 
@@ -104,7 +104,7 @@ jobs:
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/android-regression.log"
 
       - name: Summarize Android test failures
-        if: failure() && github.ref_name == 'android-dns-robustness'
+        if: failure() && startsWith(github.ref_name, 'android-dns-')
         run: |
           python3 - "$RUNNER_TEMP/android-regression.log" <<'PYTEST'
           from pathlib import Path
@@ -196,17 +196,17 @@ jobs:
           retention-days: 7
 
       - name: Retrieve the previous optimized APK for signing comparison
-        if: github.ref_name == 'android-dns-robustness'
+        if: startsWith(github.ref_name, 'android-dns-')
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 46784303148
-          artifact-ids: 15559690569
+          run-id: ${{ github.ref_name == 'android-dns-network-recovery' && '46792921843' || '46784303148' }}
+          artifact-ids: ${{ github.ref_name == 'android-dns-network-recovery' && '15562298918' || '15559690569' }}
           path: ${{ runner.temp }}/previous-optimized
 
       - name: Check whether the previous optimized APK can be updated
-        if: github.ref_name == 'android-dns-robustness'
+        if: startsWith(github.ref_name, 'android-dns-')
         run: |
           old_apk="$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
           new_apk="$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"

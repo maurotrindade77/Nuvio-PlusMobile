@@ -9,8 +9,8 @@
     <string name="dns_test_title">Test Cloudflare DNS</string>
     <string name="dns_test_scope">This checks name resolution. To check playback, open a video.</string>
     <string name="dns_test_domain">Domain: %1$s</string>
-    <string name="dns_test_disabled">Cloudflare DNS is off. Turn it on and fully close and reopen the app to run the test.</string>
-    <string name="dns_test_pending">Restart pending. Fully close and reopen the app to test Cloudflare DNS.</string>
+    <string name="dns_test_mode">This test queries Cloudflare. App connections still use %1$s.</string>
+    <string name="dns_test_pending">Restart pending. Restart the app to apply the saved DNS preference.</string>
     <string name="dns_test_running">Testing DNS…</string>
     <string name="dns_test_attempt">Attempt %1$s</string>
     <string name="dns_test_attempt_duration">Attempt %1$s · %2$s ms</string>

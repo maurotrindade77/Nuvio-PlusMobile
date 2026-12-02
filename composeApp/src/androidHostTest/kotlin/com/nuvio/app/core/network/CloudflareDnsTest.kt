@@ -22,20 +22,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.xbill.DNS.AAAARecord
-import org.xbill.DNS.ARecord
-import org.xbill.DNS.DClass
-import org.xbill.DNS.Flags
 import org.xbill.DNS.Message
-import org.xbill.DNS.Name
 import org.xbill.DNS.Rcode
-import org.xbill.DNS.SOARecord
-import org.xbill.DNS.Section
 import org.xbill.DNS.Type
 
 class CloudflareDnsTest {
     private val host = "stream.example"
-    private val zone = Name.fromString("example.")
     private val resolvers = mutableListOf<CloudflareDns>()
 
     @After fun closeResolvers() { resolvers.forEach(CloudflareDns::close) }
@@ -47,7 +39,10 @@ class CloudflareDnsTest {
         maxActiveLookups: Int = 24,
         maxWaitingLookups: Int = 24,
         queueTimeoutMs: Long = 750L,
-    ) = CloudflareDns(send, now, closeTransport, maxActiveLookups, maxWaitingLookups, queueTimeoutMs)
+    ) = CloudflareDns(
+        { route, wire, timeout, _ -> send(route, wire, timeout) },
+        now, closeTransport, maxActiveLookups, maxWaitingLookups, queueTimeoutMs,
+    )
         .also(resolvers::add)
 
     private fun addresses(route: Int = 0) = QueryReport(QueryStatus.ADDRESSES, route)
@@ -57,39 +52,12 @@ class CloudflareDnsTest {
         assertEquals(routes, attempts.filter { it.second == Type.AAAA }.map { it.first })
     }
 
-    private fun reply(
-        query: ByteArray,
-        code: Int = Rcode.NOERROR,
-        ttl: Long = 3,
-        empty: Boolean = false
-    ): ByteArray {
-        val sent = Message(query)
-        val question = sent.question
-        val result = Message(sent.header.id)
-        result.header.setFlag(Flags.QR.toInt())
-        result.header.rcode = code
-        result.addRecord(question, Section.QUESTION)
-        if (empty) return result.toWire()
-        when (code) {
-            Rcode.NOERROR -> if (question.type == Type.A) {
-                result.addRecord(ARecord(question.name, DClass.IN, ttl,
-                    InetAddress.getByAddress(byteArrayOf(10, 0, 0, 5))), Section.ANSWER)
-            } else {
-                result.addRecord(AAAARecord(question.name, DClass.IN, ttl,
-                    InetAddress.getByAddress(ByteArray(16).also { it[0] = 0x20; it[15] = 5 })), Section.ANSWER)
-            }
-            Rcode.NXDOMAIN -> result.addRecord(SOARecord(zone, DClass.IN, ttl, zone, zone,
-                1, 1, 1, 1, 2), Section.AUTHORITY)
-        }
-        return result.toWire()
-    }
-
     @Test fun ipv4BootstrapCanReturnBothFamiliesAndCacheExpires() {
         var now = 0L
         val attempts = ConcurrentLinkedQueue<Pair<Int, Int>>()
         val dns = resolver({ endpoint, q, _ ->
             attempts += endpoint to Message(q).question.type
-            reply(q)
+            dnsReply(q)
         }, { now })
         assertEquals(listOf(4, 16), dns.lookup(host).map { it.address.size })
         now = 2999
@@ -106,7 +74,7 @@ class CloudflareDnsTest {
             val question = Message(query).question
             assertEquals("example.com.", question.name.toString())
             attempts += endpoint to question.type
-            reply(query)
+            dnsReply(query)
         }, { 0L })
 
         dns.lookup(CloudflareDns.PROBE_HOST)
@@ -117,12 +85,39 @@ class CloudflareDnsTest {
         assertRoutes(attempts, listOf(0, 0, 0))
     }
 
+    @Test fun canonicalAddressAndSoaCacheLifetimesAreBounded() {
+        for ((expectedTtl, nxdomain, cnameTtl) in listOf(
+            Triple(300_000L, false, 500L),
+            Triple(4_000L, false, 4L),
+            Triple(60_000L, true, null),
+        )) {
+            var now = 0L
+            val requests = AtomicInteger()
+            val dns = resolver(send = { _, query, _ ->
+                requests.incrementAndGet()
+                dnsReply(query, code = if (nxdomain) Rcode.NXDOMAIN else Rcode.NOERROR,
+                    ttl = 600, cnameTtl = cnameTtl, soaMinimum = 500)
+            }, now = { now })
+            fun lookup() {
+                if (nxdomain) assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+                else assertEquals(2, dns.lookup(host).size)
+            }
+            lookup()
+            now = expectedTtl - 1
+            lookup()
+            assertEquals(2, requests.get())
+            now = expectedTtl
+            lookup()
+            assertEquals(4, requests.get())
+        }
+    }
+
     @Test fun diagnosticReportsTheRouteForEachFamilyAndRetriesOnTheNextTest() {
         var primaryAaaaFails = true
         val dns = resolver({ endpoint, query, _ ->
             if (primaryAaaaFails && endpoint == 0 && Message(query).question.type == Type.AAAA)
                 throw SocketTimeoutException()
-            reply(query)
+            dnsReply(query)
         }, { 0L })
 
         assertEquals(Probe(addresses(), addresses(1)), dns.probe())
@@ -133,7 +128,7 @@ class CloudflareDnsTest {
     @Test fun diagnosticReportsMissingFamiliesWithoutFallbackToSystemDns() {
         var answerIpv4 = true
         val dns = resolver({ _, query, _ ->
-            if (answerIpv4 && Message(query).question.type == Type.A) reply(query)
+            if (answerIpv4 && Message(query).question.type == Type.A) dnsReply(query)
             else throw ConnectException()
         }, { 0L })
 
@@ -145,7 +140,7 @@ class CloudflareDnsTest {
     @Test fun diagnosticDistinguishesDnsReplyWithoutAddressesAndReportsElapsedTime() {
         val dns = resolver(send = { _, query, _ ->
             Thread.sleep(12)
-            reply(query, empty = Message(query).question.type == Type.AAAA)
+            dnsReply(query, empty = Message(query).question.type == Type.AAAA)
         })
 
         val result = dns.probe()
@@ -163,7 +158,7 @@ class CloudflareDnsTest {
                 attempts += endpoint to Message(q).question.type
                 assertTrue(timeout in 1..1000)
                 if (endpoint == 0) throw error
-                reply(q)
+                dnsReply(q)
             })
             assertEquals(2, dns.lookup(host).size)
             assertRoutes(attempts, listOf(0, 1))
@@ -175,7 +170,7 @@ class CloudflareDnsTest {
         val dns = resolver({ endpoint, q, _ ->
             attempts += endpoint to Message(q).question.type
             if (endpoint < 2) throw ConnectException()
-            reply(q)
+            dnsReply(q)
         })
         assertEquals(2, dns.lookup(host).size)
         assertRoutes(attempts, listOf(0, 1, 2))
@@ -186,7 +181,7 @@ class CloudflareDnsTest {
         var now = 0L
         val dns = resolver({ endpoint, q, _ ->
             attempts += endpoint to Message(q).question.type
-            reply(q, if (endpoint == 0) Rcode.SERVFAIL else Rcode.NXDOMAIN)
+            dnsReply(q, if (endpoint == 0) Rcode.SERVFAIL else Rcode.NXDOMAIN)
         }, { now })
         val missing = assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
         assertTrue(missing !is CloudflareDns.Unavailable)
@@ -217,7 +212,7 @@ class CloudflareDnsTest {
 
     @Test fun aMismatchedTransactionIdTriesTheNextRouteForEachFamily() {
         val dns = resolver(send = { route, query, _ ->
-            val wire = reply(query)
+            val wire = dnsReply(query)
             if (route == 0) wire[0] = (wire[0].toInt() xor 1).toByte()
             wire
         }, now = { 0L })
@@ -228,7 +223,7 @@ class CloudflareDnsTest {
     @Test fun theLastIpv6RouteCanReturnBothFamilies() {
         val dns = resolver(send = { route, query, _ ->
             if (route < 3) throw ConnectException()
-            reply(query)
+            dnsReply(query)
         }, now = { 0L })
 
         assertEquals(Probe(addresses(3), addresses(3)), dns.probe())
@@ -238,7 +233,7 @@ class CloudflareDnsTest {
         val routes = ConcurrentLinkedQueue<Int>()
         val dns = resolver(send = { endpoint, query, _ ->
             routes.add(endpoint)
-            reply(query, empty = true)
+            dnsReply(query, empty = true)
         }, now = { 0L })
 
         val empty = QueryReport(QueryStatus.NO_ADDRESSES, 0)
@@ -262,7 +257,7 @@ class CloudflareDnsTest {
                         throw error
                     }
                 }
-                reply(query)
+                dnsReply(query)
             })
             try {
                 val address = dns.lookup(host).single()
@@ -277,7 +272,7 @@ class CloudflareDnsTest {
     @Test fun diagnosticIdentifiesTimeoutWithoutCombiningItWithAnEmptyReply() {
         val dns = resolver(send = { _, query, _ ->
             if (Message(query).question.type == Type.A) throw SocketTimeoutException()
-            reply(query, empty = true)
+            dnsReply(query, empty = true)
         }, now = { 0L })
 
         val result = dns.probe()
@@ -294,7 +289,7 @@ class CloudflareDnsTest {
                 started.countDown()
                 assertTrue(release.await(5, TimeUnit.SECONDS))
             }
-            reply(query)
+            dnsReply(query)
         }, maxActiveLookups = 1, maxWaitingLookups = 1, queueTimeoutMs = 2500L)
 
         try {
@@ -327,7 +322,7 @@ class CloudflareDnsTest {
                 started.countDown()
                 assertTrue(release.await(5, TimeUnit.SECONDS))
             }
-            reply(query)
+            dnsReply(query)
         }, maxActiveLookups = 1, maxWaitingLookups = 1, queueTimeoutMs = 50L)
 
         try {
@@ -343,30 +338,27 @@ class CloudflareDnsTest {
         }
     }
 
-    @Test fun networkChangeAbortsAnActiveLookupAndItsWaiter() {
+    @Test fun closingTheResolverAbortsAnActiveLookupAndItsWaiter() {
         val started = CountDownLatch(2)
         val release = CountDownLatch(1)
         val callers = Executors.newFixedThreadPool(2)
-        val session = AppDns.Session(true, createResolver = {
-            resolver(send = { _, query, _ ->
-                started.countDown()
-                assertTrue(release.await(5, TimeUnit.SECONDS))
-                reply(query)
-            }, maxActiveLookups = 1, maxWaitingLookups = 1, queueTimeoutMs = 6000L)
-        })
+        val dns = resolver(send = { _, query, _ ->
+            started.countDown()
+            assertTrue(release.await(5, TimeUnit.SECONDS))
+            dnsReply(query)
+        }, maxActiveLookups = 1, maxWaitingLookups = 1, queueTimeoutMs = 6000L)
 
         try {
-            val active = callers.submit<List<InetAddress>> { session.dns.lookup(host) }
+            val active = callers.submit<List<InetAddress>> { dns.lookup(host) }
             assertTrue(started.await(2, TimeUnit.SECONDS))
-            val waiting = callers.submit<List<InetAddress>> { session.dns.lookup("queued.example") }
+            val waiting = callers.submit<List<InetAddress>> { dns.lookup("queued.example") }
             assertThrows(TimeoutException::class.java) { waiting.get(100, TimeUnit.MILLISECONDS) }
-            session.networkChanged()
+            dns.close()
             for (lookup in listOf(active, waiting)) {
                 val failure = assertThrows(ExecutionException::class.java) { lookup.get(2, TimeUnit.SECONDS) }
                 assertTrue(failure.cause is CloudflareDns.Unavailable)
             }
             release.countDown()
-            assertEquals(2, session.dns.lookup(host).size)
         } finally {
             release.countDown()
             callers.shutdownNow()
@@ -386,7 +378,7 @@ class CloudflareDnsTest {
         val createResolver = {
             resolver(send = { _, query, _ ->
                 wireCalls.incrementAndGet()
-                reply(query)
+                dnsReply(query)
             }, closeTransport = { closes++ })
         }
         val enabled = AppDns.Session(true, systemDns, createResolver)
@@ -400,7 +392,6 @@ class CloudflareDnsTest {
         assertEquals(0, systemCalls)
 
         val disabled = AppDns.Session(false, systemDns, createResolver)
-        disabled.test()
         assertEquals(DnsDiagnostic.Phase.IDLE, disabled.diagnostic.snapshots.value.phase)
         assertEquals("127.0.0.1", disabled.dns.lookup(host).first().hostAddress)
         assertEquals(4, wireCalls.get())
@@ -409,7 +400,7 @@ class CloudflareDnsTest {
 
     @Test fun closingARouteGenerationDiscardsCachedResults() {
         var closed = false
-        val dns = resolver(send = { _, q, _ -> reply(q) }, closeTransport = { closed = true })
+        val dns = resolver(send = { _, q, _ -> dnsReply(q) }, closeTransport = { closed = true })
         assertEquals(2, dns.lookup(host).size)
         dns.close()
         assertTrue(closed)

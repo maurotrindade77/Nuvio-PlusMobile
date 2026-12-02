@@ -16,38 +16,43 @@ class CloudflareDnsDiagnosticTest {
         28,
     )
     private var probe = successful
-    private val diagnostic = DnsDiagnostic({ probe }, { workers.addLast(it) })
+    private val diagnostic = DnsDiagnostic(launch = { workers.addLast(it) })
+    private fun start() = diagnostic.start { probe }
 
     private fun assertSnapshot(attempt: Int, phase: DnsDiagnostic.Phase, result: Probe = Probe()) {
         assertEquals(DnsDiagnostic.Snapshot(attempt, phase, result), diagnostic.snapshots.value)
     }
 
-    @Test fun outcomesDistinguishMissingAnswersAndValidEmptyReplies() {
-        val address = QueryReport(QueryStatus.ADDRESSES, 0)
-        val empty = QueryReport(QueryStatus.NO_ADDRESSES, 1)
-        val timeout = QueryReport(QueryStatus.TIMEOUT)
-        val cases = mapOf(
-            successful to DnsDiagnostic.Outcome.WORKING,
-            Probe(aaaa = address) to DnsDiagnostic.Outcome.PARTIAL,
-            Probe(address, empty) to DnsDiagnostic.Outcome.PARTIAL,
-            Probe(empty, empty) to DnsDiagnostic.Outcome.NO_ADDRESSES,
-            Probe(timeout, empty) to DnsDiagnostic.Outcome.NO_ADDRESSES,
-            Probe(aaaa = timeout) to DnsDiagnostic.Outcome.NO_RESPONSE,
-            Probe() to DnsDiagnostic.Outcome.NO_RESPONSE,
+    @Test fun allSixteenPairsHaveTheExpectedOutcome() {
+        val statuses = listOf(QueryStatus.ADDRESSES, QueryStatus.NO_ADDRESSES, QueryStatus.TIMEOUT, QueryStatus.NO_RESPONSE)
+        val working = DnsDiagnostic.Outcome.WORKING
+        val partial = DnsDiagnostic.Outcome.PARTIAL
+        val empty = DnsDiagnostic.Outcome.NO_ADDRESSES
+        val failed = DnsDiagnostic.Outcome.NO_RESPONSE
+        val expected = listOf(
+            listOf(working, partial, partial, partial),
+            listOf(partial, empty, partial, partial),
+            listOf(partial, partial, failed, failed),
+            listOf(partial, partial, failed, failed),
         )
-        cases.forEach { (probe, expected) -> assertEquals(expected, DnsDiagnostic.outcome(probe)) }
+        for ((row, a) in statuses.withIndex()) {
+            for ((column, aaaa) in statuses.withIndex()) {
+                val probe = Probe(QueryReport(a), QueryReport(aaaa))
+                assertEquals("$a/$aaaa", expected[row][column], DnsDiagnostic.outcome(probe))
+            }
+        }
     }
 
     @Test fun repeatedTestsClearThePreviousResultAndAdvanceTheAttempt() {
         assertSnapshot(0, DnsDiagnostic.Phase.IDLE)
-        diagnostic.start()
-        diagnostic.start()
+        start()
+        start()
         assertSnapshot(1, DnsDiagnostic.Phase.RUNNING)
         assertEquals(1, workers.size)
         workers.removeFirst().invoke()
         assertSnapshot(1, DnsDiagnostic.Phase.DONE, successful)
 
-        diagnostic.start()
+        start()
         assertSnapshot(2, DnsDiagnostic.Phase.RUNNING)
         probe = Probe(
             QueryReport(QueryStatus.TIMEOUT, elapsedMs = 1040),
@@ -61,12 +66,18 @@ class CloudflareDnsDiagnosticTest {
     @Test fun aNetworkChangeInvalidatesResultsAndLateCompletions() {
         diagnostic.networkChanged()
         assertSnapshot(0, DnsDiagnostic.Phase.IDLE)
-        diagnostic.start()
+        start()
         diagnostic.networkChanged()
+        assertEquals(
+            DnsDiagnostic.Snapshot(1, DnsDiagnostic.Phase.NETWORK_CHANGED, inProgress = true),
+            diagnostic.snapshots.value,
+        )
+        start()
+        assertEquals(1, workers.size)
+        workers.removeFirst().invoke()
         assertSnapshot(1, DnsDiagnostic.Phase.NETWORK_CHANGED)
 
-        diagnostic.start()
-        workers.removeFirst().invoke()
+        start()
         assertSnapshot(2, DnsDiagnostic.Phase.RUNNING)
         workers.removeFirst().invoke()
         assertSnapshot(2, DnsDiagnostic.Phase.DONE, successful)

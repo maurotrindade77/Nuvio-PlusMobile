@@ -1,0 +1,64 @@
+package com.nuvio.app.core.network
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class CloudflareDnsNetworkCallbackTest {
+    @Test fun reinitializationReplacesTheCallbackAndOldNetworkEventsAreIgnoredInDefaultMode() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(ConnectivityManager::class.java)!!
+        val shadow = shadowOf(manager)
+        val preferences = context.getSharedPreferences("app_network", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        AppDns.initialize(context)
+        val previous = shadow.networkCallbacks.single()
+        AppDns.initialize(context) {
+            CloudflareDns(send = { _, query, _, _ ->
+                started.countDown()
+                assertTrue(release.await(3, TimeUnit.SECONDS))
+                dnsReply(query)
+            })
+        }
+        val callback = shadow.networkCallbacks.single()
+        assertNotSame(previous, callback)
+        val oldNetwork = ShadowNetwork.newInstance(801)
+        val newNetwork = ShadowNetwork.newInstance(802)
+        try {
+            callback.onAvailable(oldNetwork)
+            callback.onAvailable(newNetwork)
+            AppDns.test()
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            previous.onAvailable(oldNetwork)
+            callback.onLost(oldNetwork)
+            callback.onLinkPropertiesChanged(oldNetwork, LinkProperties())
+            assertEquals(DnsDiagnostic.Phase.RUNNING, AppDns.diagnostic.value.phase)
+            val first = LinkProperties().apply { interfaceName = "first" }
+            val changed = LinkProperties().apply { interfaceName = "changed" }
+            callback.onLinkPropertiesChanged(newNetwork, first)
+            assertEquals(DnsDiagnostic.Phase.RUNNING, AppDns.diagnostic.value.phase)
+            callback.onLinkPropertiesChanged(newNetwork, changed)
+            assertEquals(DnsDiagnostic.Phase.NETWORK_CHANGED, AppDns.diagnostic.value.phase)
+        } finally {
+            release.countDown()
+            AppDns.initialize(context)
+        }
+    }
+}

@@ -93,7 +93,7 @@ jobs:
             -Pnuvio.android.performanceTest=true \
             -Dorg.gradle.jvmargs='-Xmx7g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx4g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$log"; then
-            awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} show && NF && lines++ < 25' "$log" \
+            awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} (show && NF || /Missing class|OutOfMemoryError|ERROR: R8:|Type .* is defined multiple times/) && lines++ < 25' "$log" \
               > "$RUNNER_TEMP/optimized-build-errors.txt"
             while IFS= read -r line; do
               line=${line:0:600}

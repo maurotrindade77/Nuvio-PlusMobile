@@ -63,6 +63,14 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
+# DNS-over-HTTPS uses dnsjava for DNS messages. Its optional desktop resolver
+# providers reference APIs outside the Android runtime.
+-dontwarn com.sun.jna.**
+-dontwarn javax.naming.**
+-dontwarn sun.net.spi.nameservice.**
+-dontwarn java.net.spi.InetAddressResolver
+-dontwarn java.net.spi.InetAddressResolverProvider
+
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }

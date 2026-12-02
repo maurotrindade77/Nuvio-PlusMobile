@@ -45,6 +45,39 @@ class AppUpdaterControllerTest {
     }
 
     @Test
+    fun fullBuildSkipsOfficialChecksOnStartupForBothChannelsAndOnManualRequests() {
+        val context = RuntimeEnvironment.getApplication()
+        context.applicationInfo.flags = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        var requests = 0
+
+        for (channel in listOf(UpdateChannel.STABLE, UpdateChannel.BETA)) {
+            AppUpdaterPlatform.setUpdateChannel(channel.storedValue)
+            val savedPreferences = UpdatePreferences("1.1.0")
+            val controller = AppUpdaterController(scope, savedPreferences, fetchUpdate = {
+                requests++
+                Result.success(update("999.0.0"))
+            })
+            controller.ensureAutoCheckStarted()
+            controller.checkForUpdates(force = true, showNoUpdateFeedback = false)
+            assertEquals(AppUpdaterUiState(updateChannel = channel), controller.uiState.value)
+
+            val otherChannel = if (channel == UpdateChannel.STABLE) UpdateChannel.BETA else UpdateChannel.STABLE
+            savedPreferences.setChannel(otherChannel)
+            controller.downloadUpdate()
+            assertEquals(AppUpdaterUiState(updateChannel = otherChannel), controller.uiState.value)
+        }
+
+        assertEquals(0, requests)
+    }
+
+    @Test
+    fun fullDebugBuildCannotOpenTheUpdatePreview() {
+        val controller = AppUpdaterController(scope, preferences)
+        controller.showDebugTestUpdate()
+        assertEquals(AppUpdaterUiState(updateChannel = preferences.channel.value), controller.uiState.value)
+    }
+
+    @Test
     fun forcedChecksDoNotOfferEqualOrOlderVersions() {
         listOf(AppVersionConfig.VERSION_NAME, "0.0.0").forEach { tag ->
             val controller = controller { Result.success(update(tag)) }
@@ -127,7 +160,7 @@ class AppUpdaterControllerTest {
     }
 
     private fun controller(fetch: suspend (UpdateChannel) -> Result<AppUpdate>) =
-        AppUpdaterController(scope, preferences, fetch)
+        AppUpdaterController(scope, preferences, fetch, updaterEnabled = true)
 
     private fun update(tag: String) = AppUpdate(
         tag = tag,

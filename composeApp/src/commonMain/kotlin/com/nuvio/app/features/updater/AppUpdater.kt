@@ -49,6 +49,7 @@ class AppUpdaterController internal constructor(
     private val scope: CoroutineScope,
     private val preferences: UpdatePreferences = UpdatePreferences.shared,
     private val fetchUpdate: suspend (UpdateChannel) -> Result<AppUpdate> = AppUpdaterRepository::getLatestChannelUpdate,
+    private val updaterEnabled: Boolean = AppFeaturePolicy.inAppUpdaterEnabled,
 ) {
     private val _uiState = MutableStateFlow(AppUpdaterUiState(updateChannel = preferences.channel.value))
     val uiState: StateFlow<AppUpdaterUiState> = _uiState.asStateFlow()
@@ -74,7 +75,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun ensureAutoCheckStarted() {
-        if (autoCheckStarted || !AppFeaturePolicy.inAppUpdaterEnabled ||
+        if (autoCheckStarted || !updaterEnabled ||
             !AppUpdaterPlatform.isSupported || AppUpdaterPlatform.isDebugBuild
         ) {
             return
@@ -84,7 +85,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun checkForUpdates(force: Boolean, showNoUpdateFeedback: Boolean) {
-        if (!AppFeaturePolicy.inAppUpdaterEnabled || !AppUpdaterPlatform.isSupported) {
+        if (!updaterEnabled || !AppUpdaterPlatform.isSupported) {
             if (showNoUpdateFeedback) {
                 scope.launch {
                     NuvioToastController.show(getString(Res.string.updates_not_available))
@@ -281,7 +282,7 @@ class AppUpdaterController internal constructor(
     }
 
     fun showDebugTestUpdate() {
-        if (!AppUpdaterPlatform.isDebugBuild || !AppUpdaterPlatform.isSupported) return
+        if (!updaterEnabled || !AppUpdaterPlatform.isDebugBuild || !AppUpdaterPlatform.isSupported) return
 
         updateCheckJob?.cancel()
         downloadJob?.cancel()

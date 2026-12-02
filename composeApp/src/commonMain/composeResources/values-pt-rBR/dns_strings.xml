@@ -21,9 +21,11 @@
     <string name="dns_test_no_response">Sem resposta</string>
     <string name="dns_test_ipv4">IPv4 (A)</string>
     <string name="dns_test_ipv6">IPv6 (AAAA)</string>
-    <string name="dns_query_addresses">%1$s: endereços recebidos de %2$s</string>
-    <string name="dns_query_no_addresses">%1$s: resposta válida sem endereços de %2$s</string>
-    <string name="dns_query_no_response">%1$s: sem resposta válida da Cloudflare</string>
+    <string name="dns_query_addresses">%1$s: endereços recebidos de %2$s · %3$s ms</string>
+    <string name="dns_query_no_addresses">%1$s: resposta válida sem endereços de %2$s · %3$s ms</string>
+    <string name="dns_query_no_response">%1$s: sem resposta válida da Cloudflare · %2$s ms</string>
+    <string name="dns_query_timeout">%1$s: sem resposta válida · tempo esgotado (%2$s ms)</string>
+    <string name="dns_query_alternate_route">%1$s (rota alternativa)</string>
     <string name="dns_test_retry">Testar novamente</string>
     <string name="dns_test_close">Fechar</string>
     <string name="dns_resolution_error">O DNS Cloudflare não conseguiu resolver este nome. Teste em Ajustes → Rede.</string>

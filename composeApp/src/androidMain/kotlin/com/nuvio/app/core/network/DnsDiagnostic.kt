@@ -58,9 +58,12 @@ internal class DnsDiagnostic(
 
     companion object {
         fun outcome(result: CloudflareDns.Probe): Outcome = when {
-            result.a > 0 && result.aaaa > 0 -> Outcome.WORKING
-            result.a > 0 || result.aaaa > 0 -> Outcome.PARTIAL
-            result.a != 0 || result.aaaa != 0 -> Outcome.NO_ADDRESSES
+            result.a.status == CloudflareDns.QueryStatus.ADDRESSES &&
+                result.aaaa.status == CloudflareDns.QueryStatus.ADDRESSES -> Outcome.WORKING
+            result.a.status == CloudflareDns.QueryStatus.ADDRESSES ||
+                result.aaaa.status == CloudflareDns.QueryStatus.ADDRESSES -> Outcome.PARTIAL
+            result.a.status == CloudflareDns.QueryStatus.NO_ADDRESSES ||
+                result.aaaa.status == CloudflareDns.QueryStatus.NO_ADDRESSES -> Outcome.NO_ADDRESSES
             else -> Outcome.NO_RESPONSE
         }
     }

@@ -50,9 +50,9 @@ internal object AppDns {
 
         @Synchronized
         fun networkChanged() {
+            diagnostic.networkChanged()
             resolver?.close()
             resolver = null
-            diagnostic.networkChanged()
         }
     }
 

@@ -139,11 +139,23 @@ private fun DnsDiagnosticDialog(active: Boolean, requested: Boolean, onClose: ()
 }
 
 @Composable
-private fun DnsQueryResult(type: String, route: Int) {
-    val label = when {
-        route == 0 -> stringResource(Res.string.dns_query_no_response, type)
-        route < 0 -> stringResource(Res.string.dns_query_no_addresses, type, CloudflareDns.ENDPOINTS[-route - 1])
-        else -> stringResource(Res.string.dns_query_addresses, type, CloudflareDns.ENDPOINTS[route - 1])
+private fun DnsQueryResult(type: String, report: CloudflareDns.QueryReport) {
+    val route = report.route
+    val server = route?.let { CloudflareDns.ENDPOINTS[it] }.orEmpty()
+    val routeLabel = if (route != null && route > 0) {
+        stringResource(Res.string.dns_query_alternate_route, server)
+    } else {
+        server
+    }
+    val label = when (report.status) {
+        CloudflareDns.QueryStatus.ADDRESSES ->
+            stringResource(Res.string.dns_query_addresses, type, routeLabel, report.elapsedMs)
+        CloudflareDns.QueryStatus.NO_ADDRESSES ->
+            stringResource(Res.string.dns_query_no_addresses, type, routeLabel, report.elapsedMs)
+        CloudflareDns.QueryStatus.TIMEOUT ->
+            stringResource(Res.string.dns_query_timeout, type, report.elapsedMs)
+        CloudflareDns.QueryStatus.NO_RESPONSE ->
+            stringResource(Res.string.dns_query_no_response, type, report.elapsedMs)
     }
     Text(label)
 }

@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [cmp-rewrite]
   push:
-    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full]
+    branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   full-debug-build:
-    name: Build ${{ matrix.distribution }} ${{ github.ref_name == 'android-optimized-full' && 'optimized' || 'debug' }} APK
+    name: Build ${{ matrix.distribution }} ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-dns-robustness') && 'optimized' || 'debug' }} APK
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,8 +26,8 @@ jobs:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       DISTRIBUTION: ${{ matrix.distribution }}
-      OPTIMIZED_FULL: ${{ github.ref_name == 'android-optimized-full' }}
-      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' }}
+      OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-dns-robustness') }}
+      RUN_ANDROID_REGRESSION_TESTS: ${{ startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-dns-robustness' }}
       VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-navigation-workload' }}
       BENCHMARK_ANDROID_NAVIGATION: ${{ github.ref_name == 'android-navigation-workload' }}
 
@@ -83,6 +83,49 @@ jobs:
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
 
+      - name: Test Android navigation and networking
+        if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
+        run: |
+          set -o pipefail
+          ./gradlew :composeApp:testAndroidHostTest \
+            --tests 'com.nuvio.app.core.network.CloudflareDns*' \
+            --tests 'com.nuvio.app.core.network.DnsHttpConnectionTest' \
+            --tests 'com.nuvio.app.features.settings.AndroidDnsSettingsTest' \
+            --tests 'com.nuvio.app.core.auth.AuthConfigurationTest' \
+            --tests 'com.nuvio.app.features.tmdb.TmdbSettingsRepositoryTest' \
+            --tests 'com.nuvio.app.features.addons.AddonRequestCancellationTest' \
+            --tests 'com.nuvio.app.RootTabHostTest' \
+            --tests 'com.nuvio.app.core.ui.NavigationBarBackdropStateTest' \
+            --tests 'com.nuvio.app.core.ui.FloatingNavigationBarGestureTest' \
+            --tests 'com.nuvio.app.features.home.HomeScreenTest' \
+            --tests 'com.nuvio.app.features.library.LibraryDisplaySettingsTest' \
+            -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
+            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/android-regression.log"
+
+      - name: Summarize Android test failures
+        if: failure() && github.ref_name == 'android-dns-robustness'
+        run: |
+          python3 - "$RUNNER_TEMP/android-regression.log" <<'PYTEST'
+          from pathlib import Path
+          import sys
+          from xml.etree import ElementTree
+
+          def report(message):
+              message = message[:450].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error title=Android regression tests::{message}')
+
+          log = Path(sys.argv[1])
+          if log.is_file():
+              for line in [line for line in log.read_text(errors='replace').splitlines() if line.startswith('e: ')][:10]:
+                  report(line)
+          for file in Path('composeApp/build/test-results').glob('**/TEST-*.xml'):
+              for case in ElementTree.parse(file).iter('testcase'):
+                  failure = case.find('failure')
+                  if failure is not None:
+                      report(f'{case.get("name")}: {failure.get("message")}')
+          PYTEST
+
       - name: Build optimized Full APK
         if: env.OPTIMIZED_FULL == 'true'
         run: |
@@ -101,25 +144,6 @@ jobs:
             done < "$RUNNER_TEMP/optimized-build-errors.txt"
             exit 1
           fi
-
-      - name: Test Android navigation and networking
-        if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
-        run: |
-          ./gradlew :composeApp:testAndroidHostTest \
-            --tests 'com.nuvio.app.core.network.CloudflareDns*' \
-            --tests 'com.nuvio.app.core.network.DnsHttpConnectionTest' \
-            --tests 'com.nuvio.app.features.settings.AndroidDnsSettingsTest' \
-            --tests 'com.nuvio.app.core.auth.AuthConfigurationTest' \
-            --tests 'com.nuvio.app.features.tmdb.TmdbSettingsRepositoryTest' \
-            --tests 'com.nuvio.app.features.addons.AddonRequestCancellationTest' \
-            --tests 'com.nuvio.app.RootTabHostTest' \
-            --tests 'com.nuvio.app.core.ui.NavigationBarBackdropStateTest' \
-            --tests 'com.nuvio.app.core.ui.FloatingNavigationBarGestureTest' \
-            --tests 'com.nuvio.app.features.home.HomeScreenTest' \
-            --tests 'com.nuvio.app.features.library.LibraryDisplaySettingsTest' \
-            -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
-            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
-            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --stacktrace
 
       - name: Verify debug APK
         if: env.OPTIMIZED_FULL != 'true'
@@ -162,6 +186,34 @@ jobs:
           archive: true
           if-no-files-found: error
           retention-days: 7
+
+      - name: Retrieve the previous optimized APK for signing comparison
+        if: github.ref_name == 'android-dns-robustness'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46784303148
+          artifact-ids: 15559690569
+          path: ${{ runner.temp }}/previous-optimized
+
+      - name: Check whether the previous optimized APK can be updated
+        if: github.ref_name == 'android-dns-robustness'
+        run: |
+          old_apk="$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
+          new_apk="$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
+          if [[ ! -f "$old_apk" ]]; then
+            echo '::warning title=Optimized APK update::The previous artifact was unavailable for a signing comparison.'
+            exit 0
+          fi
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          old_cert=$("$apksigner" verify --print-certs "$old_apk" | sed -n '/certificate SHA-256 digest:/p')
+          new_cert=$("$apksigner" verify --print-certs "$new_apk" | sed -n '/certificate SHA-256 digest:/p')
+          if [[ -n "$old_cert" && "$old_cert" == "$new_cert" ]]; then
+            echo '::notice title=Optimized APK update::The new and previous optimized APKs use the same signing certificate.'
+          else
+            echo '::notice title=Optimized APK update::The signing certificates differ. Android requires a clean install of this test package.'
+          fi
 
       - name: Download reported FullDebug APK for comparison
         if: env.VERIFY_ANDROID_INSTALL == 'true'

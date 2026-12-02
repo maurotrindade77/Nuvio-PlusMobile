@@ -2,6 +2,9 @@ package com.nuvio.app.core.network
 
 // Adapted from Nuvio Native Legacy by Mauro Trindade (GPL-3.0), revision 8425838a2.
 
+import com.nuvio.app.core.network.CloudflareDns.Probe
+import com.nuvio.app.core.network.CloudflareDns.QueryReport
+import com.nuvio.app.core.network.CloudflareDns.QueryStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -72,6 +75,3 @@ class CloudflareDnsDiagnosticTest {
         assertSnapshot(2, DnsDiagnostic.Phase.NETWORK_CHANGED)
     }
 }
-import com.nuvio.app.core.network.CloudflareDns.Probe
-import com.nuvio.app.core.network.CloudflareDns.QueryReport
-import com.nuvio.app.core.network.CloudflareDns.QueryStatus

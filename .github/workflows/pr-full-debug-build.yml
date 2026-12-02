@@ -86,11 +86,21 @@ jobs:
       - name: Build optimized Full APK
         if: env.OPTIMIZED_FULL == 'true'
         run: |
-          ./gradlew :androidApp:assembleFullBenchmark \
+          set -o pipefail
+          log="$RUNNER_TEMP/optimized-build.log"
+          if ! ./gradlew :androidApp:assembleFullBenchmark \
             -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
             -Pnuvio.android.performanceTest=true \
             -Dorg.gradle.jvmargs='-Xmx7g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
-            -Pkotlin.daemon.jvmargs=-Xmx4g --max-workers=3 --stacktrace
+            -Pkotlin.daemon.jvmargs=-Xmx4g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$log"; then
+            awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} show && NF && lines++ < 25' "$log" \
+              > "$RUNNER_TEMP/optimized-build-errors.txt"
+            while IFS= read -r line; do
+              line=${line:0:600}
+              printf '::error title=Optimized build::%s\n' "${line//%/%25}"
+            done < "$RUNNER_TEMP/optimized-build-errors.txt"
+            exit 1
+          fi
 
       - name: Test Android navigation and networking
         if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'

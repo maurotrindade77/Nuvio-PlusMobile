@@ -152,6 +152,17 @@ jobs:
           architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
           echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
 
+      - name: Upload optimized Full APK in ZIP
+        id: upload-optimized
+        if: env.OPTIMIZED_FULL == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/nuvio-mobile-full-optimized.apk
+          name: nuvio-mobile-full-optimized
+          archive: true
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Download reported FullDebug APK for comparison
         if: env.VERIFY_ANDROID_INSTALL == 'true'
         continue-on-error: true
@@ -215,16 +226,14 @@ jobs:
           api-level: 36
           target: google_apis
           arch: x86_64
+          ram-size: 3072M
           disk-size: 4096M
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            adb install --no-streaming "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.nuvio.plus.performance | tee "$RUNNER_TEMP/optimized-launch.txt"
-            grep -q '^Status: ok' "$RUNNER_TEMP/optimized-launch.txt"
-            sleep 5
-            adb shell pidof com.nuvio.plus.performance
-            echo '::notice title=Optimized Full installation::The verified package installed and launched on Android 16 x86_64.'
+            adb shell wm size 720x1440
+            adb shell wm density 300
+            bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
 
       - name: Upload debug APK
         id: upload
@@ -234,17 +243,6 @@ jobs:
           path: androidApp/build/outputs/apk/${{ matrix.distribution }}/debug/androidApp-${{ matrix.distribution }}-debug.apk
           name: ${{ env.VERIFY_ANDROID_INSTALL == 'true' && 'nuvio-mobile-full-debug' || format('androidApp-{0}-debug.apk', matrix.distribution) }}
           archive: ${{ env.VERIFY_ANDROID_INSTALL == 'true' }}
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload optimized Full APK in ZIP
-        id: upload-optimized
-        if: env.OPTIMIZED_FULL == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ runner.temp }}/nuvio-mobile-full-optimized.apk
-          name: nuvio-mobile-full-optimized
-          archive: true
           if-no-files-found: error
           retention-days: 7
 

@@ -167,7 +167,7 @@ internal object PlayerPlaybackNetworking {
 }
 
 
-private fun HttpUrl.sameOrigin(other: HttpUrl) =
+internal fun HttpUrl.sameMediaOrigin(other: HttpUrl) =
     scheme == other.scheme && host == other.host && port == other.port
 
 private val transportHeaders = setOf("host", "connection", "content-length", "transfer-encoding", "proxy-authorization")
@@ -176,9 +176,11 @@ private val publicRequestHeaders = setOf(
     "range", "accept", "accept-language", "accept-encoding", "user-agent", "icy-metadata",
 )
 
+internal fun isPublicMediaHeader(name: String): Boolean = name.lowercase() in publicRequestHeaders
+
 private fun Request.publicHeadersOnly(): Request = newBuilder().apply {
     for (name in headers.names()) {
-        if (name.lowercase() !in publicRequestHeaders) removeHeader(name)
+        if (!isPublicMediaHeader(name)) removeHeader(name)
     }
 }.build()
 
@@ -186,7 +188,7 @@ internal class MediaSourceOrigin(private val origin: HttpUrl) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (origin.isHttps && !request.url.isHttps) throw MediaTransportException("Insecure media resource")
-        return chain.proceed(if (origin.sameOrigin(request.url)) request else request.publicHeadersOnly())
+        return chain.proceed(if (origin.sameMediaOrigin(request.url)) request else request.publicHeadersOnly())
     }
 }
 
@@ -213,7 +215,7 @@ internal class MediaRedirects : Interceptor {
             if (request.method != "GET" && request.method != "HEAD") {
                 throw MediaTransportException("Unsupported media redirect method")
             }
-            val scoped = if (request.url.sameOrigin(target)) request else request.publicHeadersOnly()
+            val scoped = if (request.url.sameMediaOrigin(target)) request else request.publicHeadersOnly()
             request = scoped.newBuilder().url(target).build()
         }
         error("Unreachable redirect state")

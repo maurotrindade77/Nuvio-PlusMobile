@@ -58,12 +58,13 @@ actual fun HeroTrailerPlayerSurface(
     val latestOnError = rememberUpdatedState(onError)
     var playerContainer by remember { mutableStateOf<HeroTrailerTextureContainer?>(null) }
 
-    val dataSourceFactory = remember(context) {
+    val dataSourceFactory = remember(context, sourceUrl) {
         PlatformPlaybackDataSourceFactory.create(
             context = context,
             defaultRequestHeaders = emptyMap(),
             defaultResponseHeaders = emptyMap(),
             useYoutubeChunkedPlayback = true,
+            sourceUrl = sourceUrl,
         )
     }
     val exoPlayer = remember(sourceUrl, sourceAudioUrl, dataSourceFactory) {

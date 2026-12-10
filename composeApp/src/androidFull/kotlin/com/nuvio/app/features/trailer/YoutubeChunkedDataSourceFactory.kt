@@ -6,19 +6,16 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.nuvio.app.core.auth.findCause
-import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.CloudflareDns
-import com.nuvio.app.core.network.withAppDns
+import com.nuvio.app.features.player.MediaTransportException
+import com.nuvio.app.features.player.PlayerPlaybackNetworking
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_error_unable_to_play_stream
 import org.jetbrains.compose.resources.getString
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 /**
  * A DataSource.Factory that wraps the HTTP data source and appends YouTube's
@@ -31,33 +28,23 @@ import java.util.concurrent.TimeUnit
 @UnstableApi
 class YoutubeChunkedDataSourceFactory(
     private val defaultRequestHeaders: Map<String, String> = emptyMap(),
-    private val chunkSizeBytes: Long = CHUNK_SIZE
+    private val chunkSizeBytes: Long = CHUNK_SIZE,
+    private val sourceUrl: String? = null,
+    private val eventListenerFactory: okhttp3.EventListener.Factory = okhttp3.EventListener.Factory { okhttp3.EventListener.NONE },
 ) : DataSource.Factory {
 
     companion object {
         private const val TAG = "YTChunkedDS"
         /** 10 MB chunks – large enough to avoid too many requests, small enough to dodge throttle. */
         private const val CHUNK_SIZE = 10L * 1024 * 1024
-        private val cloudflareHttpClient by lazy {
-            OkHttpClient.Builder()
-                .withAppDns()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .build()
-        }
     }
 
     override fun createDataSource(): DataSource {
-        val upstreamFactory = if (AppDns.activeCloudflare) {
-            OkHttpDataSource.Factory(cloudflareHttpClient).setDefaultRequestProperties(defaultRequestHeaders)
-        } else {
-            DefaultHttpDataSource.Factory()
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(15_000)
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(defaultRequestHeaders)
-        }
-        val upstream = upstreamFactory.createDataSource()
+        val upstream = PlayerPlaybackNetworking.createHttpDataSourceFactory(
+            defaultHeaders = defaultRequestHeaders,
+            sourceUrl = sourceUrl,
+            eventListenerFactory = eventListenerFactory,
+        ).createDataSource()
         return YoutubeChunkedDataSource(upstream, chunkSizeBytes)
     }
 
@@ -149,7 +136,10 @@ class YoutubeChunkedDataSourceFactory(
                     openNextChunk()
                     upstream.read(buffer, offset, length)
                 } catch (e: Exception) {
-                    if (e.findCause<CloudflareDns.LookupFailure>() != null) throw e
+                    if (e.findCause<CloudflareDns.LookupFailure>() != null ||
+                        e.findCause<SSLException>() != null ||
+                        e.findCause<MediaTransportException>() != null
+                    ) throw e
                     Log.w(TAG, "Failed to open next chunk at $currentChunkStart: ${e.message}")
                     C.RESULT_END_OF_INPUT
                 }

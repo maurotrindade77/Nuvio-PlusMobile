@@ -2,7 +2,6 @@ package com.nuvio.app.features.player
 
 import android.util.Log
 import androidx.media3.common.MimeTypes
-import com.nuvio.app.core.network.withAppDns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -12,12 +11,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 import kotlin.coroutines.resume
 
 /**
@@ -61,14 +60,12 @@ internal object MatroskaChapterLoader {
         data class TransientFailure(val reason: String) : ElementFetchResult
     }
 
-    private val httpClient = OkHttpClient.Builder()
-        .withAppDns(preferIpv4 = true)
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val httpClient by lazy {
+        PlayerPlaybackNetworking.playbackHttpClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
 
     suspend fun load(url: String, headers: Map<String, String>): List<PlayerChapter> {
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
@@ -206,8 +203,8 @@ internal object MatroskaChapterLoader {
 
     /**
      * Where the follow-up range requests go: the redirect target of the first one, so they do not
-     * go through the redirect again, unless that would send Authorization or Cookie headers to
-     * another host.
+     * go through the redirect again when every supplied header is public. Requests that carry
+     * origin-specific headers always go through the validated redirect path.
      */
     internal fun followUpRangeUrl(
         originalUrl: String,
@@ -215,13 +212,10 @@ internal object MatroskaChapterLoader {
         headers: Map<String, String>,
     ): String {
         if (resolvedUrl.isBlank() || resolvedUrl == originalUrl) return originalUrl
-        val originalHost = originalUrl.toHttpUrlOrNull()?.host ?: return originalUrl
-        val resolvedHost = resolvedUrl.toHttpUrlOrNull()?.host ?: return originalUrl
-        if (originalHost.equals(resolvedHost, ignoreCase = true)) return resolvedUrl
-        val sendsCredentials = headers.keys.any { key ->
-            key.equals("Authorization", ignoreCase = true) || key.equals("Cookie", ignoreCase = true)
-        }
-        return if (sendsCredentials) originalUrl else resolvedUrl
+        val source = originalUrl.toHttpUrlOrNull() ?: return originalUrl
+        val target = resolvedUrl.toHttpUrlOrNull() ?: return originalUrl
+        if (source.isHttps && !target.isHttps) return originalUrl
+        return if (source.sameMediaOrigin(target) || headers.keys.all(::isPublicMediaHeader)) resolvedUrl else originalUrl
     }
 
     private suspend fun fetchRange(
@@ -251,7 +245,12 @@ internal object MatroskaChapterLoader {
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (continuation.isActive) {
-                        continuation.resume(RangeFetchResult.TransientFailure("io:${e.javaClass.simpleName}"))
+                        val failure = if (e is SSLException || e is MediaTransportException) {
+                            RangeFetchResult.PermanentFailure("transport")
+                        } else {
+                            RangeFetchResult.TransientFailure("io:${e.javaClass.simpleName}")
+                        }
+                        continuation.resume(failure)
                     }
                 }
 

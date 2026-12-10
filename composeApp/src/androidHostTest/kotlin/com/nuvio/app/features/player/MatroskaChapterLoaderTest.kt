@@ -214,4 +214,14 @@ class MatroskaChapterLoaderTest {
             ),
         )
     }
+
+    @Test
+    fun followUpRequestsWithProviderHeadersStayOnTheOriginalSchemeAndPort() {
+        val source = "https://media.example.com/video"
+        val redirected = "https://media.example.com:8443/video"
+        assertEquals(source, MatroskaChapterLoader.followUpRangeUrl(source, redirected, mapOf("X-Provider" to "synthetic")))
+        assertEquals(redirected, MatroskaChapterLoader.followUpRangeUrl(source, redirected, mapOf("Accept" to "*/*")))
+        assertEquals(source, MatroskaChapterLoader.followUpRangeUrl(source, "http://media.example.com/video", emptyMap()))
+    }
+
 }

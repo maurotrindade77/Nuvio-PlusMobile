@@ -231,6 +231,26 @@ internal object StreamSearchSessions {
 }
 
 /** Queries every addon, server and plugin scraper of [targets] in parallel and reports each result. */
+internal suspend fun fetchInstalledAddonStreams(
+    addon: InstalledStreamAddonTarget,
+    type: String,
+    videoId: String,
+    forceRefresh: Boolean,
+): List<StreamItem> {
+    val url = buildAddonResourceUrl(
+        manifestUrl = addon.manifest.transportUrl,
+        resource = "stream",
+        type = type,
+        id = videoId,
+    )
+    return StreamParser.parse(
+        payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh),
+        addonName = addon.addonName,
+        addonId = addon.addonId,
+        addonLogo = addon.manifest.logoUrl,
+    )
+}
+
 private fun CoroutineScope.launchStreamSearchTasks(
     targets: StreamSearchTargets,
     forceRefresh: Boolean,
@@ -239,21 +259,8 @@ private fun CoroutineScope.launchStreamSearchTasks(
     val log = Logger.withTag("StreamSearch")
     targets.streamAddons.forEach { addon ->
         launch {
-            val url = buildAddonResourceUrl(
-                manifestUrl = addon.manifest.transportUrl,
-                resource = "stream",
-                type = targets.type,
-                id = targets.videoId,
-            )
-            log.d { "Fetching streams from: $url" }
             val group = runCatchingUnlessCancelled {
-                val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
-                StreamParser.parse(
-                    payload = payload,
-                    addonName = addon.addonName,
-                    addonId = addon.addonId,
-                    addonLogo = addon.manifest.logoUrl,
-                )
+                fetchInstalledAddonStreams(addon, targets.type, targets.videoId, forceRefresh)
             }.fold(
                 onSuccess = { streams ->
                     log.d { "Got ${streams.size} streams from ${addon.addonName}" }

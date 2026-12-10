@@ -66,6 +66,20 @@ class CachedSourceRefreshCandidateTest {
         assertNull(find(listOf(other), canResolveDebrid = { true }))
     }
 
+    @Test
+    fun equallyMatchingResultsAreAmbiguousEvenIfBothLinksAreFresh() {
+        val first = StreamItem(name = "4K", url = "https://cdn.example/A", addonName = "Torrents", addonId = "addon:torrents")
+        val second = first.copy(url = "https://cdn.example/B")
+        assertNull(find(listOf(first, second), canResolveDebrid = { false }))
+    }
+
+    @Test
+    fun anotherReleaseWithTheSameTitleCannotReplaceAKnownTorrent() {
+        val other = StreamItem(name = "4K", url = "https://cdn.example/B", infoHash = "other",
+            addonName = "Torrents", addonId = "addon:torrents")
+        assertNull(find(listOf(other), canResolveDebrid = { true }, expectedInfoHash = "abc"))
+    }
+
     private fun find(
         streams: List<StreamItem>,
         canResolveDebrid: (StreamItem) -> Boolean,

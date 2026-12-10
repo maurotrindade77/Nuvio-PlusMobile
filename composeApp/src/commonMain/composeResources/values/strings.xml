@@ -2645,4 +2645,12 @@
     <string name="playback_trace_position_advances">Playback clock advanced</string>
     <string name="player_error_tls_validation">The media server certificate could not be validated.</string>
     <string name="player_error_insecure_transport">The media server requested a redirect or connection that is not allowed.</string>
+    <string name="playback_trace_position">Position %1$d ms</string>
+    <string name="playback_trace_position_buffer">Position %1$d ms · %2$d ms buffered ahead</string>
+    <string name="player_error_live_window">The live window could not be recovered.</string>
+    <string name="player_error_live_interrupted">The live stream was interrupted.</string>
+    <string name="player_error_retry_after">The provider asked the app to wait before retrying.</string>
+    <string name="player_error_drm_terminal">The media rights could not be validated.</string>
+    <string name="player_error_media_resource">A media resource could not be loaded.</string>
+    <string name="stream_filter_no_matches">No sources match these filters.</string>
 </resources>

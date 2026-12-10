@@ -1,0 +1,70 @@
+package com.nuvio.app.features.player
+
+/**
+ * Rearms after 15 seconds of actual playback progress. READY, buffering, changes of URL,
+ * and large position jumps do not count as progress.
+ */
+internal class PlaybackRepairBudget(private val limit: Int) {
+    private var attempts = 0
+    private var previousPositionMs: Long? = null
+    private var progressMs = 0L
+
+    fun tryBegin(): Boolean {
+        if (attempts >= limit) return false
+        attempts++
+        resetProgress()
+        return true
+    }
+
+    fun observe(positionMs: Long, playing: Boolean): Boolean {
+        if (!playing || positionMs < 0L) {
+            resetProgress()
+            return false
+        }
+        val delta = previousPositionMs?.let { positionMs - it }
+        previousPositionMs = positionMs
+        when {
+            delta == null -> Unit
+            delta in 0..2_000L -> progressMs += delta
+            else -> progressMs = 0
+        }
+        if (progressMs < 15_000L || attempts == 0) return false
+        attempts = 0
+        progressMs = 0
+        return true
+    }
+
+    fun resetProgress() {
+        previousPositionMs = null
+        progressMs = 0
+    }
+
+    fun reset() {
+        attempts = 0
+        resetProgress()
+    }
+}
+
+internal class PlaybackLinkRenewal {
+    private val budget = PlaybackRepairBudget(limit = 2)
+    private val triedUrls = mutableSetOf<String>()
+
+    fun begin(failedUrl: String): Boolean {
+        if (failedUrl in triedUrls || !budget.tryBegin()) return false
+        triedUrls += failedUrl
+        return true
+    }
+
+    fun accepts(url: String): Boolean = url.isNotBlank() && url !in triedUrls
+
+    fun observe(positionMs: Long, playing: Boolean) {
+        if (budget.observe(positionMs, playing)) triedUrls.clear()
+    }
+
+    fun resetProgress() = budget.resetProgress()
+
+    fun reset() {
+        budget.reset()
+        triedUrls.clear()
+    }
+}

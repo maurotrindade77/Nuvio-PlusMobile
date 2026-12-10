@@ -30,7 +30,7 @@ class CloudflareDnsNetworkCallbackTest {
         val release = CountDownLatch(1)
         AppDns.initialize(context)
         val previous = shadow.networkCallbacks.single()
-        AppDns.initialize(context) {
+        AppDns.initialize(context, now = ::dnsMonotonicMillis) {
             CloudflareDns(send = { _, query, _, _ ->
                 started.countDown()
                 assertTrue(release.await(3, TimeUnit.SECONDS))

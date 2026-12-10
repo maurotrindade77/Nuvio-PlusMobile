@@ -146,6 +146,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val cloudflareError = if (isIos) null else stringResource(Res.string.dns_resolution_error)
     val tlsError = stringResource(Res.string.player_error_tls_validation)
     val insecureTransportError = stringResource(Res.string.player_error_insecure_transport)
+    val liveWindowError = stringResource(Res.string.player_error_live_window)
+    val liveInterruptedError = stringResource(Res.string.player_error_live_interrupted)
+    val retryAfterError = stringResource(Res.string.player_error_retry_after)
+    val drmError = stringResource(Res.string.player_error_drm_terminal)
+    val mediaResourceError = stringResource(Res.string.player_error_media_resource)
     val keyFocusRequester = remember { FocusRequester() }
     LaunchedEffect(keyFocusRequester) {
         keyFocusRequester.requestFocus()
@@ -255,7 +260,16 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         }
                     },
                     onSnapshot = { snapshot ->
+                        val wasInterrupted = playbackSnapshot.liveInterrupted
                         if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
+                        credentialRenewal.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLoading)
+                        if (snapshot.liveInterrupted) {
+                            if (!wasInterrupted && !tryRefreshExpiredLinkAfterError(liveInterruptedError, interruptedLive = true)) {
+                                errorMessage = liveInterruptedError
+                                controlsVisible = !playerControlsLocked
+                            }
+                            return@PlatformPlayerSurface
+                        }
                         refreshAudioTracksIfChanged()
                         if (!snapshot.isLoading) initialLoadCompleted = true
                         if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
@@ -267,7 +281,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
                         val sourceFailure = message != null && message != cloudflareError &&
-                            message != tlsError && message != insecureTransportError
+                            message != tlsError && message != insecureTransportError && message != liveWindowError &&
+                            message != retryAfterError && message != drmError && message != mediaResourceError &&
+                            playbackHttpStatus(message) !in setOf(401, 403, 429)
                         if (sourceFailure) {
                             if (tryRefreshExpiredLinkAfterError(message) ||
                                 tryNextUsenetReleaseAfterError(message) ||

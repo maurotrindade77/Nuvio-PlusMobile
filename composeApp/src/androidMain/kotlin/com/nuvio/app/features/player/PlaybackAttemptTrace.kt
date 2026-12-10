@@ -23,7 +23,12 @@ internal object PlaybackAttemptTrace {
     private const val MAX_ATTEMPTS = 3
     private val attempts = ArrayDeque<Attempt>()
 
-    data class Sample(val event: PlaybackTraceEvent, val ms: Long)
+    data class Sample(
+        val event: PlaybackTraceEvent,
+        val ms: Long,
+        val positionMs: Long? = null,
+        val bufferedAheadMs: Long? = null,
+    )
     data class Summary(val engine: String, val cloudflare: Boolean, val duration: Long, val samples: List<Sample>)
 
     internal class Attempt(
@@ -37,11 +42,16 @@ internal object PlaybackAttemptTrace {
         private var finished: Long? = null
 
         @Synchronized
-        fun record(event: PlaybackTraceEvent) {
+        fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null) {
             if (finished != null || samples.size >= MAX_EVENTS || (event.firstOnly && samples.any { it.event == event })) {
                 return
             }
-            samples += Sample(event, (clock() - started).coerceAtLeast(0L))
+            samples += Sample(
+                event,
+                (clock() - started).coerceAtLeast(0L),
+                positionMs?.coerceAtLeast(0L),
+                bufferedAheadMs?.coerceAtLeast(0L),
+            )
         }
 
         @Synchronized
@@ -105,7 +115,8 @@ internal class PlaybackTraceHandle {
         active = PlaybackAttemptTrace.start(engine)
     }
 
-    fun record(event: PlaybackTraceEvent) = active?.record(event) ?: Unit
+    fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null) =
+        active?.record(event, positionMs, bufferedAheadMs) ?: Unit
     fun finish() = active?.finish() ?: Unit
     fun listener() = active?.listener() ?: EventListener.NONE
 }
@@ -115,6 +126,7 @@ internal actual fun recordPlaybackSourceAction(action: PlaybackSourceAction) {
     val event = when (action) {
         PlaybackSourceAction.ReloadList -> PlaybackTraceEvent.RELOAD_SOURCES
         PlaybackSourceAction.ConfirmSource -> PlaybackTraceEvent.SOURCE_CONFIRMED
+        PlaybackSourceAction.RecoverSource -> PlaybackTraceEvent.RECOVERY
     }
     PlaybackAttemptTrace.userAction(event)
 }

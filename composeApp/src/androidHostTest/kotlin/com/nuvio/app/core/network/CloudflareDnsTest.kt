@@ -45,7 +45,11 @@ class CloudflareDnsTest {
     )
         .also(resolvers::add)
 
-    private fun addresses(route: Int = 0) = QueryReport(QueryStatus.ADDRESSES, route)
+    private fun addresses(route: Int = 0, ipv6: Boolean = false) = QueryReport(
+        QueryStatus.ADDRESSES,
+        route,
+        addresses = listOf(if (ipv6) "2000:0:0:0:0:0:0:5" else "10.0.0.5"),
+    )
 
     private fun assertRoutes(attempts: Iterable<Pair<Int, Int>>, routes: List<Int>) {
         assertEquals(routes, attempts.filter { it.second == Type.A }.map { it.first })
@@ -78,8 +82,8 @@ class CloudflareDnsTest {
         }, { 0L })
 
         dns.lookup(CloudflareDns.PROBE_HOST)
-        assertEquals(Probe(addresses(), addresses()), dns.probe())
-        assertEquals(Probe(addresses(), addresses()), dns.probe())
+        assertEquals(Probe(addresses(), addresses(ipv6 = true)), dns.probe())
+        assertEquals(Probe(addresses(), addresses(ipv6 = true)), dns.probe())
         dns.lookup(CloudflareDns.PROBE_HOST)
 
         assertRoutes(attempts, listOf(0, 0, 0))
@@ -120,9 +124,9 @@ class CloudflareDnsTest {
             dnsReply(query)
         }, { 0L })
 
-        assertEquals(Probe(addresses(), addresses(1)), dns.probe())
+        assertEquals(Probe(addresses(), addresses(1, ipv6 = true)), dns.probe())
         primaryAaaaFails = false
-        assertEquals(Probe(addresses(), addresses()), dns.probe())
+        assertEquals(Probe(addresses(), addresses(ipv6 = true)), dns.probe())
     }
 
     @Test fun diagnosticReportsMissingFamiliesWithoutFallbackToSystemDns() {
@@ -217,7 +221,7 @@ class CloudflareDnsTest {
             wire
         }, now = { 0L })
 
-        assertEquals(Probe(addresses(1), addresses(1)), dns.probe())
+        assertEquals(Probe(addresses(1), addresses(1, ipv6 = true)), dns.probe())
     }
 
     @Test fun theLastIpv6RouteCanReturnBothFamilies() {
@@ -226,7 +230,7 @@ class CloudflareDnsTest {
             dnsReply(query)
         }, now = { 0L })
 
-        assertEquals(Probe(addresses(3), addresses(3)), dns.probe())
+        assertEquals(Probe(addresses(3), addresses(3, ipv6 = true)), dns.probe())
     }
 
     @Test fun validEmptyAnswersStopFailoverAndReportBothRoutes() {

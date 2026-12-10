@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.os.Looper
+import android.os.SystemClock
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.Proxy
@@ -157,7 +158,11 @@ internal object AppDns {
     }
 
     @Synchronized
-    fun initialize(context: Context, createResolver: () -> CloudflareDns = { CloudflareDns.create() }) {
+    fun initialize(
+        context: Context,
+        now: () -> Long = SystemClock::elapsedRealtime,
+        createResolver: () -> CloudflareDns = { CloudflareDns.create(now) },
+    ) {
         registration?.let { (manager, callback) -> manager.unregisterNetworkCallback(callback) }
         registration = null
         session.close()
@@ -169,6 +174,7 @@ internal object AppDns {
             enabled,
             createResolver = createResolver,
             initialNetworkAvailable = connectivity == null || initialNetwork != null,
+            now = now,
             mayWaitForNetwork = { Looper.myLooper() != Looper.getMainLooper() },
         )
         session = current

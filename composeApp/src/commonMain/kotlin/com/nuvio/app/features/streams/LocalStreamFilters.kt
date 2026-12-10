@@ -54,6 +54,24 @@ internal data class LocalStreamFilter(
             (resolution.isEmpty() || resolution == values.resolution)
 }
 
+internal data class StreamFilterCounts(
+    val audio: Map<String, Int>,
+    val subtitles: Map<String, Int>,
+    val resolutions: Map<String, Int>,
+)
+
+/** Each count applies the other selected filters to the uncut group results. */
+internal fun localStreamFilterCounts(values: List<StreamFilterValues>, filter: LocalStreamFilter): StreamFilterCounts {
+    val audioScope = filter.copy(audio = "")
+    val subtitleScope = filter.copy(subtitle = "")
+    val resolutionScope = filter.copy(resolution = "")
+    return StreamFilterCounts(
+        audio = values.filter(audioScope::matches).flatMap { it.audio }.groupingBy { it }.eachCount(),
+        subtitles = values.filter(subtitleScope::matches).flatMap { it.subtitles }.groupingBy { it }.eachCount(),
+        resolutions = values.filter(resolutionScope::matches).map { it.resolution }.groupingBy { it }.eachCount(),
+    )
+}
+
 @Composable
 internal fun rememberLocalStreamFilter(requestToken: String?): Pair<LocalStreamFilter, (LocalStreamFilter) -> Unit> {
     var filter by remember(requestToken) { mutableStateOf(LocalStreamFilter()) }
@@ -67,21 +85,19 @@ internal fun LocalStreamFilterBar(
     onChanged: (LocalStreamFilter) -> Unit,
 ) {
     val values = remember(groups) { groups.flatMap { group -> group.streams.map(StreamItem::filterValues) } }
-    if (values.isEmpty()) return
-    val audio = remember(values) { values.flatMap { it.audio }.groupingBy { it }.eachCount() }
-    val subtitles = remember(values) { values.flatMap { it.subtitles }.groupingBy { it }.eachCount() }
-    val resolutions = remember(values) { values.map { it.resolution }.groupingBy { it }.eachCount() }
+    if (values.isEmpty() && filter == LocalStreamFilter()) return
+    val counts = remember(values, filter) { localStreamFilterCounts(values, filter) }
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        StreamFilterChip(stringResource(Res.string.stream_filter_audio), filter.audio, audio) {
+        StreamFilterChip(stringResource(Res.string.stream_filter_audio), filter.audio, counts.audio) {
             onChanged(filter.copy(audio = it))
         }
-        StreamFilterChip(stringResource(Res.string.stream_filter_subtitle), filter.subtitle, subtitles) {
+        StreamFilterChip(stringResource(Res.string.stream_filter_subtitle), filter.subtitle, counts.subtitles) {
             onChanged(filter.copy(subtitle = it))
         }
-        StreamFilterChip(stringResource(Res.string.stream_filter_resolution), filter.resolution, resolutions) {
+        StreamFilterChip(stringResource(Res.string.stream_filter_resolution), filter.resolution, counts.resolutions) {
             onChanged(filter.copy(resolution = it))
         }
         if (filter != LocalStreamFilter()) {
@@ -103,11 +119,12 @@ private fun StreamFilterChip(label: String, selected: String, counts: Map<String
         DUBBED -> dubbedLabel
         else -> value
     }
+    val options = if (selected.isNotEmpty() && selected !in counts) counts + (selected to 0) else counts
     NuvioDropdownChip(
         title = label,
         label = if (selected.isEmpty()) label else "$label · ${valueLabel(selected)}",
         options = listOf(NuvioDropdownOption("", stringResource(Res.string.collections_tab_all))) +
-            counts.entries.sortedBy { it.key }.map { (value, count) ->
+            options.entries.sortedBy { it.key }.map { (value, count) ->
                 NuvioDropdownOption(value, "${valueLabel(value)} ($count)")
             },
         selectedKey = selected,

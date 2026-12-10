@@ -42,6 +42,7 @@ import com.nuvio.app.features.usenet.UsenetPlayback
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.StringResource
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
@@ -101,6 +102,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URI
@@ -313,6 +315,8 @@ private fun ExoPlayerSurface(
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
     var playbackResumeGeneration by remember(playerSourceKey) { mutableStateOf(0) }
     val stallSession = remember(playerSourceKey) { PlaybackReopenSession(initialPositionMs) }
+    val liveRecovery = remember(playerSourceKey) { Media3LiveRecovery() }
+    val retryAfter = remember(playerSourceKey) { MediaRetryAfter() }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -418,6 +422,7 @@ private fun ExoPlayerSurface(
             // Keep libass parsing for addon ASS subtitles, like sources the player builds itself.
             val mediaSourceFactory = getAssMediaSourceFactoryCompat()
                 ?: DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+            mediaSourceFactory.setLoadErrorHandlingPolicy(retryAfter)
             val videoSource = mediaSourceFactory.createMediaSource(videoMediaItem)
             val audioSource = mediaSourceFactory.createMediaSource(playbackMediaItemFromUrl(sourceAudioUrl))
             val mergedSource = AudioDelayMediaSource(MergingMediaSource(videoSource, audioSource), audioDelayUs::get)
@@ -585,7 +590,7 @@ private fun ExoPlayerSurface(
             val mediaSourceFactory = DefaultMediaSourceFactory(
                 dataSourceFactory,
                 extractorsFactory,
-            )
+            ).setLoadErrorHandlingPolicy(retryAfter)
 
             playerBuilder
                 .setRenderersFactory(renderersFactory)
@@ -593,6 +598,7 @@ private fun ExoPlayerSurface(
                 .build()
         }
 
+        player.getAssMediaSourceFactoryCompat()?.setLoadErrorHandlingPolicy(retryAfter)
         player.applySubtitleTrackPreferences(
             preferredLanguage = playerSettings.preferredSubtitleLanguage,
             useForcedSubtitles = playerSettings.subtitleStyle.useForcedSubtitles,
@@ -621,7 +627,14 @@ private fun ExoPlayerSurface(
     }
 
     fun dispatchExoPlayerSnapshot() {
-        val snapshot = exoPlayer.snapshot()
+        liveRecovery.observe(exoPlayer)
+        val rawSnapshot = exoPlayer.snapshot()
+        val snapshot = if (liveRecovery.endedAfterShortReplacement(exoPlayer)) {
+            rawSnapshot.copy(isEnded = false, isLive = true, liveInterrupted = true)
+        } else {
+            rawSnapshot
+        }
+        stallSession.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLive)
         latestOnSnapshot.value(snapshot)
         nowPlayingController.syncPlayback(snapshot)
     }
@@ -717,8 +730,18 @@ private fun ExoPlayerSurface(
         Log.d(TAG, "$reason: preserving audio track index=${selection.index} id=${selection.id}")
     }
 
+    fun recordExoEvent(event: PlaybackTraceEvent) {
+        playbackDiagnostics.trace.record(
+            event,
+            exoPlayer.currentPosition,
+            exoPlayer.bufferedPosition - exoPlayer.currentPosition,
+        )
+    }
+
     DisposableEffect(exoPlayer) {
         var mimeProbeJob: Job? = null
+        var networkRepairJob: Job? = null
+        var missingLiveSegment: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException? = null
         PlayerPictureInPictureManager.registerPausePlaybackCallback {
             exoPlayer.pause()
         }
@@ -753,6 +776,11 @@ private fun ExoPlayerSurface(
             latestOnError.value(runBlocking { error.toDisplayMessage() })
         }
 
+        fun showTransportFailure(message: StringResource) {
+            playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
+            latestOnError.value(runBlocking { getString(message) })
+        }
+
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 syncPlayerViewKeepScreenOn()
@@ -777,11 +805,69 @@ private fun ExoPlayerSurface(
                     return
                 }
 
+                val httpError = error.findInvalidResponseCodeException()
+                if (httpError != null && retryAfter.observe(httpError.responseCode, httpError.headerFields)) {
+                    showTransportFailure(Res.string.player_error_retry_after)
+                    return
+                }
+                if (error.errorCode in 6000..6999) {
+                    showTransportFailure(Res.string.player_error_drm_terminal)
+                    return
+                }
+                val segmentMissing = httpError != null && httpError === missingLiveSegment
+                when (liveRecovery.onFailure(exoPlayer, error, segmentMissing)) {
+                    Media3LiveRecovery.Result.Reopened -> {
+                        playbackDiagnostics.trace.record(PlaybackTraceEvent.RECOVERY)
+                        latestOnError.value(null)
+                        return
+                    }
+                    Media3LiveRecovery.Result.Exhausted -> {
+                        showTransportFailure(Res.string.player_error_live_window)
+                        return
+                    }
+                    Media3LiveRecovery.Result.NotApplicable -> Unit
+                }
+                if (httpError?.responseCode == 404 && httpError.dataSpec.uri.toString() != sourceUrl) {
+                    showTransportFailure(Res.string.player_error_media_resource)
+                    return
+                }
+
                 val positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val durationMs = exoPlayer.duration.coerceAtLeast(0L)
-                if (
+                val failure = error.toPlaybackSourceFailure()
+                if (networkRepairJob?.isActive == true) return
+                if (!exoPlayer.isCurrentMediaItemLive && failure == PlaybackSourceFailure.ConnectionInterrupted &&
+                    !isLocalFileSource && !isLoopbackPlaybackSource(sourceUrl)
+                ) {
+                    val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+                    if (connectivity != null && connectivity.activeNetwork == null) {
+                        val failedAttempt = playbackDiagnostics.attempt
+                        networkRepairJob = coroutineScope.launch {
+                            val online = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                                AppDns.networkChanges.first { connectivity.activeNetwork != null }
+                                true
+                            } == true
+                            if (playbackDiagnostics.attempt != failedAttempt || exoPlayer.playerError !== error) return@launch
+                            if (online && stallSession.onFailure(
+                                    failure,
+                                    exoPlayer.currentPosition.coerceAtLeast(0L),
+                                    exoPlayer.duration.coerceAtLeast(0L),
+                                )
+                            ) {
+                                playbackDiagnostics.trace.record(PlaybackTraceEvent.RECOVERY)
+                                preserveAudioSelectionForReload("network restored")
+                                playbackResumeGeneration = stallSession.resumeGeneration
+                                latestOnError.value(null)
+                            } else {
+                                reportPlayerError(error)
+                            }
+                        }
+                        return
+                    }
+                }
+                if (!exoPlayer.isCurrentMediaItemLive &&
                     stallSession.onFailure(
-                        failure = error.toPlaybackSourceFailure(),
+                        failure = failure,
                         positionMs = positionMs,
                         durationMs = durationMs,
                     )
@@ -799,8 +885,7 @@ private fun ExoPlayerSurface(
                     return
                 }
 
-                val isSourceError = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
-                        error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                val isSourceError = error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                         error.cause?.toString()?.contains("UnrecognizedInputFormatException") == true
 
                 if (isSourceError && !stallSession.probeAttempted) {
@@ -851,7 +936,7 @@ private fun ExoPlayerSurface(
                     Player.STATE_ENDED -> PlaybackTraceEvent.ENDED
                     else -> null
                 }
-                event?.let(playbackDiagnostics.trace::record)
+                event?.let(::recordExoEvent)
                 val stateName = when (playbackState) {
                     Player.STATE_IDLE -> "IDLE"
                     Player.STATE_BUFFERING -> "BUFFERING"
@@ -883,13 +968,13 @@ private fun ExoPlayerSurface(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && !playWhenReady) {
-                    playbackDiagnostics.trace.record(PlaybackTraceEvent.PAUSE)
+                    recordExoEvent(PlaybackTraceEvent.PAUSE)
                 }
                 if (playWhenReady) audioFocus.request()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) playbackDiagnostics.trace.record(PlaybackTraceEvent.RESUME)
+                if (isPlaying) recordExoEvent(PlaybackTraceEvent.RESUME)
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "isPlaying=$isPlaying attempt=${playbackDiagnostics.attempt} " +
@@ -905,11 +990,15 @@ private fun ExoPlayerSurface(
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) playbackDiagnostics.trace.record(PlaybackTraceEvent.SEEK)
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    liveRecovery.onSeek()
+                    stallSession.onSeek()
+                    recordExoEvent(PlaybackTraceEvent.SEEK)
+                }
             }
 
             override fun onRenderedFirstFrame() {
-                playbackDiagnostics.trace.record(PlaybackTraceEvent.FIRST_FRAME)
+                recordExoEvent(PlaybackTraceEvent.FIRST_FRAME)
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -925,7 +1014,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                latestOnSnapshot.value(exoPlayer.snapshot())
+                dispatchExoPlayerSnapshot()
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     videoAspectRatio = videoSize.width.toFloat() / videoSize.height.toFloat()
                 }
@@ -1000,8 +1089,21 @@ private fun ExoPlayerSurface(
         }
         exoPlayer.addListener(listener)
         val usenetStartupListener = object : AnalyticsListener {
+            override fun onLoadError(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                val httpError = error.findCause<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA && httpError?.responseCode == 404) {
+                    missingLiveSegment = httpError
+                }
+            }
+
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
-                playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES)
+                recordExoEvent(PlaybackTraceEvent.AUDIO_ADVANCES)
             }
 
             override fun onVideoDecoderInitialized(
@@ -1019,6 +1121,7 @@ private fun ExoPlayerSurface(
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             PlayerPictureInPictureManager.registerTogglePlaybackCallback(null)
             mimeProbeJob?.cancel()
+            networkRepairJob?.cancel()
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(usenetStartupListener)
             playerViewRef?.keepScreenOn = false
@@ -1125,8 +1228,11 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun retry() {
+                    if (retryAfter.remainingMs() > 0L) {
+                        coroutineScope.launch { latestOnError.value(getString(Res.string.player_error_retry_after)) }
+                        return
+                    }
                     exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
                 }
 
                 override fun setPlaybackSpeed(speed: Float) {
@@ -1599,7 +1705,7 @@ private fun LibmpvPlayerSurface(
                     view.startupCacheSeconds = value
                 }
                 if (property == "time-pos" && value > 0.0 && !mpvPaused.get()) {
-                    playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES)
+                    playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES, (value * 1000).toLong())
                 }
                 if (property == "duration" || property == "time-pos" || property == "speed") {
                     dispatchSnapshot()
@@ -2701,6 +2807,7 @@ private fun ExoPlayer.snapshot(): PlayerPlaybackSnapshot {
         playbackSpeed = playbackParameters.speed,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
+        isLive = isCurrentMediaItemLive,
     )
 }
 

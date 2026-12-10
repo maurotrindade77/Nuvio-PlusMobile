@@ -4,6 +4,7 @@ internal enum class PlaybackSourceFailure {
     None,
     ClosedStream,
     ReadPositionOutOfRange,
+    ConnectionInterrupted,
 }
 
 /**
@@ -19,12 +20,17 @@ internal class PlaybackReopenSession(
         private set
     var resumeGeneration: Int = 0
         private set
-    private var resumeAlreadyAttempted: Boolean = false
+    private val budget = PlaybackRepairBudget(limit = 1)
 
     fun onReady() {
         fallbackStartPositionMs = null
-        resumeAlreadyAttempted = false
     }
+
+    fun observe(positionMs: Long, playing: Boolean) {
+        budget.observe(positionMs, playing)
+    }
+
+    fun onSeek() = budget.resetProgress()
 
     fun prepareStartPositionMs(decoderFallbackMs: Long? = null): Long? =
         decoderFallbackMs ?: fallbackStartPositionMs ?: initialPositionMs?.takeIf { it > 0L }
@@ -37,9 +43,9 @@ internal class PlaybackReopenSession(
             failure = failure,
             positionMs = positionMs,
             durationMs = durationMs,
-            resumeAlreadyAttempted = resumeAlreadyAttempted,
+            resumeAlreadyAttempted = false,
         ) ?: return false
-        resumeAlreadyAttempted = true
+        if (!budget.tryBegin()) return false
         probeAttempted = true
         fallbackStartPositionMs = reopenAtMs
         resumeGeneration += 1
@@ -58,7 +64,8 @@ internal fun stalledReopenPositionMs(
     resumeAlreadyAttempted: Boolean,
 ): Long? {
     val stalled = failure == PlaybackSourceFailure.ClosedStream ||
-        failure == PlaybackSourceFailure.ReadPositionOutOfRange
+        failure == PlaybackSourceFailure.ReadPositionOutOfRange ||
+        failure == PlaybackSourceFailure.ConnectionInterrupted
     if (!stalled || resumeAlreadyAttempted || durationMs <= 0L || positionMs < 0L) return null
     return positionMs
 }

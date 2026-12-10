@@ -39,7 +39,7 @@ import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamItem
-import com.nuvio.app.features.streams.hasLikelyExpiringPlaybackCredentials
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -113,6 +113,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         if (bg != null && parentMetaId.isNotBlank()) {
             BingeGroupCacheRepository.save(parentMetaId, bg, currentStreamFilename, currentStreamInfoHash)
         }
+    }
+
+    LaunchedEffect(profileId, activeVideoId) {
+        credentialRenewal.reset()
     }
 
     LaunchedEffect(activePlaybackKey, activeSourceUrl, activeSourceAudioUrl, activeSourceHeaders, activeSourceResponseHeaders) {
@@ -555,6 +559,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         snapshotSignals.isEnded,
         snapshotSignals.durationMs,
     ) {
+        if (playbackSnapshot.liveInterrupted) return@LaunchedEffect
         ServerPlayback.onPlaybackSnapshot(
             url = activeSourceUrl,
             positionMs = playbackSnapshot.positionMs,
@@ -924,34 +929,38 @@ internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
     StreamLinkCacheRepository.remove(cacheKey)
 }
 
-/**
- * Fetches the playing source again from its add-on (re-resolving debrid) and continues from the
- * same position when its link has likely expired:
- * - a link reopened from the reuse-last-link cache, which may have expired since it was saved;
- * - a link with expiring credentials in its URL, which may already be stale when picked from
- *   warmed-up results or may expire during playback.
- * Each failed URL is refreshed at most once.
- */
-internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String?): Boolean {
-    if (ServerStreams.isServerSourceId(activeProviderAddonId)) return retryServerSourceAfterError(message)
+internal fun playbackHttpStatus(message: String?): Int? =
+    message?.takeIf { it.startsWith("HTTP ") }?.substring(5)?.take(3)?.toIntOrNull()
+
+/** Restores a proven expired source or a confirmed live session interrupted by a short replacement. */
+internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
+    message: String?,
+    interruptedLive: Boolean = false,
+): Boolean {
+    if (ServerStreams.isServerSourceId(activeProviderAddonId)) {
+        return !interruptedLive && retryServerSourceAfterError(message)
+    }
     if (credentialRefreshJob?.isActive == true) return true
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank()) return false
     val fromLinkCache = failedUrl == linkCacheSourceUrl
-    if (!fromLinkCache && !failedUrl.hasLikelyExpiringPlaybackCredentials()) return false
-    if (credentialRefreshAttemptedSourceUrl == failedUrl) return false
+    val status = playbackHttpStatus(message)
+    if (!interruptedLive && status != 410 && !(status == 404 && fromLinkCache)) return false
 
     val currentVideoId = activeVideoId ?: return false
-    credentialRefreshAttemptedSourceUrl = failedUrl
+    val expectedProviderAddonId = activeProviderAddonId?.takeIf { it.isNotBlank() } ?: return false
+    if (!credentialRenewal.begin(failedUrl)) return false
     linkCacheSourceUrl = null
     removeFailedStreamFromCache()
 
-    val expectedProviderAddonId = activeProviderAddonId
+    val expectedPlaybackKey = activePlaybackKey
+    val expectedProfile = ProfileRepository.activeProfileId
     val expectedProviderName = activeProviderName
     val expectedStreamTitle = activeStreamTitle
     val expectedBingeGroup = currentStreamBingeGroup
     val expectedInfoHash = activeStream?.p2pInfoHash ?: currentStreamInfoHash
     val expectedFilename = activeStream?.behaviorHints?.filename ?: currentStreamFilename
+    val expectedFileIdx = activeStream?.p2pFileIdx
     val type = contentType ?: parentMetaType
     val season = activeSeasonNumber
     val episode = activeEpisodeNumber
@@ -959,23 +968,17 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
     errorMessage = null
     controlsVisible = !playerControlsLocked
 
-    credentialRefreshJob = scope.launch {
-        try {
-            PlayerStreamsRepository.loadSources(
-                type = type,
-                parentMetaId = parentMetaId,
-                videoId = currentVideoId,
-                season = season,
-                episode = episode,
-                forceRefresh = true,
-            )
+    fun stillCurrent(): Boolean = activePlaybackKey == expectedPlaybackKey &&
+        activeVideoId == currentVideoId && activeSourceUrl == failedUrl &&
+        activeProviderAddonId == expectedProviderAddonId && ProfileRepository.activeProfileId == expectedProfile
 
-            var refreshedStream: StreamItem? = null
-            var pollCount = 0
-            while (pollCount < CREDENTIAL_REFRESH_POLL_COUNT && refreshedStream == null) {
-                val state = PlayerStreamsRepository.sourceState.value
-                refreshedStream = findCredentialRefreshCandidate(
-                    streams = state.groups.flatMap { it.streams },
+    credentialRefreshJob = scope.launch {
+        val replacement = try {
+            withTimeoutOrNull(15_000L) {
+                val streams = PlayerStreamsRepository.renewAddonSource(type, currentVideoId, expectedProviderAddonId)
+                if (!stillCurrent()) return@withTimeoutOrNull null
+                val candidate = findCredentialRefreshCandidate(
+                    streams = streams,
                     failedUrl = failedUrl,
                     expectedProviderAddonId = expectedProviderAddonId,
                     expectedProviderName = expectedProviderName,
@@ -983,49 +986,34 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
                     expectedBingeGroup = expectedBingeGroup,
                     expectedInfoHash = expectedInfoHash,
                     expectedFilename = expectedFilename,
-                )
-                if (
-                    refreshedStream != null ||
-                    state.emptyStateReason != null ||
-                    (!state.isAnyLoading && state.groups.isNotEmpty())
-                ) {
-                    break
-                }
-                delay(CREDENTIAL_REFRESH_POLL_INTERVAL_MS)
-                pollCount++
-            }
-
-            val candidate = refreshedStream
-            if (candidate == null) {
-                showErrorUnlessSourceFallback(message)
-                return@launch
-            }
-            // Debrid links are always requested anew; a prepared or in-memory one may be the expired link.
-            val unresolved = if (candidate.debridResolved) candidate.copy(url = null, debridResolved = false) else candidate
-            val stream = when (
-                val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
+                    expectedFileIdx = expectedFileIdx,
+                ) ?: return@withTimeoutOrNull null
+                val unresolved = if (candidate.debridResolved) candidate.copy(url = null, debridResolved = false) else candidate
+                when (val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
                     stream = unresolved,
                     season = season,
                     episode = episode,
                     forceRefresh = true,
-                )
-            ) {
-                is DirectDebridPlayableResult.Success -> resolved.stream
-                else -> {
-                    showErrorUnlessSourceFallback(message)
-                    return@launch
+                )) {
+                    is DirectDebridPlayableResult.Success -> resolved.stream
+                    else -> null
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
-            val refreshedUrl = stream.playableDirectUrl
-            if (refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
-                showErrorUnlessSourceFallback(message)
-                return@launch
-            }
-
-            playReplacementSource(stream, refreshedUrl, currentVideoId)
-        } finally {
-            PlayerStreamsRepository.stopSourcesLoading()
+        if (!stillCurrent()) return@launch
+        val url = replacement?.playableDirectUrl
+        if (replacement != null && url != null && credentialRenewal.accepts(url)) {
+            recordPlaybackSourceAction(PlaybackSourceAction.RecoverSource)
+            playReplacementSource(replacement, url, currentVideoId)
+        } else if (interruptedLive) {
+            errorMessage = message
+        } else {
+            showErrorUnlessSourceFallback(message)
         }
     }
     return true
@@ -1063,34 +1051,35 @@ internal fun findCredentialRefreshCandidate(
     expectedBingeGroup: String?,
     expectedInfoHash: String? = null,
     expectedFilename: String? = null,
+    expectedFileIdx: Int? = null,
     canResolveDebrid: (StreamItem) -> Boolean = DirectDebridPlaybackResolver::shouldResolveToPlayableStream,
-): StreamItem? =
-    streams
-        .asSequence()
-        .mapNotNull { stream ->
-            val hasFreshUrl = stream.playableDirectUrl?.let { it.isNotBlank() && it != failedUrl } == true
-            if (!hasFreshUrl && !stream.debridResolved && !canResolveDebrid(stream)) return@mapNotNull null
-            val providerMatches = if (!expectedProviderAddonId.isNullOrBlank()) {
-                stream.addonId == expectedProviderAddonId
-            } else {
-                stream.addonName == expectedProviderName
-            }
-            if (!providerMatches) return@mapNotNull null
-
-            var score = 100
-            if (!expectedInfoHash.isNullOrBlank() && stream.p2pInfoHash.equals(expectedInfoHash, ignoreCase = true)) {
-                score += 60
-            }
-            if (stream.streamLabel == expectedStreamTitle) score += 40
-            if (!expectedFilename.isNullOrBlank() && stream.behaviorHints.filename == expectedFilename) score += 30
-            if (!expectedBingeGroup.isNullOrBlank() && stream.behaviorHints.bingeGroup == expectedBingeGroup) {
-                score += 20
-            }
-            if (stream.playableDirectUrl?.hasLikelyExpiringPlaybackCredentials() == true) score += 5
-            score to stream
+): StreamItem? {
+    val matches = streams.mapNotNull { stream ->
+        val hasFreshUrl = stream.playableDirectUrl?.let { it.isNotBlank() && it != failedUrl } == true
+        if (!hasFreshUrl && !stream.debridResolved && !canResolveDebrid(stream)) return@mapNotNull null
+        val providerMatches = if (!expectedProviderAddonId.isNullOrBlank()) {
+            stream.addonId == expectedProviderAddonId
+        } else {
+            stream.addonName == expectedProviderName
         }
-        .maxByOrNull { (score, _) -> score }
-        ?.second
+        if (!providerMatches) return@mapNotNull null
 
-private const val CREDENTIAL_REFRESH_POLL_COUNT = 30
-private const val CREDENTIAL_REFRESH_POLL_INTERVAL_MS = 500L
+        val sameHash = !expectedInfoHash.isNullOrBlank() && stream.p2pInfoHash.equals(expectedInfoHash, ignoreCase = true)
+        val sameFilename = !expectedFilename.isNullOrBlank() && stream.behaviorHints.filename == expectedFilename
+        val sameTitle = expectedStreamTitle.isNotBlank() && expectedStreamTitle != "Stream" && stream.streamLabel == expectedStreamTitle
+        val sameBingeGroup = !expectedBingeGroup.isNullOrBlank() && stream.behaviorHints.bingeGroup == expectedBingeGroup
+        if (!expectedInfoHash.isNullOrBlank() && !sameHash) return@mapNotNull null
+        if (expectedFileIdx != null && stream.p2pFileIdx != expectedFileIdx) return@mapNotNull null
+        val score = when {
+            sameHash && sameFilename -> 5
+            sameHash -> 4
+            sameFilename && sameTitle -> 3
+            sameFilename -> 2
+            sameTitle && (expectedBingeGroup.isNullOrBlank() || sameBingeGroup) -> 1
+            else -> return@mapNotNull null
+        }
+        score to stream
+    }
+    val highest = matches.maxOfOrNull { it.first } ?: return null
+    return matches.filter { it.first == highest }.singleOrNull()?.second
+}

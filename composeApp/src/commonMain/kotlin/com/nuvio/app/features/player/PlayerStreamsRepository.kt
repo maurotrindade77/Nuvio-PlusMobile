@@ -14,6 +14,8 @@ import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.InstalledStreamAddonTarget
+import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.fetchInstalledAddonStreams
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamBadgePresentation
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
@@ -54,13 +56,15 @@ object PlayerStreamsRepository {
     private val _sourceState = MutableStateFlow(StreamsUiState())
     val sourceState: StateFlow<StreamsUiState> = _sourceState.asStateFlow()
     private var sourceJob: Job? = null
-    private var sourceRequestKey: String? = null
+    private var sourceRequestKey: PanelRequest? = null
 
     // episode streams panel
     private val _episodeStreamsState = MutableStateFlow(StreamsUiState())
     val episodeStreamsState: StateFlow<StreamsUiState> = _episodeStreamsState.asStateFlow()
     private var episodeStreamsJob: Job? = null
-    private var episodeStreamsRequestKey: String? = null
+    private var episodeStreamsRequestKey: PanelRequest? = null
+
+    private class PanelRequest(val token: String, val sourceConfiguration: String)
 
     init {
         // A release that just failed for good, or played, is relabelled and moved in both panels.
@@ -98,6 +102,23 @@ object PlayerStreamsRepository {
             jobHolder = { sourceJob },
             setJob = { sourceJob = it },
         )
+    }
+
+    /** A renewal queries just the playing add-on. It neither restarts nor publishes into either panel. */
+    internal suspend fun renewAddonSource(type: String, videoId: String, addonId: String): List<StreamItem> {
+        val target = AddonRepository.uiState.value.addons.enabledAddons()
+            .firstNotNullOfOrNull { addon ->
+                val manifest = addon.manifest ?: return@firstNotNullOfOrNull null
+                val instanceId = addon.streamAddonInstanceId(manifest.id)
+                if (instanceId != addonId || !manifest.supportsStream(type, videoId)) return@firstNotNullOfOrNull null
+                InstalledStreamAddonTarget(
+                    addonName = addon.displayTitle.ifBlank { manifest.name },
+                    addonId = instanceId,
+                    manifest = manifest,
+                    manifestUrl = addon.manifestUrl,
+                )
+            } ?: return emptyList()
+        return fetchInstalledAddonStreams(target, type, videoId, forceRefresh = true)
     }
 
     fun loadEpisodeStreams(
@@ -201,8 +222,8 @@ object PlayerStreamsRepository {
         forceRefresh: Boolean,
         parentMetaId: String?,
         stateFlow: MutableStateFlow<StreamsUiState>,
-        requestKeyHolder: () -> String?,
-        setRequestKey: (String?) -> Unit,
+        requestKeyHolder: () -> PanelRequest?,
+        setRequestKey: (PanelRequest?) -> Unit,
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
     ) {
@@ -212,25 +233,22 @@ object PlayerStreamsRepository {
         } else {
             PluginsUiState(pluginsEnabled = false)
         }
-        val requestKey = "$type::$videoId::$season::$episode::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
-        PluginRepository.setLocalPluginSearchPaused(false)
+        val profile = ProfileRepository.activeProfileId
+        val requestToken = "$profile::$type::$videoId::$season::$episode"
         val current = stateFlow.value
-        val cachedKey = requestKeyHolder()
-        if (
-            !forceRefresh &&
-            cachedKey == requestKey &&
-            (current.groups.isNotEmpty() || current.emptyStateReason != null || current.isAnyLoading)
-        ) {
-            return
-        }
+        val cachedRequest = requestKeyHolder()
+        val previousFilter = current.selectedFilter.takeIf { cachedRequest?.token == requestToken }
+        PluginRepository.setLocalPluginSearchPaused(false)
 
-        setRequestKey(requestKey)
-        jobHolder()?.cancel()
-        stateFlow.value = StreamsUiState()
+        fun beginRequest(request: PanelRequest) {
+            setRequestKey(request)
+            jobHolder()?.cancel()
+        }
 
         val streamBadgeRules = StreamBadgeSettingsRepository.snapshot()
         val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
+            beginRequest(PanelRequest(requestToken, "embedded"))
             log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
             val group = AddonStreamGroup(
                 addonName = embeddedStreams.first().addonName,
@@ -243,6 +261,7 @@ object PlayerStreamsRepository {
                 rules = streamBadgeRules,
             ).firstOrNull() ?: group
             stateFlow.value = StreamsUiState(
+                requestToken = requestToken,
                 groups = listOf(presentedGroup),
                 activeAddonIds = setOf("embedded"),
                 isAnyLoading = false,
@@ -269,14 +288,6 @@ object PlayerStreamsRepository {
         // The same targets as the stream screen, so both share one search.
         val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
 
-        if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
-            stateFlow.value = StreamsUiState(
-                isAnyLoading = false,
-                emptyStateReason = com.nuvio.app.features.streams.StreamsEmptyStateReason.NoAddonsInstalled,
-            )
-            return
-        }
-
         val streamAddons = installedAddons
             .mapNotNull { addon ->
                 val manifest = addon.manifest ?: return@mapNotNull null
@@ -290,14 +301,6 @@ object PlayerStreamsRepository {
                 )
             }
 
-        if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
-            stateFlow.value = StreamsUiState(
-                isAnyLoading = false,
-                emptyStateReason = com.nuvio.app.features.streams.StreamsEmptyStateReason.NoCompatibleAddons,
-            )
-            return
-        }
-
         val searchTargets = StreamSearchTargets(
             type = type,
             videoId = videoId,
@@ -308,6 +311,29 @@ object PlayerStreamsRepository {
             pluginProviderGroups = pluginProviderGroups,
             usenetSource = usenetSource,
         )
+        val sourceConfiguration = "${searchTargets.sourceConfiguration}|grouped:${pluginUiState.groupStreamsByRepository}"
+        if (!forceRefresh && cachedRequest?.token == requestToken &&
+            cachedRequest.sourceConfiguration == sourceConfiguration &&
+            (current.groups.isNotEmpty() || current.emptyStateReason != null || current.isAnyLoading)
+        ) return
+
+        val request = PanelRequest(requestToken, sourceConfiguration)
+        beginRequest(request)
+        fun isCurrent() = ProfileRepository.activeProfileId == profile && requestKeyHolder() === request
+
+        if (searchTargets.totalTasks == 0) {
+            stateFlow.value = StreamsUiState(
+                requestToken = requestToken,
+                isAnyLoading = false,
+                emptyStateReason = if (installedAddons.isEmpty()) {
+                    com.nuvio.app.features.streams.StreamsEmptyStateReason.NoAddonsInstalled
+                } else {
+                    com.nuvio.app.features.streams.StreamsEmptyStateReason.NoCompatibleAddons
+                },
+            )
+            return
+        }
+
         val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
             addonNames = streamAddons.map { it.addonName },
             addonUrls = streamAddons.map { it.manifestUrl },
@@ -332,7 +358,9 @@ object PlayerStreamsRepository {
             installedAddonOrder, preferredGroupIds)
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         stateFlow.value = StreamsUiState(
+            requestToken = requestToken,
             groups = initialGroups,
+            selectedFilter = previousFilter?.takeIf { selected -> initialGroups.any { it.addonId == selected } },
             activeAddonIds = initialGroups.map { it.addonId }.toSet(),
             isAnyLoading = isInitiallyLoading,
         )
@@ -359,6 +387,7 @@ object PlayerStreamsRepository {
 
             fun publishStreamGroup(group: AddonStreamGroup) {
                 stateFlow.update { current ->
+                    if (!isCurrent()) return@update current
                     val updated = StreamAutoPlaySelector.orderAddonStreams(
                         groups = current.groups.map { currentGroup ->
                             if (currentGroup.addonId == group.addonId) group else currentGroup
@@ -376,7 +405,7 @@ object PlayerStreamsRepository {
             }
 
             StreamSearchSessions.search(
-                profileId = ProfileRepository.activeProfileId,
+                profileId = profile,
                 targets = searchTargets,
                 forceRefresh = forceRefresh,
             ).collect { completion ->
@@ -393,6 +422,7 @@ object PlayerStreamsRepository {
                         }
 
                         stateFlow.update { current ->
+                            if (!isCurrent()) return@update current
                             val updated = StreamAutoPlaySelector.orderAddonStreams(
                                 groups = current.groups.map { group ->
                                     if (group.addonId != completion.addonId) {
@@ -431,9 +461,10 @@ object PlayerStreamsRepository {
             }
 
             // A search dropped before it finished leaves its remaining sources without a result.
-            stateFlow.update { it.withoutPendingGroups() }
+            stateFlow.update { if (isCurrent()) it.withoutPendingGroups() else it }
 
             launch {
+                if (!isCurrent()) return@launch
                 DirectDebridStreamPreparer.prepare(
                     streams = stateFlow.value.groups
                         .filter { it.addonId in installedAddonIds }
@@ -444,6 +475,7 @@ object PlayerStreamsRepository {
                     installedAddonNames = installedAddonNames,
                 ) { original, prepared ->
                     stateFlow.update { current ->
+                        if (!isCurrent()) return@update current
                         current.copy(
                             groups = DirectDebridStreamPreparer.replacePreparedStream(
                                 groups = current.groups,

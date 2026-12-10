@@ -19,4 +19,23 @@ class LocalStreamFilterTest {
         assertFalse(LocalStreamFilter(resolution = "1080p").matches(values))
         assertTrue(LocalStreamFilter().matches(values))
     }
+
+    @Test
+    fun countsApplyTheOtherFiltersAndIncludeUnknownSources() {
+        fun stream(label: String, sub: String? = null) = StreamItem(
+            title = label,
+            addonName = "Fixture",
+            addonId = "fixture",
+            externalSubtitles = listOfNotNull(sub?.let { StreamSubtitle("https://example.com/sub.vtt", it) }),
+        )
+        val values = listOf(stream("A Dublado 1080p", "pt"), stream("B Dublado 720p", "pt"),
+            stream("C 1080p", "en"), stream("D")).map(StreamItem::filterValues)
+        val dubbed1080 = LocalStreamFilter(audio = "dub", resolution = "1080p")
+        val counts = localStreamFilterCounts(values, dubbed1080)
+        assertEquals(mapOf("dub" to 1, "?" to 1), counts.audio)
+        assertEquals(mapOf("1080p" to 1, "720p" to 1), counts.resolutions)
+        assertEquals(mapOf("pt" to 1), counts.subtitles)
+        assertEquals(1, values.count(dubbed1080::matches))
+        assertEquals(4, values.count(LocalStreamFilter()::matches))
+    }
 }

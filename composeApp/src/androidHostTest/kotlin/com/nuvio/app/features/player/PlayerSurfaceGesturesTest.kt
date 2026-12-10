@@ -38,6 +38,7 @@ class PlayerSurfaceGesturesTest {
     private var speedBoosts = 0
     private var seekPreviews = 0
     private var seekCommits = 0
+    private var clearedSeekPreviews = 0
     private var sideAdjustments = 0
     private val gestureController = object : PlayerGestureController {
         override fun currentBrightness() = 0.5f
@@ -84,7 +85,7 @@ class PlayerSurfaceGesturesTest {
                         showHorizontalSeekPreviewState = rememberUpdatedState { _: Long, _: Long -> seekPreviews++ },
                         showBrightnessFeedbackState = rememberUpdatedState { _: Float -> },
                         showVolumeFeedbackState = rememberUpdatedState { _: PlayerAudioLevel -> },
-                        clearLiveGestureFeedbackState = noop,
+                        clearLiveGestureFeedbackState = rememberUpdatedState { clearedSeekPreviews++ },
                         revealLockedOverlayState = noop,
                         commitHorizontalSeekState = rememberUpdatedState { _: Long -> seekCommits++ },
                     ),
@@ -174,7 +175,28 @@ class PlayerSurfaceGesturesTest {
             playbackReady.value = false
         }
         surface.performTouchInput { up() }
-        compose.runOnIdle { assertEquals(0, seekCommits) }
+        compose.runOnIdle {
+            assertEquals(0, seekCommits)
+            assertEquals(1, clearedSeekPreviews)
+        }
+    }
+
+    @Test
+    fun secondFingerCancelsSeekWithoutCommittingItsPreview() {
+        playbackReady.value = true
+        setContent()
+        compose.onNodeWithTag("surface").performTouchInput {
+            down(center)
+            moveTo(Offset(width * 0.85f, centerY))
+            down(1, Offset(width * 0.20f, centerY))
+            up(1)
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue(seekPreviews > 0)
+            assertEquals(0, seekCommits)
+            assertEquals(1, clearedSeekPreviews)
+        }
     }
 
     @Test

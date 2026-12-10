@@ -67,6 +67,7 @@ internal class CloudflareDns(
         val status: QueryStatus = QueryStatus.NO_RESPONSE,
         val route: Int? = null,
         val elapsedMs: Int = 0,
+        val addresses: List<String> = emptyList(),
     )
     data class Probe(val a: QueryReport = QueryReport(), val aaaa: QueryReport = QueryReport(), val elapsedMs: Int = 0)
     private data class Answer(
@@ -260,7 +261,10 @@ internal class CloudflareDns(
         val (a, aaaa) = queryFamilies(name, start + TOTAL_MS, allowPartial = false)
         val elapsed = elapsedSince(start)
         val timedOut = QueryReport(QueryStatus.TIMEOUT, elapsedMs = elapsed)
-        return Probe(a?.report ?: timedOut, aaaa?.report ?: timedOut, elapsed)
+        fun report(result: QueryResult?): QueryReport = result?.let {
+            it.report.copy(addresses = it.answer?.addresses.orEmpty().mapNotNull(InetAddress::getHostAddress))
+        } ?: timedOut
+        return Probe(report(a), report(aaaa), elapsed)
     }
 
     private fun queryFamilies(name: Name, deadline: Long, allowPartial: Boolean): Array<QueryResult?> {
@@ -423,7 +427,7 @@ internal class CloudflareDns(
             return null
         }
 
-        fun create(): CloudflareDns {
+        fun create(now: () -> Long = ::dnsMonotonicMillis): CloudflareDns {
             val clients = ENDPOINTS.map { address ->
                 val bytes = Address.toByteArray(address, if (':' in address) Address.IPv6 else Address.IPv4)
                 val pinned = InetAddress.getByAddress(bytes)
@@ -435,10 +439,14 @@ internal class CloudflareDns(
                     })
                     .build()
             }
-            return withTransport(clients, ENDPOINT)
+            return withTransport(clients, ENDPOINT, now)
         }
 
-        internal fun withTransport(clients: List<OkHttpClient>, endpointUrl: String): CloudflareDns =
+        internal fun withTransport(
+            clients: List<OkHttpClient>,
+            endpointUrl: String,
+            now: () -> Long = ::dnsMonotonicMillis,
+        ): CloudflareDns =
             CloudflareDns(send = { endpoint, wire, timeout, cancellation ->
                 val request = Request.Builder().url(endpointUrl)
                     .header("Accept", DNS_WIRE.toString()).post(wire.toRequestBody(DNS_WIRE)).build()
@@ -457,7 +465,7 @@ internal class CloudflareDns(
                 } finally {
                     cancellation.detach()
                 }
-            }, closeTransport = {
+            }, now = now, closeTransport = {
                 clients.forEach {
                     it.dispatcher.cancelAll()
                     it.connectionPool.evictAll()

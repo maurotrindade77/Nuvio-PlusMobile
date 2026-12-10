@@ -117,108 +117,117 @@ internal fun Modifier.playerSurfaceDragGestures(
             val horizontalSeekBaselineMs = currentPositionMsState.value
             var horizontalSeekPreviewMs = horizontalSeekBaselineMs
 
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-
-                val delta = change.position - change.previousPosition
-                totalDx += delta.x
-                totalDy += delta.y
-
-                if (gestureMode == null) {
-                    val holdToSpeedActive = isHoldToSpeedGestureActiveState.value
-                    val verticalGestureActivationSlop = maxOf(
-                        viewConfiguration.touchSlop * PlayerVerticalGestureTouchSlopMultiplier,
-                        height * PlayerVerticalGestureMinHeightFraction,
-                    )
-                    val horizontalDominant =
-                        !holdToSpeedActive &&
-                            !isInBackGestureEdge &&
-                            abs(totalDx) > viewConfiguration.touchSlop &&
-                            abs(totalDx) > abs(totalDy)
-                    val verticalDominant =
-                        !holdToSpeedActive &&
-                            abs(totalDy) > verticalGestureActivationSlop &&
-                            abs(totalDy) > abs(totalDx) * PlayerVerticalGestureDominanceRatio
-
-                    gestureMode = when {
-                        horizontalDominant -> {
-                            deactivateHoldToSpeedState.value()
-                            PlayerGestureMode.HorizontalSeek
-                        }
-
-                        verticalDominant && region == PlayerSideGesture.Brightness && initialBrightness != null -> {
-                            verticalGestureActivationDy = totalDy
-                            PlayerGestureMode.Brightness
-                        }
-
-                        verticalDominant && region == PlayerSideGesture.Volume && initialVolume != null -> {
-                            verticalGestureActivationDy = totalDy
-                            PlayerGestureMode.Volume
-                        }
-
-                        else -> null
+            var released = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (playerControlsLockedState.value || !touchGesturesEnabledState.value) break
+                    val otherFinger = event.changes.any { it.id != down.id && it.pressed }
+                    if (gestureMode == PlayerGestureMode.HorizontalSeek && (change.isConsumed || otherFinger)) break
+                    if (!change.pressed) {
+                        released = !change.isConsumed && !otherFinger
+                        break
                     }
+
+                    val delta = change.position - change.previousPosition
+                    totalDx += delta.x
+                    totalDy += delta.y
 
                     if (gestureMode == null) {
-                        // A moving finger is not a press-and-hold. Consuming the movement
-                        // cancels the pending long press in playerSurfaceTapGestures, so a
-                        // slow system back swipe from the edge does not trigger 2x speed.
-                        val touchSlop = viewConfiguration.touchSlop
-                        if (!holdToSpeedActive &&
-                            totalDx * totalDx + totalDy * totalDy > touchSlop * touchSlop
-                        ) {
-                            change.consume()
-                        }
-                        continue
-                    }
-                }
-
-                when (gestureMode) {
-                    PlayerGestureMode.HorizontalSeek -> {
-                        val sensitivitySeconds = when {
-                            currentDurationMsState.value >= 3_600_000L -> 120f
-                            currentDurationMsState.value >= 1_800_000L -> 90f
-                            else -> 60f
-                        }
-                        val previewOffsetMs =
-                            ((totalDx / width) * sensitivitySeconds * 1000f).roundToLong()
-                        val unclampedPreviewMs = horizontalSeekBaselineMs + previewOffsetMs
-                        horizontalSeekPreviewMs = currentDurationMsState.value
-                            .takeIf { it > 0L }
-                            ?.let { durationMs ->
-                                unclampedPreviewMs.coerceIn(0L, durationMs)
-                            }
-                            ?: unclampedPreviewMs.coerceAtLeast(0L)
-                        showHorizontalSeekPreviewState.value(
-                            horizontalSeekPreviewMs,
-                            horizontalSeekBaselineMs,
+                        val holdToSpeedActive = isHoldToSpeedGestureActiveState.value
+                        val verticalGestureActivationSlop = maxOf(
+                            viewConfiguration.touchSlop * PlayerVerticalGestureTouchSlopMultiplier,
+                            height * PlayerVerticalGestureMinHeightFraction,
                         )
+                        val horizontalDominant =
+                            !holdToSpeedActive &&
+                                !isInBackGestureEdge &&
+                                abs(totalDx) > viewConfiguration.touchSlop &&
+                                abs(totalDx) > abs(totalDy)
+                        val verticalDominant =
+                            !holdToSpeedActive &&
+                                abs(totalDy) > verticalGestureActivationSlop &&
+                                abs(totalDy) > abs(totalDx) * PlayerVerticalGestureDominanceRatio
+
+                        gestureMode = when {
+                            horizontalDominant -> {
+                                deactivateHoldToSpeedState.value()
+                                PlayerGestureMode.HorizontalSeek
+                            }
+
+                            verticalDominant && region == PlayerSideGesture.Brightness && initialBrightness != null -> {
+                                verticalGestureActivationDy = totalDy
+                                PlayerGestureMode.Brightness
+                            }
+
+                            verticalDominant && region == PlayerSideGesture.Volume && initialVolume != null -> {
+                                verticalGestureActivationDy = totalDy
+                                PlayerGestureMode.Volume
+                            }
+
+                            else -> null
+                        }
+
+                        if (gestureMode == null) {
+                            // A moving finger is not a press-and-hold. Consuming the movement
+                            // cancels the pending long press in playerSurfaceTapGestures, so a
+                            // slow system back swipe from the edge does not trigger 2x speed.
+                            val touchSlop = viewConfiguration.touchSlop
+                            if (!holdToSpeedActive &&
+                                totalDx * totalDx + totalDy * totalDy > touchSlop * touchSlop
+                            ) {
+                                change.consume()
+                            }
+                            continue
+                        }
                     }
 
-                    PlayerGestureMode.Brightness -> {
-                        val activeTotalDy = totalDy - verticalGestureActivationDy
-                        val gestureDeltaFraction =
-                            (-activeTotalDy / height) * PlayerVerticalGestureSensitivity
-                        controller?.setBrightness((initialBrightness ?: 0f) + gestureDeltaFraction)
-                            ?.let(showBrightnessFeedbackState.value)
-                    }
+                    when (gestureMode) {
+                        PlayerGestureMode.HorizontalSeek -> {
+                            val sensitivitySeconds = when {
+                                currentDurationMsState.value >= 3_600_000L -> 120f
+                                currentDurationMsState.value >= 1_800_000L -> 90f
+                                else -> 60f
+                            }
+                            val previewOffsetMs =
+                                ((totalDx / width) * sensitivitySeconds * 1000f).roundToLong()
+                            val unclampedPreviewMs = horizontalSeekBaselineMs + previewOffsetMs
+                            horizontalSeekPreviewMs = currentDurationMsState.value
+                                .takeIf { it > 0L }
+                                ?.let { durationMs ->
+                                    unclampedPreviewMs.coerceIn(0L, durationMs)
+                                }
+                                ?: unclampedPreviewMs.coerceAtLeast(0L)
+                            showHorizontalSeekPreviewState.value(
+                                horizontalSeekPreviewMs,
+                                horizontalSeekBaselineMs,
+                            )
+                        }
 
-                    PlayerGestureMode.Volume -> {
-                        val activeTotalDy = totalDy - verticalGestureActivationDy
-                        val gestureDeltaFraction =
-                            (-activeTotalDy / height) * PlayerVerticalGestureSensitivity
-                        controller?.setVolume((initialVolume?.fraction ?: 0f) + gestureDeltaFraction)
-                            ?.let(showVolumeFeedbackState.value)
+                        PlayerGestureMode.Brightness -> {
+                            val activeTotalDy = totalDy - verticalGestureActivationDy
+                            val gestureDeltaFraction =
+                                (-activeTotalDy / height) * PlayerVerticalGestureSensitivity
+                            controller?.setBrightness((initialBrightness ?: 0f) + gestureDeltaFraction)
+                                ?.let(showBrightnessFeedbackState.value)
+                        }
+
+                        PlayerGestureMode.Volume -> {
+                            val activeTotalDy = totalDy - verticalGestureActivationDy
+                            val gestureDeltaFraction =
+                                (-activeTotalDy / height) * PlayerVerticalGestureSensitivity
+                            controller?.setVolume((initialVolume?.fraction ?: 0f) + gestureDeltaFraction)
+                                ?.let(showVolumeFeedbackState.value)
+                        }
                     }
+                    change.consume()
                 }
-                change.consume()
-            }
-
-            if (gestureMode == PlayerGestureMode.HorizontalSeek && !isHoldToSpeedGestureActiveState.value) {
-                commitHorizontalSeekState.value(horizontalSeekPreviewMs)
-                clearLiveGestureFeedbackState.value()
+                if (gestureMode == PlayerGestureMode.HorizontalSeek && released && !isHoldToSpeedGestureActiveState.value) {
+                    commitHorizontalSeekState.value(horizontalSeekPreviewMs)
+                }
+            } finally {
+                if (gestureMode == PlayerGestureMode.HorizontalSeek) clearLiveGestureFeedbackState.value()
             }
         }
     }

@@ -2620,4 +2620,12 @@
     <string name="playback_trace_position_advances">Avanço do relógio do player</string>
     <string name="player_error_tls_validation">Não foi possível validar o certificado do servidor de mídia.</string>
     <string name="player_error_insecure_transport">O servidor de mídia solicitou um redirecionamento ou uma conexão que não é permitida.</string>
+    <string name="playback_trace_position">Posição %1$d ms</string>
+    <string name="playback_trace_position_buffer">Posição %1$d ms · %2$d ms em buffer à frente</string>
+    <string name="player_error_live_window">Não foi possível recuperar a janela da transmissão ao vivo.</string>
+    <string name="player_error_live_interrupted">A transmissão ao vivo foi interrompida.</string>
+    <string name="player_error_retry_after">O provedor pediu que o app aguarde antes de tentar novamente.</string>
+    <string name="player_error_drm_terminal">Não foi possível validar os direitos de reprodução da mídia.</string>
+    <string name="player_error_media_resource">Não foi possível carregar um recurso da mídia.</string>
+    <string name="stream_filter_no_matches">Nenhuma fonte corresponde a estes filtros.</string>
 </resources>

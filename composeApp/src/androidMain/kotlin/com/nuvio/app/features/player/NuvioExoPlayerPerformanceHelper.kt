@@ -36,7 +36,7 @@ internal object NuvioExoPlayerPerformanceHelper {
         }
 
     fun getWarningNativeMemoryLimitMb(context: Context): Int {
-        val totalMem = deviceRamBytes(context)
+        val totalMem = deviceBudgetRamBytes(context)
         val gb = 1024L * 1024L * 1024L
         return when {
             totalMem <= 0L -> 260
@@ -51,7 +51,7 @@ internal object NuvioExoPlayerPerformanceHelper {
     }
 
     fun getSafeNativeMemoryLimitMb(context: Context): Int {
-        val totalMem = deviceRamBytes(context)
+        val totalMem = deviceBudgetRamBytes(context)
         val gb = 1024L * 1024L * 1024L
         return when {
             totalMem <= 0L -> 200
@@ -224,6 +224,11 @@ internal object NuvioExoPlayerPerformanceHelper {
         return backBufferMs.coerceAtMost(ceiling)
     }
 
+    private fun deviceBudgetRamBytes(context: Context): Long {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        return ramForNativeBudget(deviceRamBytes(context), manager?.isLowRamDevice == true)
+    }
+
     private fun deviceRamBytes(context: Context): Long {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         if (activityManager != null) {
@@ -246,3 +251,8 @@ internal object NuvioExoPlayerPerformanceHelper {
 
     private const val TAG = "NuvioExoPerf"
 }
+
+
+/** A device the OS classifies as low-RAM stays within the existing 2 GB native-memory tier. */
+internal fun ramForNativeBudget(physicalBytes: Long, lowRam: Boolean): Long =
+    if (lowRam && physicalBytes > 0L) minOf(physicalBytes, 2L * 1024 * 1024 * 1024) else physicalBytes

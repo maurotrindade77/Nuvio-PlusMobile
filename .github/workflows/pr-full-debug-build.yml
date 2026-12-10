@@ -34,7 +34,7 @@ jobs:
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && inputs.arm64_only && 'nuvio-mobile-full-optimized-arm64' || 'nuvio-mobile-full-optimized' }}
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
-      RUN_ANDROID_REGRESSION_TESTS: ${{ !(github.ref_name == 'android-dns-network-recovery' && inputs.arm64_only) && (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
+      RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
       VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-navigation-workload' }}
       BENCHMARK_ANDROID_NAVIGATION: ${{ github.ref_name == 'android-navigation-workload' }}
 
@@ -51,6 +51,16 @@ jobs:
           run-id: ${{ github.ref_name == 'android-optimized-full-no-updater' && '46800646242' || github.ref_name == 'android-dns-network-recovery' && '47261436024' || '46784303148' }}
           artifact-ids: ${{ github.ref_name == 'android-optimized-full-no-updater' && '15567660147' || github.ref_name == 'android-dns-network-recovery' && '15807709701' || '15559690569' }}
           path: ${{ runner.temp }}/previous-optimized
+
+      - name: Retrieve the previous ARM64 APK for replacement testing
+        if: env.ARM64_FULL == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48630876936
+          artifact-ids: 16449491779
+          path: ${{ runner.temp }}/previous-arm64
 
       - name: Retrieve the validated universal APK
         if: env.ARM64_FULL == 'true'
@@ -169,7 +179,7 @@ jobs:
           PYTESTTOTALS
 
       - name: Upload Android host test reports
-        if: always() && env.RUN_ANDROID_REGRESSION_TESTS == 'true'
+        if: always() && env.RUN_ANDROID_REGRESSION_TESTS == 'true' && env.ARM64_FULL != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: android-host-test-results-${{ matrix.distribution }}
@@ -233,6 +243,20 @@ jobs:
             done < "$RUNNER_TEMP/optimized-build-errors.txt"
             exit 1
           fi
+
+      - name: Check rating provider configuration in the ARM64 build
+        if: env.ARM64_FULL == 'true'
+        run: |
+          python3 - <<'PYCONFIG'
+          import re
+          from pathlib import Path
+
+          config, = Path('composeApp/build/generated').rglob('ImdbEpisodeRatingsConfig.kt')
+          settings = dict(re.findall(r'const val (IMDB_[A-Z_]+) = "([^"]*)"', config.read_text()))
+          for name in ('IMDB_RATINGS_API_BASE_URL', 'IMDB_TAPFRAME_API_BASE_URL'):
+              state = 'configured' if settings[name].strip() else 'absent'
+              print(f'::notice title=Episode ratings configuration::{name} is {state}.')
+          PYCONFIG
 
       - name: Verify debug APK
         if: env.OPTIMIZED_FULL != 'true'

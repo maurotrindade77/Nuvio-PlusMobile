@@ -122,6 +122,14 @@ internal fun AndroidDnsSettings(
                         )
                         for (sample in summary.samples) {
                             Text(stringResource(Res.string.playback_trace_sample, stringResource(sample.event.label()), sample.ms))
+                            sample.positionMs?.let { position ->
+                                val ahead = sample.bufferedAheadMs
+                                Text(
+                                    if (ahead == null) stringResource(Res.string.playback_trace_position, position)
+                                    else stringResource(Res.string.playback_trace_position_buffer, position, ahead),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }
@@ -217,6 +225,9 @@ private fun DnsQueryResult(type: String, report: CloudflareDns.QueryReport) {
             stringResource(Res.string.dns_query_no_response, type, report.elapsedMs)
     }
     Text(label)
+    if (report.addresses.isNotEmpty()) {
+        Text(report.addresses.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 private fun PlaybackTraceEvent.label() = when (this) {

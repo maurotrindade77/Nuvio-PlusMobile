@@ -737,7 +737,7 @@ internal fun StreamList(
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        if (uiState.hasAnyStreams) {
+        if (uiState.hasAnyStreams || filter != LocalStreamFilter()) {
             item(key = "local_filters") { LocalStreamFilterBar(uiState.filteredGroups, filter, setFilter) }
         }
         sharedStream?.let { shared ->
@@ -771,7 +771,14 @@ internal fun StreamList(
 
             !hasAnyStreams && !uiState.isAnyLoading -> {
                 item {
-                    EmptyStateBlock(reason = uiState.emptyStateReason)
+                    if (filter != LocalStreamFilter()) {
+                        Text(
+                            stringResource(Res.string.stream_filter_no_matches),
+                            modifier = Modifier.padding(vertical = 16.dp),
+                        )
+                    } else {
+                        EmptyStateBlock(reason = uiState.emptyStateReason)
+                    }
                 }
             }
 

@@ -306,6 +306,8 @@ data class PlayerPlaybackSnapshot(
     val playbackSpeed: Float = 1f,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
+    val isLive: Boolean = false,
+    val liveInterrupted: Boolean = false,
 )
 
 data class PlayerNowPlayingInfo(

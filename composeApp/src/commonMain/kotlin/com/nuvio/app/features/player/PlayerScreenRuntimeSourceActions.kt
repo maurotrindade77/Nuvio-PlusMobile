@@ -266,6 +266,7 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
         episode = activeEpisodeNumber,
     )
     externalSubtitles = stream.externalSubtitles
+    credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
     activeSourceUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
     activeSourceAudioUrl = null
@@ -319,6 +320,7 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
         episode = episode.episode,
     )
     externalSubtitles = stream.externalSubtitles
+    credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
     activeSourceUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
     // A torrent is never an auto-selected source here, so the episode has nothing to fall back from.
@@ -387,6 +389,7 @@ internal fun PlayerScreenRuntime.switchToSource(
         saveDirectStreamForReuse(stream, url, currentVideoId, activeSeasonNumber, activeEpisodeNumber)
     }
     externalSubtitles = stream.externalSubtitles
+    credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
     activeSourceUrl = url
     activeSourceAudioUrl = null
@@ -478,6 +481,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
         saveDirectStreamForReuse(stream, url, epVideoId, episode.season, episode.episode)
     }
     externalSubtitles = stream.externalSubtitles
+    credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
     activeSourceUrl = url
     restartSourceFallback(url, autoSelection)
@@ -517,6 +521,7 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: Downloa
     val epResumePositionMs = epEntry?.lastPositionMs?.takeIf { it > 0L } ?: 0L
 
     externalSubtitles = DownloadSubtitles.localSubtitles(localFileUri)
+    credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
     activeSourceUrl = localFileUri
     restartSourceFallback(activeSourceUrl, autoSelection = null)

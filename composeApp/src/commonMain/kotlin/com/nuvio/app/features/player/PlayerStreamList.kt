@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.streams.LocalStreamSizeLabelFormat
 import com.nuvio.app.features.streams.LocalStreamFilterBar
+import com.nuvio.app.features.streams.LocalStreamFilter
 import com.nuvio.app.features.streams.filterValues
 import com.nuvio.app.features.streams.rememberLocalStreamFilter
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
@@ -38,6 +39,7 @@ import com.nuvio.app.features.streams.isSelectableForPlayback
 import com.nuvio.app.features.streams.rememberStreamSizeLabelFormat
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_streams_found
+import nuvio.composeapp.generated.resources.stream_filter_no_matches
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -63,13 +65,22 @@ internal fun PlayerStreamList(
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val (filter, setFilter) = rememberLocalStreamFilter(streamsUiState.requestToken)
-    val streams = remember(streamsUiState.groups, streamsUiState.selectedFilter, filter) {
-        streamsUiState.allStreams.filter { filter.matches(it.filterValues()) }
-    }
     val visibleGroups = streamsUiState.filteredGroups
+    val all = remember(streamsUiState.groups) {
+        streamsUiState.groups.flatMap { group -> group.streams.map { group.addonId to it } }
+    }
+    val stableKeys = remember(all) { all.map { it.second }.stablePlayerKeys() }
+    val activeIndex = remember(all, currentStream) { all.map { it.second }.currentPlayerStreamIndex(currentStream) }
+    val visible = remember(all, streamsUiState.selectedFilter, filter) {
+        all.indices.filter { index ->
+            val (addon, stream) = all[index]
+            (streamsUiState.selectedFilter == null || streamsUiState.selectedFilter == addon) &&
+                filter.matches(stream.filterValues())
+        }
+    }
     val listState = rememberLazyListState()
-    var userScrolledList by remember { mutableStateOf(false) }
-    var scrolledToCurrent by remember { mutableStateOf(false) }
+    var userScrolledList by remember(streamsUiState.requestToken) { mutableStateOf(false) }
+    var scrolledToCurrent by remember(streamsUiState.requestToken) { mutableStateOf(false) }
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) userScrolledList = true
@@ -85,7 +96,7 @@ internal fun PlayerStreamList(
     }
 
     when {
-        !streamsUiState.hasAnyStreams && streamsUiState.isAnyLoading -> {
+        !streamsUiState.hasAnyStreams && filter == LocalStreamFilter() && streamsUiState.isAnyLoading -> {
             Column(
                 modifier = modifier.padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -96,7 +107,7 @@ internal fun PlayerStreamList(
             }
         }
 
-        !streamsUiState.hasAnyStreams -> {
+        !streamsUiState.hasAnyStreams && filter == LocalStreamFilter() -> {
             val error = visibleGroups.firstOrNull { it.error != null }?.error
             Box(
                 modifier = Modifier
@@ -113,10 +124,7 @@ internal fun PlayerStreamList(
         }
 
         else -> {
-            val streamKeys = remember(streams) { streams.stablePlayerKeys() }
-            val currentStreamIndex = remember(streams, currentStream) {
-                streams.currentPlayerStreamIndex(currentStream)
-            }
+            val currentStreamIndex = visible.indexOf(activeIndex)
             // The list opens on the stream playing now. Results keep arriving, so it may show up
             // after others; it is scrolled to then, unless the user has scrolled already.
             LaunchedEffect(currentStreamIndex) {
@@ -124,6 +132,7 @@ internal fun PlayerStreamList(
                 scrolledToCurrent = true
                 listState.scrollToItem(currentStreamIndex + 1)
             }
+            val hiddenCurrent = activeIndex >= 0 && currentStreamIndex < 0 && currentLabel != null
             val formatStreamSize = rememberStreamSizeLabelFormat()
             CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
             LazyColumn(
@@ -133,13 +142,19 @@ internal fun PlayerStreamList(
                 contentPadding = contentPadding,
             ) {
                 item(key = "local_filters") { LocalStreamFilterBar(visibleGroups, filter, setFilter) }
-                if (streams.isEmpty()) {
-                    item { Text(stringResource(Res.string.compose_player_no_streams_found), color = Color.White) }
+                if (hiddenCurrent) {
+                    item(key = "playing_hidden") {
+                        Text("$currentLabel · ${all[activeIndex].second.streamLabel}", color = Color.White)
+                    }
+                }
+                if (visible.isEmpty()) {
+                    item { Text(stringResource(Res.string.stream_filter_no_matches), color = Color.White) }
                 }
                 itemsIndexed(
-                    items = streams,
-                    key = { index, _ -> streamKeys[index] },
-                ) { index, stream ->
+                    items = visible,
+                    key = { _, index -> stableKeys[index] },
+                ) { _, index ->
+                    val stream = all[index].second
                     StreamCard(
                         stream = stream,
                         enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
@@ -148,7 +163,7 @@ internal fun PlayerStreamList(
                         showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                         showAddonLogo = streamBadgeSettings.showAddonLogo,
                         badgePlacement = streamBadgeSettings.badgePlacement,
-                        isCurrent = index == currentStreamIndex,
+                        isCurrent = index == activeIndex,
                         currentLabel = currentLabel,
                         onClick = { onStreamSelected(stream) },
                     )

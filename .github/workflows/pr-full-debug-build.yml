@@ -321,8 +321,7 @@ jobs:
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
-            bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" \
-              "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
+            bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
 
       - name: Upload debug APK
         id: upload

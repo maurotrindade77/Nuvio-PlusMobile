@@ -718,6 +718,7 @@ private fun ExoPlayerSurface(
     }
 
     DisposableEffect(exoPlayer) {
+        var mimeProbeJob: Job? = null
         PlayerPictureInPictureManager.registerPausePlaybackCallback {
             exoPlayer.pause()
         }
@@ -804,9 +805,12 @@ private fun ExoPlayerSurface(
 
                 if (isSourceError && !stallSession.probeAttempted) {
                     stallSession.markMimeProbe()
-                    coroutineScope.launch {
+                    val failedAttempt = playbackDiagnostics.attempt
+                    mimeProbeJob = coroutineScope.launch {
                         val probedMime = probeMimeType(sourceUrl, sanitizedSourceHeaders)
-                        if (exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString() != sourceUrl) return@launch
+                        if (playbackDiagnostics.attempt != failedAttempt ||
+                            exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString() != sourceUrl
+                        ) return@launch
                         if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
                             fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                             preserveAudioSelectionForReload("MIME retry")
@@ -1000,6 +1004,7 @@ private fun ExoPlayerSurface(
         onDispose {
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             PlayerPictureInPictureManager.registerTogglePlaybackCallback(null)
+            mimeProbeJob?.cancel()
             exoPlayer.removeListener(listener)
             exoPlayer.removeAnalyticsListener(usenetStartupListener)
             playerViewRef?.keepScreenOn = false
@@ -1549,6 +1554,7 @@ private fun LibmpvPlayerSurface(
                 }
             }
             override fun eventProperty(property: String, value: Boolean) {
+                if (property == "idle-active") view.startupIdle = value
                 if (property == "eof-reached" && value) {
                     Log.w(
                         PLAYER_DIAGNOSTIC_TAG,
@@ -1575,6 +1581,9 @@ private fun LibmpvPlayerSurface(
                 if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
             }
             override fun eventProperty(property: String, value: Double) {
+                if (property == "demuxer-cache-duration" && !view.hasLoadedFile() && value.isFinite()) {
+                    view.startupCacheSeconds = value
+                }
                 if (property == "time-pos" && value > 0.0 && !mpvPaused.get()) {
                     playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES)
                 }
@@ -1807,20 +1816,18 @@ private fun LibmpvPlayerSurface(
             val enabled = sourceUrl.isNotBlank() && !view.hasLoadedFile() && !watchdogFailure.get() &&
                 latestPlayWhenReady.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             val waitingForSurface = !view.hasReadySurface()
-            val cache = if (enabled && !waitingForSurface) view.readStartupCache() else null
+            val cacheSeconds = if (enabled && !waitingForSurface) view.startupCacheSeconds else 0.0
             val step = MpvStartupWatchdogPolicy.step(
                 MpvStartupWatchdogPolicy.Input(
                     enabled = enabled,
                     waitingForSurface = waitingForSurface,
-                    idleActive = cache?.first == true,
-                    cacheProgressing = cache?.second?.let {
-                        MpvStartupWatchdogPolicy.cacheIsProgressing(previousCacheSeconds, it)
-                    } == true,
+                    idleActive = view.startupIdle,
+                    cacheProgressing = MpvStartupWatchdogPolicy.cacheIsProgressing(previousCacheSeconds, cacheSeconds),
                     counters = counters,
                     limits = limits,
                 ),
             )
-            if (cache != null) previousCacheSeconds = maxOf(previousCacheSeconds, cache.second)
+            previousCacheSeconds = maxOf(previousCacheSeconds, cacheSeconds)
             counters = step.counters
             if (step.action == MpvStartupWatchdogPolicy.Action.Continue ||
                 view.startupAttemptId() != attemptId || view.hasLoadedFile() ||
@@ -1902,6 +1909,8 @@ private class NuvioLibmpvView(
     @Volatile
     private var fileLoaded = false
     private val startupAttempt = AtomicInteger()
+    @Volatile var startupIdle = false
+    @Volatile var startupCacheSeconds = 0.0
     @Volatile
     private var latestAudioTracks: List<LibmpvTrack> = emptyList()
     @Volatile
@@ -1993,6 +2002,8 @@ private class NuvioLibmpvView(
             "pause" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "paused-for-cache" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "core-idle" to MPV.mpvFormat.MPV_FORMAT_FLAG,
+            "idle-active" to MPV.mpvFormat.MPV_FORMAT_FLAG,
+            "demuxer-cache-duration" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
             "eof-reached" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "seeking" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "cache-buffering-state" to MPV.mpvFormat.MPV_FORMAT_INT64,
@@ -2038,6 +2049,8 @@ private class NuvioLibmpvView(
 
     private fun loadCurrentSourceNow(playWhenReady: Boolean) {
         val sourceUrl = currentSourceUrl ?: return
+        startupIdle = false
+        startupCacheSeconds = 0.0
         startupAttempt.incrementAndGet()
         applyRequestHeadersNow(currentRequestHeaders)
         setPausedNow(!playWhenReady)
@@ -2055,14 +2068,6 @@ private class NuvioLibmpvView(
     fun hasLoadedFile(): Boolean = fileLoaded
 
     fun hasReadySurface(): Boolean = surfaceReady.isCompleted
-
-    suspend fun readStartupCache(): Pair<Boolean, Double>? = withContext(mpvDispatcher) {
-        if (released.get()) return@withContext null
-        runCatching {
-            (mpv.getPropertyBoolean("idle-active") == true) to
-                (mpv.getPropertyDouble("demuxer-cache-duration") ?: 0.0)
-        }.getOrNull()
-    }
 
     fun stopStartup(expectedAttempt: Int) {
         executeMpv {

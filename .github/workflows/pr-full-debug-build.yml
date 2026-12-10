@@ -244,11 +244,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           old_package=$("$tools/aapt" dump badging "$old_apk" | sed -n '1p')
           new_package=$("$tools/aapt" dump badging "$new_apk" | sed -n '1p')
-          printf '%s
-%s
-%s
-%s
-' "$old_package" "$new_package" "$old_cert" "$new_cert"
+          printf '%s\n%s\n%s\n%s\n' "$old_package" "$new_package" "$old_cert" "$new_cert"
           if [[ -n "$old_cert" && "$old_cert" == "$new_cert" ]]; then
             echo '::notice title=Optimized APK update::The new and previous optimized APKs use the same signing certificate.'
           else

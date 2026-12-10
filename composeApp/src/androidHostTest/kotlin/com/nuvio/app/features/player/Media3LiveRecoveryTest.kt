@@ -1,15 +1,22 @@
 package com.nuvio.app.features.player
 
+import android.net.Uri
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class Media3LiveRecoveryTest {
     private val player = mockk<Player>(relaxed = true)
     private var live = true
@@ -58,6 +65,14 @@ class Media3LiveRecoveryTest {
         live = false
         dynamic = false
         assertEquals(Media3LiveRecovery.Result.NotApplicable, policy.onFailure(player, error, segmentMissing = true))
+    }
+
+    @Test
+    fun aTypedPlaylistResetRecoversAheadOfFormatInspection() {
+        val cause = HlsPlaylistTracker.PlaylistResetException(Uri.parse("https://example.test/live.m3u8"))
+        val error = PlaybackException("playlist reset", cause, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        assertEquals(Media3LiveRecovery.Result.Reopened, Media3LiveRecovery().onFailure(player, error))
+        verify(exactly = 1) { player.seekToDefaultPosition() }
     }
 
     @Test

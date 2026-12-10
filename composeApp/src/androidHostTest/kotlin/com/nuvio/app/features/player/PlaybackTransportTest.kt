@@ -4,6 +4,7 @@ import androidx.media3.common.MimeTypes
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.net.Proxy
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
@@ -102,13 +103,14 @@ class PlaybackTransportTest {
 
     @Test
     fun mediaClientUsesPlatformCertificateValidation() {
-        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         MockWebServer().use { server ->
             server.useHttps(serverTls.sslSocketFactory(), false)
+            server.start(InetAddress.getByName("127.0.0.1"), 0)
             server.enqueue(MockResponse().setBody("media"))
             val client = PlayerPlaybackNetworking.playbackHttpClient.newBuilder().proxy(Proxy.NO_PROXY).build()
-            val request = Request.Builder().url(server.url("/manifest")).build()
+            val request = Request.Builder().url(server.url("/manifest").newBuilder().host("127.0.0.1").build()).build()
             val error = assertFailsWith<IOException> { client.newCall(request).execute().close() }
             assertTrue(generateSequence<Throwable>(error) { it.cause }.any { it is SSLException }, error.toString())
             assertEquals(0, server.requestCount)

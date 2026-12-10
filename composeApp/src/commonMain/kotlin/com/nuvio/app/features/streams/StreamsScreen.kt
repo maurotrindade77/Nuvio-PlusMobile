@@ -697,7 +697,12 @@ internal fun StreamList(
     resumeProgressFraction: Float?,
     modifier: Modifier = Modifier,
 ) {
-    val filteredGroups = uiState.filteredGroups
+    val (filter, setFilter) = rememberLocalStreamFilter(uiState.requestToken)
+    val filteredGroups = remember(uiState.filteredGroups, filter) {
+        uiState.filteredGroups.map { group ->
+            group.copy(streams = group.streams.filter { filter.matches(it.filterValues()) })
+        }
+    }
     val hasGroups = filteredGroups.isNotEmpty()
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
     val anyLoading = filteredGroups.any { it.isLoading }
@@ -732,6 +737,9 @@ internal fun StreamList(
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
+        if (uiState.hasAnyStreams) {
+            item(key = "local_filters") { LocalStreamFilterBar(uiState.filteredGroups, filter, setFilter) }
+        }
         sharedStream?.let { shared ->
             item(key = "shared_stream") {
                 Column {

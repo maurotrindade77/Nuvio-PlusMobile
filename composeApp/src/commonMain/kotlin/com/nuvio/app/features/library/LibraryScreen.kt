@@ -166,6 +166,10 @@ fun LibraryScreen(
         selectedTypeName?.let { runCatching { CloudLibraryItemType.valueOf(it) }.getOrNull() }
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val profile by ProfileRepository.state.collectAsStateWithLifecycle()
+    val activeProfileId = profile.activeProfile?.profileIndex ?: ProfileRepository.activeProfileId
+    var savedSearchQuery by rememberSaveable(profile.activeProfile?.userId, activeProfileId) { mutableStateOf("") }
+    var showSavedSearch by rememberSaveable(profile.activeProfile?.userId, activeProfileId) { mutableStateOf(false) }
     var libraryGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var libraryYear by rememberSaveable { mutableStateOf<String?>(null) }
     var libraryWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
@@ -201,6 +205,7 @@ fun LibraryScreen(
             selectedSection = settings.selectedSectionKey.takeIf { vertical },
             selectedType = settings.selectedType.takeIf { vertical },
             selectedGenre = libraryGenre.takeIf { vertical },
+            searchQuery = savedSearchQuery,
             selectedYear = libraryYear.takeIf { vertical },
             watchedFilter = if (vertical) libraryWatchedFilter else LibraryWatchedFilter.ALL,
             watchedKeys = if (vertical && libraryWatchedFilter != LibraryWatchedFilter.ALL) watchedUiState.watchedKeys else emptySet(),
@@ -209,7 +214,6 @@ fun LibraryScreen(
     } else {
         null
     }
-    val activeProfileId = ProfileRepository.activeProfileId
     var preparedPresentation by remember(activeProfileId) {
         mutableStateOf<Pair<LibraryPresentationRequest, LibraryPresentation>?>(null)
     }
@@ -335,6 +339,12 @@ fun LibraryScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             actions = {
                                 if (sourceMode == LibraryViewMode.Saved) {
+                                    IconButton(onClick = {
+                                        showSavedSearch = !showSavedSearch
+                                        if (!showSavedSearch) savedSearchQuery = ""
+                                    }) {
+                                        Icon(Icons.Rounded.Search, stringResource(Res.string.library_search_saved))
+                                    }
                                     LibraryListManagementButton()
                                     val targetLayout = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
                                         LibraryLayoutMode.VERTICAL
@@ -380,6 +390,14 @@ fun LibraryScreen(
                             },
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
+                        if (sourceMode == LibraryViewMode.Saved && showSavedSearch) {
+                            CloudLibrarySearchField(
+                                query = savedSearchQuery,
+                                onQueryChange = { savedSearchQuery = it },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                placeholder = stringResource(Res.string.library_search_saved),
+                            )
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
@@ -698,6 +716,7 @@ private fun CloudLibrarySearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = stringResource(Res.string.cloud_library_search_label),
 ) {
     OutlinedTextField(
         value = query,
@@ -705,7 +724,7 @@ private fun CloudLibrarySearchField(
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
-        placeholder = { Text(stringResource(Res.string.cloud_library_search_label)) },
+        placeholder = { Text(placeholder) },
         leadingIcon = {
             Icon(
                 imageVector = Icons.Rounded.Search,
@@ -1246,16 +1265,17 @@ private data class LibraryPresentationRequest(
     val selectedSection: String?,
     val selectedType: String?,
     val selectedGenre: String?,
+    val searchQuery: String,
     val selectedYear: String?,
     val watchedFilter: LibraryWatchedFilter,
     val watchedKeys: Set<String>,
     val fullyWatchedSeriesKeys: Set<String>,
 ) {
     fun build(): LibraryPresentation = if (layoutMode == LibraryLayoutMode.HORIZONTAL) {
-        LibraryPresentation(horizontal = sortLibrarySections(sections, sortOption, sourceMode, providerOrders))
+        LibraryPresentation(horizontal = sortLibrarySections(filterLibrarySectionsByQuery(sections, searchQuery), sortOption, sourceMode, providerOrders))
     } else {
         LibraryPresentation(vertical = buildLibraryVerticalProjection(
-            sections = sections,
+            sections = filterLibrarySectionsByQuery(sections, searchQuery),
             sourceMode = sourceMode,
             selectedSectionKey = selectedSection,
             selectedType = selectedType,

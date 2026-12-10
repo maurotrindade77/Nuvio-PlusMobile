@@ -1,5 +1,9 @@
 package com.nuvio.app.features.search
 
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.profiles.ProfileRepository
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.stopScroll
@@ -125,11 +130,34 @@ fun SearchScreen(
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val recentSearches by SearchHistoryRepository.uiState.collectAsStateWithLifecycle()
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val activeProfile = profileState.activeProfile
+    val tmdbSettings by remember {
+        TmdbSettingsRepository.ensureLoaded()
+        TmdbSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    val suggestionCache = remember(activeProfile, tmdbSettings.language, tmdbSettings.apiKey) { SearchSuggestionCache() }
+    var remoteSuggestions by remember(query, suggestionCache) { mutableStateOf(emptyList<String>()) }
+    val typedSuggestions = remember(query, recentSearches, remoteSuggestions) {
+        mergeSearchSuggestions(query, recentSearches, remoteSuggestions)
+    }
+    ScreenActivityEffect(query, suggestionCache, tmdbSettings.enabled, isSearchFocused, networkStatusUiState.condition) { active ->
+        if (!active || !isSearchFocused || !tmdbSettings.enabled || activeProfile?.profileIndex != 1 ||
+            query.trim().length < 3 || networkStatusUiState.condition != NetworkCondition.Online
+        ) return@ScreenActivityEffect
+        delay(650)
+        val key = TmdbSettingsRepository.effectiveApiKey()
+        if (key.isNotBlank()) {
+            remoteSuggestions = withTimeoutOrNull(3.seconds) {
+                suggestionCache.fetch(query, key, tmdbSettings.language)
+            }.orEmpty()
+        }
+    }
     var observedOfflineState by remember { mutableStateOf(false) }
     val discoverInFocus by remember(query, listState) {
         derivedStateOf {
@@ -330,6 +358,15 @@ fun SearchScreen(
                     onPosterLongClick = onPosterLongClick,
                 )
             } else {
+                if (isSearchFocused && typedSuggestions.isNotEmpty()) {
+                    item(key = "typed_suggestions") {
+                        Column(Modifier.padding(horizontal = homeSectionPadding)) {
+                            typedSuggestions.forEach { suggestion ->
+                                TextButton(onClick = { query = suggestion }) { Text(suggestion) }
+                            }
+                        }
+                    }
+                }
                 val normalizedQuery = query.trim()
                 val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
                 when {

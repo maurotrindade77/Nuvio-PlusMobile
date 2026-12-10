@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.streams.LocalStreamSizeLabelFormat
+import com.nuvio.app.features.streams.LocalStreamFilterBar
+import com.nuvio.app.features.streams.filterValues
+import com.nuvio.app.features.streams.rememberLocalStreamFilter
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamCardSkeleton
@@ -59,7 +62,10 @@ internal fun PlayerStreamList(
         StreamBadgeSettingsRepository.ensureLoaded()
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val streams = streamsUiState.allStreams
+    val (filter, setFilter) = rememberLocalStreamFilter(streamsUiState.requestToken)
+    val streams = remember(streamsUiState.groups, streamsUiState.selectedFilter, filter) {
+        streamsUiState.allStreams.filter { filter.matches(it.filterValues()) }
+    }
     val visibleGroups = streamsUiState.filteredGroups
     val listState = rememberLazyListState()
     var userScrolledList by remember { mutableStateOf(false) }
@@ -79,7 +85,7 @@ internal fun PlayerStreamList(
     }
 
     when {
-        streams.isEmpty() && streamsUiState.isAnyLoading -> {
+        !streamsUiState.hasAnyStreams && streamsUiState.isAnyLoading -> {
             Column(
                 modifier = modifier.padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -90,7 +96,7 @@ internal fun PlayerStreamList(
             }
         }
 
-        streams.isEmpty() -> {
+        !streamsUiState.hasAnyStreams -> {
             val error = visibleGroups.firstOrNull { it.error != null }?.error
             Box(
                 modifier = Modifier
@@ -116,7 +122,7 @@ internal fun PlayerStreamList(
             LaunchedEffect(currentStreamIndex) {
                 if (currentStreamIndex < 0 || scrolledToCurrent || userScrolledList) return@LaunchedEffect
                 scrolledToCurrent = true
-                listState.scrollToItem(currentStreamIndex)
+                listState.scrollToItem(currentStreamIndex + 1)
             }
             val formatStreamSize = rememberStreamSizeLabelFormat()
             CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
@@ -126,6 +132,10 @@ internal fun PlayerStreamList(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = contentPadding,
             ) {
+                item(key = "local_filters") { LocalStreamFilterBar(visibleGroups, filter, setFilter) }
+                if (streams.isEmpty()) {
+                    item { Text(stringResource(Res.string.compose_player_no_streams_found), color = Color.White) }
+                }
                 itemsIndexed(
                     items = streams,
                     key = { index, _ -> streamKeys[index] },

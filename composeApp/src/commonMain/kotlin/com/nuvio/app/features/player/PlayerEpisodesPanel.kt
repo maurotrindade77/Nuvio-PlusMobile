@@ -488,7 +488,7 @@ private fun EpisodeStreamsPanelContent(
         Spacer(Modifier.height(16.dp))
 
         PlayerStreamList(
-            streamsUiState = streamsUiState,
+            streamsUiState = streamsUiState.copy(requestToken = episode.id),
             onStreamSelected = { stream -> onStreamSelected(stream, episode) },
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),

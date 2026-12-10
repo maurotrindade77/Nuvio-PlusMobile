@@ -144,6 +144,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val panelModifier = if (fold != null) Modifier.fillMaxSize().padding(top = fold.bottom) else Modifier.fillMaxSize()
     val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
     val cloudflareError = if (isIos) null else stringResource(Res.string.dns_resolution_error)
+    val tlsError = stringResource(Res.string.player_error_tls_validation)
+    val insecureTransportError = stringResource(Res.string.player_error_insecure_transport)
     val keyFocusRequester = remember { FocusRequester() }
     LaunchedEffect(keyFocusRequester) {
         keyFocusRequester.requestFocus()
@@ -264,7 +266,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
-                        val sourceFailure = message != null && message != cloudflareError
+                        val sourceFailure = message != null && message != cloudflareError &&
+                            message != tlsError && message != insecureTransportError
                         if (sourceFailure) {
                             if (tryRefreshExpiredLinkAfterError(message) ||
                                 tryNextUsenetReleaseAfterError(message) ||

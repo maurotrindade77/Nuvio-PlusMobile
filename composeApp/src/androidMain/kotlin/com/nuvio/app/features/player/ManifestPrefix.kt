@@ -44,11 +44,8 @@ internal suspend fun probeMimeType(url: String, headers: Map<String, String>): S
         val call = client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, method))
         val mime = try {
             call.probeManifest(inspectBody = method == "GET")
-        } catch (_: SSLException) {
-            return null
-        } catch (_: MediaTransportException) {
-            return null
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            if (error is SSLException || error is MediaTransportException) throw error
             null
         }
         if (mime != null) return mime

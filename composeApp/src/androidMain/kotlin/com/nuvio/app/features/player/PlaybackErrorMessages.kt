@@ -18,6 +18,9 @@ import nuvio.composeapp.generated.resources.player_error_stream_rate_limited
 import nuvio.composeapp.generated.resources.player_error_stream_removed
 import nuvio.composeapp.generated.resources.player_error_stream_unavailable
 import nuvio.composeapp.generated.resources.player_error_unsupported_format
+import nuvio.composeapp.generated.resources.player_error_tls_validation
+import nuvio.composeapp.generated.resources.player_error_insecure_transport
+import javax.net.ssl.SSLException
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
@@ -56,6 +59,8 @@ internal fun PlaybackException.findInvalidResponseCodeException(): HttpDataSourc
 /** The error screen text for an ExoPlayer failure. */
 @OptIn(UnstableApi::class)
 internal suspend fun PlaybackException.toDisplayMessage(): String {
+    if (findCause<SSLException>() != null) return getString(Res.string.player_error_tls_validation)
+    if (findCause<MediaTransportException>() != null) return getString(Res.string.player_error_insecure_transport)
     if (findCause<CloudflareDns.LookupFailure>() != null) {
         return getString(Res.string.dns_resolution_error)
     }

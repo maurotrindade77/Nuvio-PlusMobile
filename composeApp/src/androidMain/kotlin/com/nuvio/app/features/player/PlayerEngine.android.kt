@@ -807,10 +807,24 @@ private fun ExoPlayerSurface(
                     stallSession.markMimeProbe()
                     val failedAttempt = playbackDiagnostics.attempt
                     mimeProbeJob = coroutineScope.launch {
-                        val probedMime = probeMimeType(sourceUrl, sanitizedSourceHeaders)
+                        val probe = runCatching { probeMimeType(sourceUrl, sanitizedSourceHeaders) }
                         if (playbackDiagnostics.attempt != failedAttempt ||
                             exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString() != sourceUrl
                         ) return@launch
+                        when (val failure = probe.exceptionOrNull()) {
+                            is kotlinx.coroutines.CancellationException -> throw failure
+                            is javax.net.ssl.SSLException, is MediaTransportException -> {
+                                playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
+                                latestOnError.value(getString(
+                                    if (failure is javax.net.ssl.SSLException) Res.string.player_error_tls_validation
+                                    else Res.string.player_error_insecure_transport,
+                                ))
+                                return@launch
+                            }
+                            null -> Unit
+                            else -> throw failure
+                        }
+                        val probedMime = probe.getOrNull()
                         if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
                             fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                             preserveAudioSelectionForReload("MIME retry")

@@ -2643,4 +2643,6 @@
     <string name="playback_trace_reload_sources">Reloaded source list</string>
     <string name="playback_trace_source_confirmed">Confirmed source</string>
     <string name="playback_trace_position_advances">Playback clock advanced</string>
+    <string name="player_error_tls_validation">The media server certificate could not be validated.</string>
+    <string name="player_error_insecure_transport">The media server requested a redirect or connection that is not allowed.</string>
 </resources>

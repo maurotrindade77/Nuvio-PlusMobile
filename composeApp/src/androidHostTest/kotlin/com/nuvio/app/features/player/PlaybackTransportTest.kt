@@ -4,6 +4,7 @@ import androidx.media3.common.MimeTypes
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.IOException
+import java.net.Proxy
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -21,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlaybackTransportTest {
     @Test
@@ -104,11 +106,11 @@ class PlaybackTransportTest {
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         MockWebServer().use { server ->
             server.useHttps(serverTls.sslSocketFactory(), false)
+            server.enqueue(MockResponse().setBody("media"))
+            val client = PlayerPlaybackNetworking.playbackHttpClient.newBuilder().proxy(Proxy.NO_PROXY).build()
             val request = Request.Builder().url(server.url("/manifest")).build()
-            val error = assertFailsWith<IOException> {
-                PlayerPlaybackNetworking.playbackHttpClient.newCall(request).execute().close()
-            }
-            assertEquals(true, generateSequence<Throwable>(error) { it.cause }.any { it is SSLException })
+            val error = assertFailsWith<IOException> { client.newCall(request).execute().close() }
+            assertTrue(generateSequence<Throwable>(error) { it.cause }.any { it is SSLException }, error.toString())
             assertEquals(0, server.requestCount)
         }
     }

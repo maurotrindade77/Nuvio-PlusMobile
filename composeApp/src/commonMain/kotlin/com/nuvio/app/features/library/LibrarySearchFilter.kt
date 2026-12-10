@@ -33,14 +33,24 @@ internal fun filterLibrarySectionsByQuery(
     sections: List<LibrarySection>,
     query: String,
 ): List<LibrarySection> {
-    val normalizedQuery = normalizeLibrarySearchText(query)
-    if (normalizedQuery.isEmpty()) return sections
-    val tokens = normalizedQuery.split(' ')
+    val tokens = query.titleSearchTokens()
+    if (tokens.isEmpty()) return sections
     return sections.mapNotNull { section ->
-        val filteredItems = section.items.filter { item ->
-            val title = normalizeLibrarySearchText(item.name)
-            tokens.all(title::contains)
-        }
+        val filteredItems = section.items.filter { it.name.matchesTitle(tokens) }
         if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
     }
+}
+
+internal fun LibraryVerticalProjection.withTitleQuery(query: String): LibraryVerticalProjection {
+    val tokens = query.titleSearchTokens()
+    if (tokens.isEmpty()) return this
+    return copy(entries = entries.filter { it.item.name.matchesTitle(tokens) })
+}
+
+private fun String.titleSearchTokens(): List<String> =
+    normalizeLibrarySearchText(this).takeIf(String::isNotEmpty)?.split(' ').orEmpty()
+
+private fun String.matchesTitle(tokens: List<String>): Boolean {
+    val title = normalizeLibrarySearchText(this)
+    return tokens.all(title::contains)
 }

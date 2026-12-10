@@ -14,4 +14,25 @@ class LibrarySearchFilterTest {
         assertEquals(sections, filterLibrarySectionsByQuery(sections, " "))
         assertEquals(emptyList(), filterLibrarySectionsByQuery(sections, "ação moon"))
     }
+
+    @Test
+    fun verticalQueryPreservesSelectedListAndTypeWithNoMatches() {
+        val saved = LibrarySection("mine", "Saved", listOf(
+            LibraryItem("1", "movie", "Água", savedAtEpochMs = 0L),
+        ))
+        val other = LibrarySection("other", "Other", listOf(
+            LibraryItem("2", "movie", "Terra", savedAtEpochMs = 1L),
+        ))
+        val projection = buildLibraryVerticalProjection(
+            sections = listOf(saved, other),
+            sourceMode = LibrarySourceMode.TRAKT,
+            selectedSectionKey = saved.type,
+            selectedType = "movie",
+            sortOption = LibrarySortOption.DEFAULT,
+        ).withTitleQuery("terra")
+        assertEquals(saved.type, projection.selectedSectionKey)
+        assertEquals("movie", projection.selectedType)
+        assertEquals(listOf(saved, other), projection.availableSections)
+        assertEquals(emptyList(), projection.entries)
+    }
 }

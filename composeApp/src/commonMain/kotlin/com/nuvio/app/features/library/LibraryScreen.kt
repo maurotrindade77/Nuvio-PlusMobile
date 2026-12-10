@@ -1275,7 +1275,7 @@ private data class LibraryPresentationRequest(
         LibraryPresentation(horizontal = sortLibrarySections(filterLibrarySectionsByQuery(sections, searchQuery), sortOption, sourceMode, providerOrders))
     } else {
         LibraryPresentation(vertical = buildLibraryVerticalProjection(
-            sections = filterLibrarySectionsByQuery(sections, searchQuery),
+            sections = sections,
             sourceMode = sourceMode,
             selectedSectionKey = selectedSection,
             selectedType = selectedType,
@@ -1285,7 +1285,7 @@ private data class LibraryPresentationRequest(
             selectedYear = selectedYear,
             watchedFilter = watchedFilter,
             isWatched = { item -> WatchingState.isPosterWatched(watchedKeys, item.toMetaPreview(), fullyWatchedSeriesKeys) },
-        ))
+        ).withTitleQuery(searchQuery))
     }
 }
 

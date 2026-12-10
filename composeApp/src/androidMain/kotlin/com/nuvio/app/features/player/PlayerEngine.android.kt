@@ -1433,6 +1433,7 @@ private fun LibmpvPlayerSurface(
     }
 
     val mpvPaused = remember { AtomicBoolean(true) }
+    val watchdogFailure = remember(playerViewRef) { AtomicBoolean(false) }
     val audioFocus = remember(context) {
         PlayerAudioFocus(
             context = context,
@@ -1528,6 +1529,7 @@ private fun LibmpvPlayerSurface(
                 when (eventId) {
                     MPV.mpvEvent.MPV_EVENT_START_FILE -> {
                         view.onFileStarted()
+                        watchdogFailure.set(false)
                         errorLog.clear()
                         Log.i(
                             PLAYER_DIAGNOSTIC_TAG,
@@ -1579,7 +1581,9 @@ private fun LibmpvPlayerSurface(
                             latestOnSnapshot.value(snapshot)
                             nowPlayingController?.syncPlayback(snapshot)
                             view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-                            if (endReason.equals("error", ignoreCase = true)) {
+                            if (endReason.equals("error", ignoreCase = true) &&
+                                watchdogFailure.compareAndSet(false, true)
+                            ) {
                                 Log.e(
                                     PLAYER_DIAGNOSTIC_TAG,
                                     "mpv_error attempt=${playbackDiagnostics.attempt} " +
@@ -1657,6 +1661,7 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
+        watchdogFailure.set(false)
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -1707,6 +1712,62 @@ private fun LibmpvPlayerSurface(
             nowPlayingController?.syncPlayback(snapshot)
             view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
             delay(250L)
+        }
+    }
+
+    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders) {
+        val view = playerViewRef ?: return@LaunchedEffect
+        val limits = MpvStartupWatchdogPolicy.limitsFor(
+            url = sourceUrl,
+            usenetSession = isLoopbackPlaybackSource(sourceUrl),
+        )
+        var counters = MpvStartupWatchdogPolicy.Counters()
+        var previousCacheSeconds = 0.0
+        var attemptId = view.startupAttemptId()
+        while (isActive) {
+            delay(MpvStartupWatchdogPolicy.POLL_INTERVAL_MS)
+            val observedAttempt = view.startupAttemptId()
+            if (observedAttempt != attemptId) {
+                attemptId = observedAttempt
+                counters = MpvStartupWatchdogPolicy.Counters()
+                previousCacheSeconds = 0.0
+            }
+            val enabled = sourceUrl.isNotBlank() && !view.hasLoadedFile() && !watchdogFailure.get() &&
+                latestPlayWhenReady.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            val waitingForSurface = !view.hasReadySurface()
+            val cache = if (enabled && !waitingForSurface) view.readStartupCache() else null
+            val step = MpvStartupWatchdogPolicy.step(
+                MpvStartupWatchdogPolicy.Input(
+                    enabled = enabled,
+                    waitingForSurface = waitingForSurface,
+                    idleActive = cache?.first == true,
+                    cacheProgressing = cache?.second?.let {
+                        MpvStartupWatchdogPolicy.cacheIsProgressing(previousCacheSeconds, it)
+                    } == true,
+                    counters = counters,
+                    limits = limits,
+                ),
+            )
+            if (cache != null) previousCacheSeconds = maxOf(previousCacheSeconds, cache.second)
+            counters = step.counters
+            if (step.action == MpvStartupWatchdogPolicy.Action.Continue ||
+                view.startupAttemptId() != attemptId || view.hasLoadedFile() ||
+                !watchdogFailure.compareAndSet(false, true)
+            ) continue
+
+            view.stopStartup(attemptId)
+            val ticks = if (step.action == MpvStartupWatchdogPolicy.Action.StallTimeout) {
+                limits.stallTicks
+            } else {
+                limits.absoluteTicks
+            }
+            val seconds = (ticks * MpvStartupWatchdogPolicy.POLL_INTERVAL_MS / 1000).toInt()
+            val message = when (step.action) {
+                MpvStartupWatchdogPolicy.Action.SurfaceTimeout -> getString(Res.string.player_error_mpv_unavailable)
+                MpvStartupWatchdogPolicy.Action.IdleError -> getString(Res.string.player_unable_to_play_stream)
+                else -> getString(Res.string.player_error_source_startup_timeout, seconds)
+            }
+            latestOnError.value(message)
         }
     }
 
@@ -1767,6 +1828,7 @@ private class NuvioLibmpvView(
     /** mpv has opened the current file and read its tracks. */
     @Volatile
     private var fileLoaded = false
+    private val startupAttempt = AtomicInteger()
     @Volatile
     private var latestAudioTracks: List<LibmpvTrack> = emptyList()
     @Volatile
@@ -1903,6 +1965,7 @@ private class NuvioLibmpvView(
 
     private fun loadCurrentSourceNow(playWhenReady: Boolean) {
         val sourceUrl = currentSourceUrl ?: return
+        startupAttempt.incrementAndGet()
         applyRequestHeadersNow(currentRequestHeaders)
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
@@ -1912,6 +1975,26 @@ private class NuvioLibmpvView(
             mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
         }
         setPausedNow(!playWhenReady)
+    }
+
+    fun startupAttemptId(): Int = startupAttempt.get()
+
+    fun hasLoadedFile(): Boolean = fileLoaded
+
+    fun hasReadySurface(): Boolean = surfaceReady.isCompleted
+
+    suspend fun readStartupCache(): Pair<Boolean, Double>? = withContext(mpvDispatcher) {
+        if (released.get()) return@withContext null
+        runCatching {
+            (mpv.getPropertyBoolean("idle-active") == true) to
+                (mpv.getPropertyDouble("demuxer-cache-duration") ?: 0.0)
+        }.getOrNull()
+    }
+
+    fun stopStartup(expectedAttempt: Int) {
+        executeMpv {
+            if (startupAttempt.get() == expectedAttempt && !fileLoaded) mpv.command("stop")
+        }
     }
 
     fun onFileStarted() {

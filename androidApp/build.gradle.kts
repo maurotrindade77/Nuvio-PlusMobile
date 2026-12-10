@@ -58,8 +58,10 @@ val separatePerformancePackage = providers.gradleProperty("nuvio.android.perform
 val arm64PerformanceApk = providers.gradleProperty("nuvio.android.performanceArm64")
     .map(String::toBooleanStrict)
     .getOrElse(false)
-require(!arm64PerformanceApk || separatePerformancePackage) {
-    "The ARM64 performance APK uses the dedicated performance application ID."
+require(!arm64PerformanceApk || (
+    separatePerformancePackage && providers.gradleProperty("nuvio.android.distribution").orNull == "full"
+)) {
+    "The ARM64 performance APK requires the Full distribution and the dedicated performance application ID."
 }
 val referenceCertificate = providers.gradleProperty("nuvio.android.performanceReferenceCertificate").orNull
 val useReferenceSigning = arm64PerformanceApk && referenceCertificate != null &&
@@ -179,6 +181,7 @@ android {
         create("benchmark") {
             initWith(buildTypes.getByName("release"))
             signingConfig = signingConfigs.getByName(if (useReferenceSigning) "release" else "debug")
+            if (arm64PerformanceApk) ndk.abiFilters.add("arm64-v8a")
             isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
@@ -199,11 +202,6 @@ androidComponents {
     }
     onVariants(selector().withBuildType("benchmark")) { variant ->
         variant.applicationId.set(if (separatePerformancePackage) "com.nuvio.plus.performance" else "com.nuviodebug.com")
-    }
-    if (arm64PerformanceApk) {
-        onVariants(selector().withBuildType("benchmark").withFlavor("distribution" to "full")) { variant ->
-            variant.packaging.jniLibs.excludes.addAll("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
-        }
     }
     onVariants { variant ->
         val buildType = variant.buildType.orEmpty()

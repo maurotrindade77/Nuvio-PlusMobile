@@ -7,6 +7,11 @@ on:
   push:
     branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness, android-dns-network-recovery, android-optimized-full-no-updater]
   workflow_dispatch:
+    inputs:
+      arm64_only:
+        description: Build the ARM64-only Full optimized APK on android-dns-network-recovery
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,9 +30,11 @@ jobs:
       matrix:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
+      ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' && inputs.arm64_only }}
+      OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && inputs.arm64_only && 'nuvio-mobile-full-optimized-arm64' || 'nuvio-mobile-full-optimized' }}
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
-      RUN_ANDROID_REGRESSION_TESTS: ${{ github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-') }}
+      RUN_ANDROID_REGRESSION_TESTS: ${{ !(github.ref_name == 'android-dns-network-recovery' && inputs.arm64_only) && (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
       VERIFY_ANDROID_INSTALL: ${{ github.ref_name == 'android-apk-install-fix' || github.ref_name == 'android-navigation-workload' }}
       BENCHMARK_ANDROID_NAVIGATION: ${{ github.ref_name == 'android-navigation-workload' }}
 
@@ -44,6 +51,15 @@ jobs:
           run-id: ${{ github.ref_name == 'android-optimized-full-no-updater' && '46800646242' || github.ref_name == 'android-dns-network-recovery' && '47261436024' || '46784303148' }}
           artifact-ids: ${{ github.ref_name == 'android-optimized-full-no-updater' && '15567660147' || github.ref_name == 'android-dns-network-recovery' && '15807709701' || '15559690569' }}
           path: ${{ runner.temp }}/previous-optimized
+
+      - name: Retrieve the validated universal APK
+        if: env.ARM64_FULL == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48621073506
+          artifact-ids: 16444402383
+          path: ${{ runner.temp }}/validated-universal
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -79,6 +95,36 @@ jobs:
             sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
           else
             touch local.properties
+          fi
+
+      - name: Check the authorized key against the installed reference
+        if: env.ARM64_FULL == 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          reference="$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
+          if [[ ! -f "$reference" ]]; then
+            echo '::warning title=ARM64 signing::The installed reference APK could not be retrieved.'
+            exit 0
+          fi
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          certificate=$("$tools/apksigner" verify --print-certs "$reference" |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$certificate" =~ ^[[:xdigit:]]{64}$ ]]
+          printf 'REFERENCE_CERT_SHA256=%s\n' "$certificate" >> "$GITHUB_ENV"
+          echo "::notice title=Installed reference certificate SHA-256::$certificate"
+          if [[ -n "$RELEASE_KEYSTORE_BASE64" ]]; then
+            umask 077
+            keystore="$RUNNER_TEMP/nuvio-arm64-optional.jks"
+            set -o pipefail
+            if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore"; then
+              echo '::warning title=ARM64 signing::The configured keystore could not be decoded. Using test signing.'
+              exit 0
+            fi
+            printf '\nNUVIO_RELEASE_STORE_FILE=%s\n' "$keystore" >> local.properties
+            echo '::notice title=ARM64 signing::Gradle will use the configured key only after checking the reference certificate.'
+          else
+            echo '::notice title=ARM64 signing::No configured release keystore was available for comparison.'
           fi
 
       - name: Provision debug authentication
@@ -167,7 +213,14 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/optimized-build.log"
-          if ! ./gradlew :androidApp:assembleFullBenchmark \
+          options=()
+          if [[ "$ARM64_FULL" == true ]]; then
+            options+=("-Pnuvio.android.performanceArm64=true")
+            if [[ -n "${REFERENCE_CERT_SHA256:-}" ]]; then
+              options+=("-Pnuvio.android.performanceReferenceCertificate=$REFERENCE_CERT_SHA256")
+            fi
+          fi
+          if ! ./gradlew :androidApp:assembleFullBenchmark "${options[@]}" \
             -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
             -Pnuvio.android.performanceTest=true \
             -Dorg.gradle.jvmargs='-Xmx7g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
@@ -194,7 +247,7 @@ jobs:
         if: env.OPTIMIZED_FULL == 'true'
         run: |
           source=androidApp/build/outputs/apk/full/benchmark/androidApp-full-benchmark.apk
-          apk="$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
+          apk="$RUNNER_TEMP/$OPTIMIZED_APK.apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           cp "$source" "$apk"
           "$tools/apksigner" verify --print-certs "$apk"
@@ -217,14 +270,21 @@ jobs:
           fi
           architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
           echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
+          if [[ "$ARM64_FULL" == true ]]; then
+            grep -F "versionCode='162' versionName='1.1.0-beta.4'" <<< "$badging"
+            [[ "$architectures" == arm64-v8a ]]
+            reference="$RUNNER_TEMP/validated-universal/nuvio-mobile-full-optimized.apk"
+            python3 .github/scripts/verify-optimized-arm64.py "$apk" "$reference"
+            echo "::notice title=ARM64 APK package::com.nuvio.plus.performance • 1.1.0-beta.4 (162)"
+          fi
 
       - name: Upload optimized Full APK in ZIP
         id: upload-optimized
         if: env.OPTIMIZED_FULL == 'true'
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/nuvio-mobile-full-optimized.apk
-          name: nuvio-mobile-full-optimized
+          path: ${{ runner.temp }}/${{ env.OPTIMIZED_APK }}.apk
+          name: ${{ env.OPTIMIZED_APK }}
           archive: true
           if-no-files-found: error
           retention-days: 7
@@ -233,7 +293,7 @@ jobs:
         if: startsWith(github.ref_name, 'android-dns-') || github.ref_name == 'android-optimized-full-no-updater'
         run: |
           old_apk="$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
-          new_apk="$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
+          new_apk="$RUNNER_TEMP/$OPTIMIZED_APK.apk"
           if [[ ! -f "$old_apk" ]]; then
             echo '::warning title=Optimized APK update::The previous artifact was unavailable for a signing comparison.'
             exit 0
@@ -245,10 +305,17 @@ jobs:
           old_package=$("$tools/aapt" dump badging "$old_apk" | sed -n '1p')
           new_package=$("$tools/aapt" dump badging "$new_apk" | sed -n '1p')
           printf '%s\n%s\n%s\n%s\n' "$old_package" "$new_package" "$old_cert" "$new_cert"
+          if [[ "$ARM64_FULL" == true ]]; then
+            expected="package: name='com.nuvio.plus.performance' versionCode='162' versionName='1.1.0-beta.4'"
+            [[ "$old_package" == "$expected"* && "$new_package" == "$expected"* ]]
+          fi
           if [[ -n "$old_cert" && "$old_cert" == "$new_cert" ]]; then
             echo '::notice title=Optimized APK update::The new and previous optimized APKs use the same signing certificate.'
           else
             echo '::notice title=Optimized APK update::The signing certificates differ. Android requires a clean install of this test package.'
+            if [[ "$ARM64_FULL" == true ]]; then
+              echo '**ARM64 test APK. Incompatible with an in-place update over the 1ae4efcc reference.**' >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
       - name: Download reported FullDebug APK for comparison
@@ -321,7 +388,8 @@ jobs:
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
-            bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
+            if [ "$ARM64_FULL" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP"; fi
+            if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 
       - name: Upload debug APK
         id: upload
@@ -362,13 +430,13 @@ jobs:
           artifact-ids: ${{ steps.upload-optimized.outputs.artifact-id }}
           path: ${{ runner.temp }}/published-full-optimized
 
-      - name: Confirm the downloaded APK matches the installed APK
+      - name: Confirm the downloaded APK matches the verified APK
         if: env.OPTIMIZED_FULL == 'true'
         env:
           APK_URL: ${{ steps.upload-optimized.outputs.artifact-url }}
         run: |
-          downloaded="$RUNNER_TEMP/published-full-optimized/nuvio-mobile-full-optimized.apk"
-          cmp "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" "$downloaded"
+          downloaded="$RUNNER_TEMP/published-full-optimized/$OPTIMIZED_APK.apk"
+          cmp "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$downloaded"
           sha256sum "$downloaded"
           printf '\nAPK SHA-256: %s\n' "$(sha256sum "$downloaded" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download optimized Full APK in ZIP](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"

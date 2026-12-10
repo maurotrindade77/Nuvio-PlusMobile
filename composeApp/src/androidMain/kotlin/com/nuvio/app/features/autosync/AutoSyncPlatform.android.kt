@@ -22,7 +22,7 @@ import okhttp3.Response
 
 /**
  * Container index range requests: share PlayerPlaybackNetworking's warm connection pool,
- * dispatcher, IPv4-first DNS, HTTP/2 + HTTP/1.1 negotiation, and self-signed server fallback,
+ * dispatcher, IPv4-first DNS, HTTP/2 + HTTP/1.1 negotiation, and validated redirects,
  * with tight per-request timeouts.
  */
 private val containerIndexHttpClient: OkHttpClient by lazy {
@@ -30,8 +30,6 @@ private val containerIndexHttpClient: OkHttpClient by lazy {
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .callTimeout(5, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 }
 

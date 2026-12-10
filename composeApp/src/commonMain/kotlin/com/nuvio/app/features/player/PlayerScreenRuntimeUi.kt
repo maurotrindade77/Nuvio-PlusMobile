@@ -758,6 +758,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onSourceFilterSelected = PlayerStreamsRepository::selectSourceFilter,
         onSourceStreamSelected = { stream -> switchToSource(stream) },
         onReloadSources = {
+            recordPlaybackSourceAction(PlaybackSourceAction.ReloadList)
             val vid = activeVideoId
             if (vid != null) {
                 PlayerStreamsRepository.loadSources(
@@ -811,6 +812,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             PlayerStreamsRepository.clearEpisodeStreams()
         },
         onReloadEpisodeStreams = {
+            recordPlaybackSourceAction(PlaybackSourceAction.ReloadList)
             val episode = episodeStreamsPanelState.selectedEpisode
             if (episode != null) {
                 PlayerStreamsRepository.loadEpisodeStreams(

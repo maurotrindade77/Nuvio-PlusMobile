@@ -35,6 +35,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Retrieve the previous optimized APK for signing comparison
+        if: startsWith(github.ref_name, 'android-dns-') || github.ref_name == 'android-optimized-full-no-updater'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.ref_name == 'android-optimized-full-no-updater' && '46800646242' || github.ref_name == 'android-dns-network-recovery' && '47261436024' || '46784303148' }}
+          artifact-ids: ${{ github.ref_name == 'android-optimized-full-no-updater' && '15567660147' || github.ref_name == 'android-dns-network-recovery' && '15807709701' || '15559690569' }}
+          path: ${{ runner.temp }}/previous-optimized
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
@@ -88,21 +98,38 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :composeApp:testAndroidHostTest \
-            --tests 'com.nuvio.app.core.network.CloudflareDns*' \
-            --tests 'com.nuvio.app.core.network.DnsHttpConnectionTest' \
-            --tests 'com.nuvio.app.features.settings.AndroidDnsSettingsTest' \
-            --tests 'com.nuvio.app.core.auth.AuthConfigurationTest' \
-            --tests 'com.nuvio.app.features.tmdb.TmdbSettingsRepositoryTest' \
-            --tests 'com.nuvio.app.features.addons.AddonRequestCancellationTest' \
-            --tests 'com.nuvio.app.features.updater.*' \
-            --tests 'com.nuvio.app.RootTabHostTest' \
-            --tests 'com.nuvio.app.core.ui.NavigationBarBackdropStateTest' \
-            --tests 'com.nuvio.app.core.ui.FloatingNavigationBarGestureTest' \
-            --tests 'com.nuvio.app.features.home.HomeScreenTest' \
-            --tests 'com.nuvio.app.features.library.LibraryDisplaySettingsTest' \
             -Pnuvio.android.distribution="$DISTRIBUTION" -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/android-regression.log"
+
+      - name: Count Android host tests
+        if: always() && env.RUN_ANDROID_REGRESSION_TESTS == 'true'
+        run: |
+          python3 - <<'PYTESTTOTALS'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          reports = list(Path('composeApp/build/test-results').glob('**/TEST-*.xml'))
+          for report in reports:
+              result = ET.parse(report).getroot()
+              for name in totals:
+                  totals[name] += int(result.get(name, '0'))
+          message = ', '.join(f'{name}={value}' for name, value in totals.items())
+          print(f'::notice title=Android host test totals::{message}')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
+              print(f'Android host tests ({len(reports)} files): {message}', file=output)
+          PYTESTTOTALS
+
+      - name: Upload Android host test reports
+        if: always() && env.RUN_ANDROID_REGRESSION_TESTS == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-host-test-results-${{ matrix.distribution }}
+          path: composeApp/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Summarize Android test failures
         if: failure() && env.RUN_ANDROID_REGRESSION_TESTS == 'true'
@@ -170,7 +197,8 @@ jobs:
           apk="$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           cp "$source" "$apk"
-          "$tools/apksigner" verify "$apk"
+          "$tools/apksigner" verify --print-certs "$apk"
+          sha256sum "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           unzip -tq "$apk"
           test -s androidApp/build/outputs/mapping/fullBenchmark/mapping.txt
@@ -201,16 +229,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Retrieve the previous optimized APK for signing comparison
-        if: startsWith(github.ref_name, 'android-dns-') || github.ref_name == 'android-optimized-full-no-updater'
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ github.ref_name == 'android-optimized-full-no-updater' && '46800646242' || github.ref_name == 'android-dns-network-recovery' && '46792921843' || '46784303148' }}
-          artifact-ids: ${{ github.ref_name == 'android-optimized-full-no-updater' && '15567660147' || github.ref_name == 'android-dns-network-recovery' && '15562298918' || '15559690569' }}
-          path: ${{ runner.temp }}/previous-optimized
-
       - name: Check whether the previous optimized APK can be updated
         if: startsWith(github.ref_name, 'android-dns-') || github.ref_name == 'android-optimized-full-no-updater'
         run: |
@@ -223,6 +241,14 @@ jobs:
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           old_cert=$("$apksigner" verify --print-certs "$old_apk" | sed -n '/certificate SHA-256 digest:/p')
           new_cert=$("$apksigner" verify --print-certs "$new_apk" | sed -n '/certificate SHA-256 digest:/p')
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          old_package=$("$tools/aapt" dump badging "$old_apk" | sed -n '1p')
+          new_package=$("$tools/aapt" dump badging "$new_apk" | sed -n '1p')
+          printf '%s
+%s
+%s
+%s
+' "$old_package" "$new_package" "$old_cert" "$new_cert"
           if [[ -n "$old_cert" && "$old_cert" == "$new_cert" ]]; then
             echo '::notice title=Optimized APK update::The new and previous optimized APKs use the same signing certificate.'
           else
@@ -299,7 +325,8 @@ jobs:
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
-            bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk"
+            bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" \
+              "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"
 
       - name: Upload debug APK
         id: upload
@@ -348,4 +375,5 @@ jobs:
           downloaded="$RUNNER_TEMP/published-full-optimized/nuvio-mobile-full-optimized.apk"
           cmp "$RUNNER_TEMP/nuvio-mobile-full-optimized.apk" "$downloaded"
           sha256sum "$downloaded"
+          printf '\nAPK SHA-256: %s\n' "$(sha256sum "$downloaded" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download optimized Full APK in ZIP](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"

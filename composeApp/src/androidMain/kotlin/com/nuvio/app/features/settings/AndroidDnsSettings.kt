@@ -26,6 +26,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.DnsDiagnostic
+import com.nuvio.app.features.player.PlaybackAttemptTrace
+import com.nuvio.app.features.player.PlaybackTraceEvent
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -45,6 +48,7 @@ internal fun AndroidDnsSettings(
     val context = LocalContext.current
     val saveError = stringResource(Res.string.dns_save_error)
     var saving by remember { mutableStateOf(false) }
+    var showPlaybackTrace by rememberSaveable { mutableStateOf(false) }
     var showDiagnostic by rememberSaveable { mutableStateOf(false) }
     val activeMode = stringResource(if (active) Res.string.dns_mode_cloudflare else Res.string.dns_mode_system)
     val modeInfo = if (requested != active) {
@@ -82,6 +86,48 @@ internal fun AndroidDnsSettings(
             onClick = {
                 showDiagnostic = true
                 runDiagnostic()
+            },
+        )
+        SettingsGroupDivider(isTablet = isTablet)
+        SettingsNavigationRow(
+            title = stringResource(Res.string.playback_trace_title),
+            description = stringResource(Res.string.playback_trace_description),
+            isTablet = isTablet,
+            onClick = { showPlaybackTrace = true },
+        )
+    }
+    if (showPlaybackTrace) {
+        val profile by ProfileRepository.state.collectAsStateWithLifecycle()
+        val recent = remember(profile.activeProfile) { PlaybackAttemptTrace.recent() }
+        AlertDialog(
+            onDismissRequest = { showPlaybackTrace = false },
+            title = { Text(stringResource(Res.string.playback_trace_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (recent.isEmpty()) {
+                        Text(stringResource(Res.string.playback_trace_empty))
+                    } else {
+                        Text(stringResource(Res.string.playback_trace_unavailable))
+                    }
+                    for ((index, summary) in recent.withIndex()) {
+                        val dnsMode = stringResource(
+                            if (summary.cloudflare) Res.string.dns_mode_cloudflare else Res.string.dns_mode_system,
+                        )
+                        Text(
+                            stringResource(Res.string.playback_trace_summary, index + 1, summary.engine, dnsMode, summary.duration),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        for (sample in summary.samples) {
+                            Text(stringResource(Res.string.playback_trace_sample, stringResource(sample.event.label()), sample.ms))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlaybackTrace = false }) { Text(stringResource(Res.string.action_close)) }
             },
         )
     }
@@ -171,4 +217,28 @@ private fun DnsQueryResult(type: String, report: CloudflareDns.QueryReport) {
             stringResource(Res.string.dns_query_no_response, type, report.elapsedMs)
     }
     Text(label)
+}
+
+private fun PlaybackTraceEvent.label() = when (this) {
+    PlaybackTraceEvent.DNS -> Res.string.playback_trace_dns
+    PlaybackTraceEvent.DNS_END -> Res.string.playback_trace_dns_end
+    PlaybackTraceEvent.CONNECT -> Res.string.playback_trace_connect
+    PlaybackTraceEvent.TLS -> Res.string.playback_trace_tls
+    PlaybackTraceEvent.TLS_END -> Res.string.playback_trace_tls_end
+    PlaybackTraceEvent.RESPONSE -> Res.string.playback_trace_response
+    PlaybackTraceEvent.READY -> Res.string.playback_trace_ready
+    PlaybackTraceEvent.FIRST_FRAME -> Res.string.playback_trace_first_frame
+    PlaybackTraceEvent.AUDIO_ADVANCES -> Res.string.playback_trace_audio_advances
+    PlaybackTraceEvent.BUFFERING -> Res.string.playback_trace_buffering
+    PlaybackTraceEvent.RESUME -> Res.string.playback_trace_resume
+    PlaybackTraceEvent.PAUSE -> Res.string.playback_trace_pause
+    PlaybackTraceEvent.SEEK -> Res.string.playback_trace_seek
+    PlaybackTraceEvent.NETWORK -> Res.string.playback_trace_network
+    PlaybackTraceEvent.MIME_RETRY -> Res.string.playback_trace_mime_retry
+    PlaybackTraceEvent.RECOVERY -> Res.string.playback_trace_recovery
+    PlaybackTraceEvent.RELOAD_SOURCES -> Res.string.playback_trace_reload_sources
+    PlaybackTraceEvent.SOURCE_CONFIRMED -> Res.string.playback_trace_source_confirmed
+    PlaybackTraceEvent.POSITION_ADVANCES -> Res.string.playback_trace_position_advances
+    PlaybackTraceEvent.ERROR -> Res.string.playback_trace_error
+    PlaybackTraceEvent.ENDED -> Res.string.playback_trace_ended
 }

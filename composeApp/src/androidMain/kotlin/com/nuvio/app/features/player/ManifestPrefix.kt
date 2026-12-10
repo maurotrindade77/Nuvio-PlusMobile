@@ -1,0 +1,86 @@
+package com.nuvio.app.features.player
+
+import androidx.media3.common.MimeTypes
+import java.io.IOException
+import java.io.InputStream
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Bounded manifest inspection inspired by NuvioTV Plus and BestCine. */
+internal object ManifestPrefix {
+    const val MAX_BYTES = 8 * 1024
+
+    private val dash = Regex("""\A\s*(?:<\?xml\s[^?]*\?>\s*)?(?:<!--.*?-->\s*)*<MPD(?=[\s>/])""", RegexOption.DOT_MATCHES_ALL)
+    private val hlsTag = Regex("""(?m)^#EXT-X-(?:STREAM-INF:|I-FRAME-STREAM-INF:|MEDIA:|TARGETDURATION:|PART-INF:|MEDIA-SEQUENCE:)""")
+
+    fun read(input: InputStream): String? {
+        val prefix = ByteArray(MAX_BYTES)
+        var read = 0
+        while (read < prefix.size) {
+            val count = input.read(prefix, read, minOf(1024, prefix.size - read))
+            if (count <= 0) break
+            read += count
+            if ((0 until read).any { prefix[it] == 0.toByte() }) return null
+            val text = prefix.decodeToString(endIndex = read).removePrefix("\uFEFF")
+            if (dash.containsMatchIn(text)) return MimeTypes.APPLICATION_MPD
+            if (text.lineSequence().firstOrNull()?.trimEnd() == "#EXTM3U" && hlsTag.containsMatchIn(text)) {
+                return MimeTypes.APPLICATION_M3U8
+            }
+        }
+        return null
+    }
+}
+
+internal suspend fun probeMimeType(url: String, headers: Map<String, String>): String? {
+    val target = url.toHttpUrlOrNull() ?: return null
+    val client = PlayerPlaybackNetworking.probeClient()
+    for (method in listOf("HEAD", "GET")) {
+        val call = client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, method))
+        val mime = try {
+            call.probeManifest(inspectBody = method == "GET")
+        } catch (_: SSLException) {
+            return null
+        } catch (_: MediaTransportException) {
+            return null
+        } catch (_: IOException) {
+            null
+        }
+        if (mime != null) return mime
+    }
+    return null
+}
+
+private suspend fun Call.probeManifest(inspectBody: Boolean): String? = readPlaybackResponse {
+    if (!it.isSuccessful) null
+    else normalizeMimeType(it.header("Content-Type"))
+        ?: if (inspectBody) ManifestPrefix.read(it.body.byteStream()) else null
+}
+
+internal suspend fun <T> Call.readPlaybackResponse(read: (Response) -> T): T =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = try {
+                    response.use {
+                        if (!continuation.isActive) return
+                        read(it)
+                    }
+                } catch (error: Exception) {
+                    continuation.resumeWithException(error)
+                    return
+                }
+                continuation.resume(result)
+            }
+        })
+    }

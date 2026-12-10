@@ -3,7 +3,6 @@ package com.nuvio.app.features.player
 import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.MediaItem
-import com.nuvio.app.core.network.AppDns
 import androidx.media3.common.MimeTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -288,36 +287,6 @@ private fun inferMimeTypeFromDelimitedToken(value: String): String? =
         DELIMITED_SS_PATTERN.containsMatchIn(value) -> MimeTypes.APPLICATION_SS
         else -> null
     }
-
-internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
-    if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-    val methods = listOf("HEAD", "GET")
-    methods.forEach { method ->
-        runCatching {
-            val connection = AppDns.openConnection(url).apply {
-                requestMethod = method
-                connectTimeout = 3_000
-                readTimeout = 3_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0")
-                setRequestProperty("Accept", "*/*")
-                headers.forEach { (key, value) ->
-                    setRequestProperty(key, value)
-                }
-            }
-            try {
-                val responseCode = connection.responseCode
-                if (responseCode in 200..299) {
-                    val contentType = connection.contentType
-                    normalizeMimeType(contentType)
-                } else null
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrNull()?.let { return it }
-    }
-    return null
-}
 
 private const val MIME_VIDEO_QUICK_TIME = "video/quicktime"
 private const val MIME_APPLICATION_OGG = "application/ogg"

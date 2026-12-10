@@ -5,7 +5,23 @@ apk=$1
 package=com.nuvio.plus.performance
 launcher=com.nuvio.app.launcher.AppIconDefault
 
-if ! installed=$(adb install --no-streaming "$apk" 2>&1); then
+reference=${2:-}
+installed=""
+if [[ -n "$reference" && -f "$reference" ]]; then
+    adb install --no-streaming "$reference"
+    if installed=$(adb install --no-streaming -r "$apk" 2>&1); then
+        echo '::notice title=Optimized APK replacement::Android accepted an in-place installation over the reference APK.'
+    else
+        if ! grep -Fq 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' <<< "$installed"; then
+            printf '%s\n' "$installed"
+            exit 1
+        fi
+        echo '::notice title=Optimized APK replacement::Android rejected the in-place install over the reference APK with INSTALL_FAILED_UPDATE_INCOMPATIBLE.'
+        adb uninstall "$package"
+        installed=""
+    fi
+fi
+if [[ -z "$installed" ]] && ! installed=$(adb install --no-streaming "$apk" 2>&1); then
     printf '%s\n' "$installed"
     printf '::error title=Optimized APK installation::%s\n' "$(tail -n 1 <<< "$installed" | tr -d '\r')"
     exit 1

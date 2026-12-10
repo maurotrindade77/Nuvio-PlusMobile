@@ -145,6 +145,8 @@ internal object AppDns {
     private var registration: Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>? = null
     private val preference = MutableStateFlow(false)
     val requestedCloudflare = preference.asStateFlow()
+    private val networkChangeCounter = MutableStateFlow(0L)
+    val networkChanges = networkChangeCounter.asStateFlow()
     val activeCloudflare get() = session.cloudflareEnabled
     val diagnostic get() = session.diagnostic.snapshots
 
@@ -177,25 +179,30 @@ internal object AppDns {
             private var network = initialNetwork
             private var link = initialNetwork?.let(connectivity::getLinkProperties)
 
+            private fun changed(available: Boolean = true) {
+                current.networkChanged(available)
+                networkChangeCounter.value += 1L
+            }
+
             override fun onAvailable(network: Network) {
                 if (this.network == network) return
                 this.network = network
                 link = null
-                current.networkChanged()
+                changed()
             }
 
             override fun onLost(network: Network) {
                 if (this.network != network) return
                 this.network = null
                 link = null
-                current.networkChanged(available = false)
+                changed(available = false)
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 if (this.network != network) return
                 val previous = link
                 link = linkProperties
-                if (previous != null && previous != linkProperties) current.networkChanged()
+                if (previous != null && previous != linkProperties) changed()
             }
         }
         connectivity.registerDefaultNetworkCallback(callback)

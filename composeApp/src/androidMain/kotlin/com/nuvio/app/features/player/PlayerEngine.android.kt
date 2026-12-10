@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.nuvio.app.core.auth.findCause
+import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.features.streams.redactedForLogs
 import com.nuvio.app.features.usenet.UsenetPlayback
@@ -112,6 +113,7 @@ private const val TAG = "NuvioPlayer"
 private const val PLAYER_DIAGNOSTIC_TAG = "NuvioPlayerDiag"
 
 private class PlaybackDiagnostics {
+    val trace = PlaybackTraceHandle()
     var prepareStartedAtMs: Long = 0L
     var attempt: Int = 0
 }
@@ -272,6 +274,16 @@ private fun ExoPlayerSurface(
     // When this flips to true, the player remember key changes and player rebuilds with effects.
     var videoEffectsNeeded by remember(playerSourceKey) { mutableStateOf(false) }
     val playbackDiagnostics = remember(playerSourceKey) { PlaybackDiagnostics() }
+    DisposableEffect(playbackDiagnostics) {
+        onDispose { playbackDiagnostics.trace.finish() }
+    }
+    LaunchedEffect(playbackDiagnostics) {
+        var last = AppDns.networkChanges.value
+        AppDns.networkChanges.collect { generation ->
+            if (generation != last) playbackDiagnostics.trace.record(PlaybackTraceEvent.NETWORK)
+            last = generation
+        }
+    }
     var subtitleDelayMs by remember(playerSourceKey) { mutableStateOf(0) }
     var selectedExternalSubtitleMimeType by remember(playerSourceKey) { mutableStateOf<String?>(null) }
     // Addon subtitle attached by media reload. A player rebuild (libass VIDEO_EFFECT) prepares
@@ -341,8 +353,10 @@ private fun ExoPlayerSurface(
                 } else factory
             }
     }
+    val effectiveMimeType = resolvedMediaItem.localConfiguration?.mimeType
     val dataSourceFactory = remember(
         context,
+        effectiveMimeType,
         sourceUrl,
         sanitizedSourceHeaders,
         sanitizedSourceResponseHeaders,
@@ -360,13 +374,11 @@ private fun ExoPlayerSurface(
             defaultResponseHeaders = sanitizedSourceResponseHeaders,
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = loopbackSource,
+            sourceUrl = sourceUrl,
+            eventListenerFactory = okhttp3.EventListener.Factory { playbackDiagnostics.trace.listener() },
             externalSubtitles = externalSubtitles,
         )
-        val mimeType = playbackMediaItemFromUrl(
-            url = sourceUrl,
-            responseHeaders = sanitizedSourceResponseHeaders,
-            streamType = normalizedStreamType,
-        ).localConfiguration?.mimeType
+        val mimeType = effectiveMimeType
         val adaptive = mimeType == MimeTypes.APPLICATION_M3U8 ||
             mimeType == MimeTypes.APPLICATION_MPD ||
             mimeType == MimeTypes.APPLICATION_SS
@@ -636,6 +648,7 @@ private fun ExoPlayerSurface(
             resolvedMediaItem.buildUpon().setSubtitleConfigurations(listOf(config)).build()
         } ?: resolvedMediaItem
         val requestedStartPositionMs = stallSession.prepareStartPositionMs(fallbackStartPositionMs)
+        playbackDiagnostics.trace.start("Media3")
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -720,6 +733,7 @@ private fun ExoPlayerSurface(
         }
 
         fun reportPlayerError(error: PlaybackException) {
+            playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
             if (
                 playerSettings.decoderPriority == DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON &&
                 effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER &&
@@ -754,7 +768,10 @@ private fun ExoPlayerSurface(
                     error,
                 )
 
-                if (error.findCause<CloudflareDns.LookupFailure>() != null) {
+                if (error.findCause<CloudflareDns.LookupFailure>() != null ||
+                    error.findCause<javax.net.ssl.SSLException>() != null ||
+                    error.findCause<MediaTransportException>() != null
+                ) {
                     reportPlayerError(error)
                     return
                 }
@@ -768,6 +785,7 @@ private fun ExoPlayerSurface(
                         durationMs = durationMs,
                     )
                 ) {
+                    playbackDiagnostics.trace.record(PlaybackTraceEvent.RECOVERY)
                     val resumeMs = stallSession.prepareStartPositionMs()
                     Log.w(TAG, "Playback stalled at ${resumeMs}ms. Reopening at that position.")
                     Log.i(
@@ -787,10 +805,12 @@ private fun ExoPlayerSurface(
                 if (isSourceError && !stallSession.probeAttempted) {
                     stallSession.markMimeProbe()
                     coroutineScope.launch {
-                        val probedMime = withContext(Dispatchers.IO) {
-                            probeMimeType(sourceUrl, sanitizedSourceHeaders)
-                        }
-                        if (probedMime != null) {
+                        val probedMime = probeMimeType(sourceUrl, sanitizedSourceHeaders)
+                        if (exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString() != sourceUrl) return@launch
+                        if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
+                            fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                            preserveAudioSelectionForReload("MIME retry")
+                            playbackDiagnostics.trace.record(PlaybackTraceEvent.MIME_RETRY)
                             Log.d(TAG, "Playback failed with source error. Probed MIME type: $probedMime. Retrying...")
                             resolvedMediaItem = resolvedMediaItem.buildUpon()
                                 .setMimeType(probedMime)
@@ -807,6 +827,13 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                val event = when (playbackState) {
+                    Player.STATE_BUFFERING -> PlaybackTraceEvent.BUFFERING
+                    Player.STATE_READY -> PlaybackTraceEvent.READY
+                    Player.STATE_ENDED -> PlaybackTraceEvent.ENDED
+                    else -> null
+                }
+                event?.let(playbackDiagnostics.trace::record)
                 val stateName = when (playbackState) {
                     Player.STATE_IDLE -> "IDLE"
                     Player.STATE_BUFFERING -> "BUFFERING"
@@ -837,10 +864,14 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && !playWhenReady) {
+                    playbackDiagnostics.trace.record(PlaybackTraceEvent.PAUSE)
+                }
                 if (playWhenReady) audioFocus.request()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) playbackDiagnostics.trace.record(PlaybackTraceEvent.RESUME)
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "isPlaying=$isPlaying attempt=${playbackDiagnostics.attempt} " +
@@ -851,7 +882,16 @@ private fun ExoPlayerSurface(
                 dispatchExoPlayerSnapshot()
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) playbackDiagnostics.trace.record(PlaybackTraceEvent.SEEK)
+            }
+
             override fun onRenderedFirstFrame() {
+                playbackDiagnostics.trace.record(PlaybackTraceEvent.FIRST_FRAME)
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -942,6 +982,10 @@ private fun ExoPlayerSurface(
         }
         exoPlayer.addListener(listener)
         val usenetStartupListener = object : AnalyticsListener {
+            override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+                playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES)
+            }
+
             override fun onVideoDecoderInitialized(
                 eventTime: AnalyticsListener.EventTime,
                 decoderName: String,
@@ -1401,6 +1445,16 @@ private fun LibmpvPlayerSurface(
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
     val coroutineScope = rememberCoroutineScope()
     val playbackDiagnostics = remember { PlaybackDiagnostics() }
+    DisposableEffect(playbackDiagnostics) {
+        onDispose { playbackDiagnostics.trace.finish() }
+    }
+    LaunchedEffect(playbackDiagnostics) {
+        var last = AppDns.networkChanges.value
+        AppDns.networkChanges.collect { generation ->
+            if (generation != last) playbackDiagnostics.trace.record(PlaybackTraceEvent.NETWORK)
+            last = generation
+        }
+    }
     val sanitizedSourceHeaders = remember(sourceHeaders) {
         sanitizePlaybackHeaders(sourceHeaders)
     }
@@ -1506,6 +1560,13 @@ private fun LibmpvPlayerSurface(
                     mpvPaused.set(value)
                     if (!value) coroutineScope.launch(Dispatchers.Main.immediate) { audioFocus.request() }
                 }
+                when (property) {
+                    "seeking" -> if (value) playbackDiagnostics.trace.record(PlaybackTraceEvent.SEEK)
+                    "paused-for-cache" -> if (view.hasLoadedFile()) {
+                        playbackDiagnostics.trace.record(if (value) PlaybackTraceEvent.BUFFERING else PlaybackTraceEvent.RESUME)
+                    }
+                    "pause" -> if (value && view.hasLoadedFile()) playbackDiagnostics.trace.record(PlaybackTraceEvent.PAUSE)
+                }
                 if (property == "eof-reached" || property == "pause" || property == "paused-for-cache" || property == "seeking") {
                     dispatchSnapshot(updateKeepScreenOn = true)
                 }
@@ -1514,6 +1575,9 @@ private fun LibmpvPlayerSurface(
                 if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
             }
             override fun eventProperty(property: String, value: Double) {
+                if (property == "time-pos" && value > 0.0 && !mpvPaused.get()) {
+                    playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES)
+                }
                 if (property == "duration" || property == "time-pos" || property == "speed") {
                     dispatchSnapshot()
                 }
@@ -1545,6 +1609,12 @@ private fun LibmpvPlayerSurface(
                     }
                     MPV.mpvEvent.MPV_EVENT_FILE_LOADED,
                     MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                        val milestone = if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
+                            PlaybackTraceEvent.READY
+                        } else {
+                            PlaybackTraceEvent.RESUME
+                        }
+                        playbackDiagnostics.trace.record(milestone)
                         if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
                             view.onFileLoaded()
                             view.attachStartupSubtitles()
@@ -1584,6 +1654,7 @@ private fun LibmpvPlayerSurface(
                             if (endReason.equals("error", ignoreCase = true) &&
                                 watchdogFailure.compareAndSet(false, true)
                             ) {
+                                playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
                                 Log.e(
                                     PLAYER_DIAGNOSTIC_TAG,
                                     "mpv_error attempt=${playbackDiagnostics.attempt} " +
@@ -1662,6 +1733,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
         watchdogFailure.set(false)
+        playbackDiagnostics.trace.start("libmpv")
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -1755,6 +1827,7 @@ private fun LibmpvPlayerSurface(
                 !watchdogFailure.compareAndSet(false, true)
             ) continue
 
+            playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
             view.stopStartup(attemptId)
             val ticks = if (step.action == MpvStartupWatchdogPolicy.Action.StallTimeout) {
                 limits.stallTicks

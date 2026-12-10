@@ -150,7 +150,7 @@ internal class AudioSyncFallback private constructor(
         controller.setSpotSource(
             forSourceKey = sourceUrl,
             url = sourceUrl,
-            dataSourceFactory = PlayerPlaybackNetworking.createDataSourceFactory(appContext, sourceHeaders),
+            dataSourceFactory = PlayerPlaybackNetworking.createDataSourceFactory(appContext, sourceHeaders, sourceUrl = sourceUrl),
             extractorsFactory = DefaultExtractorsFactory(),
             localEngine = isLoopback(sourceUrl),
         )

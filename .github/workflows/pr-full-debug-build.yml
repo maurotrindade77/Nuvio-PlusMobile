@@ -183,6 +183,35 @@ jobs:
                       report(f'{case.get("name")}: {failure.get("message")}')
           PYTEST
 
+      - name: Assemble internal FullDebug playback tests
+        if: env.ARM64_FULL == 'true' && inputs.verify_playback
+        run: |
+          set -o pipefail
+          sudo chmod a+rw /dev/kvm
+          log="$RUNNER_TEMP/playback-build.log"
+          if ! ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
+            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=2 --console=plain 2>&1 | tee "$log"; then
+            awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} (show && NF || /^e: /) && lines++ < 12' "$log" |
+              cut -c1-450 | sed 's/^/::error title=Playback test build::/'
+            exit 1
+          fi
+          ./gradlew --stop
+      - name: Exercise Media3 and MPV on Android 16
+        if: env.ARM64_FULL == 'true' && inputs.verify_playback
+        timeout-minutes: 15
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
+          disable-animations: true
+          script: bash .github/scripts/test-local-playback-emulator.sh
+
       - name: Verify installed ARM64 reference and require its signing key
         if: ${{ !cancelled() && env.ARM64_FULL == 'true' }}
         env:
@@ -462,50 +491,3 @@ jobs:
           sha256sum "$downloaded"
           printf '\nAPK SHA-256: %s\n' "$(sha256sum "$downloaded" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download optimized Full APK in ZIP](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"
-
-  playback-emulator:
-    name: Test Media3 and MPV with local media
-    if: github.ref_name == 'android-dns-network-recovery' && inputs.verify_playback
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Install Android SDK for playback tests
-        run: |
-          sudo chmod a+rw /dev/kvm
-          cli_dir="$(mktemp -d)"
-          curl -fsSL --retry 2 'https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip' -o "$cli_dir/sdk.zip"
-          printf '%s  %s\n' e025545c62a8e64c7559119566a569fb1dec5f60 "$cli_dir/sdk.zip" | sha1sum --check
-          unzip -q "$cli_dir/sdk.zip" -d "$cli_dir"
-          "$cli_dir/cmdline-tools/bin/android" --no-metrics --sdk="$ANDROID_HOME" sdk install \
-            platforms/android-37.1 platforms/android-37.0 build-tools/36.0.0 platform-tools
-          printf '%s\n' "$cli_dir/cmdline-tools/bin" >> "$GITHUB_PATH"
-      - name: Assemble internal FullDebug playback tests
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/playback-build.log"
-          if ! ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest \
-            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
-            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
-            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain 2>&1 | tee "$log"; then
-            awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} (show && NF || /^e: /) && lines++ < 12' "$log" |
-              cut -c1-450 | sed 's/^/::error title=Playback test build::/'
-            exit 1
-          fi
-          ./gradlew --stop
-      - name: Exercise Media3 and MPV on Android 16
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 36
-          target: google_apis
-          arch: x86_64
-          ram-size: 3072M
-          disk-size: 4096M
-          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
-          disable-animations: true
-          script: bash .github/scripts/test-local-playback-emulator.sh

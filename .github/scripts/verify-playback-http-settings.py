@@ -2,21 +2,50 @@
 """Exercise and capture the HTTP mode picker on the optimized ARM64 APK."""
 
 from pathlib import Path
+import json
 import re
 import subprocess
 import sys
 import time
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 
 PACKAGE = 'com.nuvio.plus.performance'
 TITLE = 'Playback HTTP compatibility'
 ALWAYS = 'Always allow'
 MODES = {'Block', 'Ask each time', ALWAYS}
+GUEST_ID = '5ac29056-c99e-49e6-bace-a5a6f78a9e50'
 
 
-def adb(*args):
-    return subprocess.check_output(['adb', *args], timeout=20)
+def adb(*args, data=None):
+    return subprocess.check_output(['adb', *args], timeout=20, input=data)
+
+
+def launch():
+    adb('shell', 'am', 'start', '-W', '-n', f'{PACKAGE}/com.nuvio.app.launcher.AppIconDefault')
+
+
+def seed_guest():
+    adb('shell', 'am', 'force-stop', PACKAGE)
+    data = f'/data/user/0/{PACKAGE}'
+    uid = int(adb('shell', 'stat', '-c', '%u', data))
+    assert uid >= 10000, 'The test app data directory has no Android app owner'
+    pref = f'{data}/shared_prefs'
+    adb('shell', f"mkdir -p '{pref}' && chown {uid}:{uid} '{pref}'")
+    profile = {'userId': GUEST_ID, 'profiles': [{'user_id': GUEST_ID, 'profile_index': 1, 'name': 'CI Guest'}]}
+    preferences = (
+        ('nuvio_auth', 'anonymous_user_id', GUEST_ID),
+        ('nuvio_profile_cache', 'profile_payload', json.dumps(profile)),
+    )
+    for filename, key, value in preferences:
+        target = f'{pref}/{filename}.xml'
+        xml = f'<?xml version="1.0" encoding="utf-8"?><map><string name="{key}">{escape(value)}</string></map>'
+        adb('shell', '-T', f"cat > '{target}' && chown {uid}:{uid} '{target}' && chmod 600 '{target}'", data=xml.encode())
+    adb('shell', 'restorecon', '-R', pref)
+    adb('unroot')
+    adb('wait-for-device')
+    launch()
 
 
 def screen():
@@ -26,12 +55,12 @@ def screen():
     return list(root.iter('node'))
 
 
-def label(node):
-    return (node.get('text') or node.get('content-desc') or '').strip()
+def labels(node):
+    return [node.get(key, '').strip() for key in ('text', 'content-desc')]
 
 
 def has(nodes, name):
-    return any(label(node).casefold() == name.casefold() for node in nodes)
+    return any(name.casefold() == label.casefold() for node in nodes for label in labels(node))
 
 
 def wait_for(description, predicate):
@@ -48,18 +77,14 @@ def wait_for(description, predicate):
 
 
 def tap(nodes, name, last=False):
-    matching = [node for node in nodes if label(node).casefold() == name.casefold()]
+    matching = [node for node in nodes if has([node], name)]
     node = matching[-1 if last else 0]
     left, top, right, bottom = map(int, re.findall(r'\d+', node.attrib['bounds']))
     adb('shell', 'input', 'tap', str((left + right) // 2), str((top + bottom) // 2))
 
 
 def arrive_at_profile():
-    nodes = wait_for('guest login or tab bar', lambda page:
-        has(page, 'Profile') or has(page, 'Continue Without Account'))
-    if not has(nodes, 'Profile'):
-        tap(nodes, 'Continue Without Account')
-        nodes = wait_for('Profile tab', lambda page: has(page, 'Profile'))
+    nodes = wait_for('Profile tab for the local test guest', lambda page: has(page, 'Profile'))
     tap(nodes, 'Profile')
 
 
@@ -90,19 +115,20 @@ def capture(output, name):
 
 def main(output):
     output.mkdir(parents=True, exist_ok=True)
+    seed_guest()
     nodes = open_playback()
     assert has(nodes, 'Ask each time'), 'The initial mode must ask each playback'
     tap(nodes, TITLE)
-    nodes = wait_for('three HTTP modes', lambda page: MODES <= {label(node) for node in page})
+    nodes = wait_for('three HTTP modes', lambda page: all(has(page, mode) for mode in MODES))
     capture(output, 'http-modes.png')
     tap(nodes, ALWAYS)
     nodes = wait_for('cleartext confirmation', lambda page:
-        any('HTTP media traffic is unencrypted' in label(node) for node in page))
+        any('HTTP media traffic is unencrypted' in label for node in page for label in labels(node)))
     capture(output, 'http-first-confirmation.png')
     tap(nodes, ALWAYS, last=True)
     wait_for('Always allow saved', lambda page: has(page, TITLE) and has(page, ALWAYS))
     adb('shell', 'am', 'force-stop', PACKAGE)
-    adb('shell', 'am', 'start', '-W', '-n', f'{PACKAGE}/com.nuvio.app.launcher.AppIconDefault')
+    launch()
     nodes = open_playback()
     assert has(nodes, ALWAYS), 'Always allow did not survive the force stop'
     capture(output, 'http-always-after-restart.png')
@@ -110,4 +136,10 @@ def main(output):
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]))
+    destination = Path(sys.argv[1])
+    try:
+        main(destination)
+    except (AssertionError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f'::error title=ARM64 playback HTTP settings::{type(error).__name__}: {error}', flush=True)
+        capture(destination, 'http-settings-test-stopped.png')
+        raise

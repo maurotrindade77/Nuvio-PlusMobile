@@ -397,9 +397,7 @@ jobs:
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
-            if [ "$ARM64_FULL" = true ]; then
-              bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"
-            fi
+            if [ "$ARM64_FULL" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 
       - name: Upload optimized Full APK in ZIP
@@ -502,18 +500,4 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
           disable-animations: true
-          script: |
-            adb install --no-streaming androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
-            adb install --no-streaming androidApp/build/outputs/apk/androidTest/full/debug/androidApp-full-debug-androidTest.apk
-            runner=$(adb shell pm list instrumentation com.nuviodebug.com | sed -n 's/^instrumentation:\([^ ]*\).*$/\1/p' | tr -d '\r')
-            test -n "$runner"
-            classes=com.nuvio.android.SubtitlePlaybackTest,com.nuvio.android.MpvSurfaceTest
-            adb shell am instrument -w -r -e class "$classes" "$runner" > "$RUNNER_TEMP/playback-tests.log"
-            cat "$RUNNER_TEMP/playback-tests.log"
-            if grep -q 'OK (3 tests)' "$RUNNER_TEMP/playback-tests.log"; then
-              echo '::notice title=Android playback tests::All three Media3 and MPV local playback tests passed.'
-            else
-              grep -E '^INSTRUMENTATION_STATUS: (class|test|stack)=' "$RUNNER_TEMP/playback-tests.log" | tail -12 |
-                sed 's/^/::error title=Android playback tests::/'
-              exit 1
-            fi
+          script: bash .github/scripts/test-local-playback-emulator.sh

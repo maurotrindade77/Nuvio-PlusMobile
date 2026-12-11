@@ -190,6 +190,14 @@ android {
         }
     }
 
+    if (providers.gradleProperty("nuvio.ci.playback").orNull == "true") {
+        require(arm64PerformanceApk && System.getenv("ARM64_INTERNAL") == "true")
+        sourceSets.getByName("benchmark") {
+            manifest.srcFile("src/ciPlayback/AndroidManifest.xml")
+            res.srcDir("build/generated/playback-fixture/res")
+        }
+    }
+
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11

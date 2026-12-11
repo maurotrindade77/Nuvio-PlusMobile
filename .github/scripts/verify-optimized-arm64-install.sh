@@ -53,7 +53,8 @@ if [[ "$test_mode" == internal ]]; then
     fi
     grep -Fq INSTALL_FAILED_UPDATE_INCOMPATIBLE <<< "$result" || fail "Unexpected adb result: $result"
     [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'The failed replacement altered the private data fixture.'
-    echo '::notice title=ARM64 replacement blocked::adb install -r over 6b862ff1 returned INSTALL_FAILED_UPDATE_INCOMPATIBLE. The reference private marker remained intact.'
+    adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'The failed replacement altered the Cloudflare preference.'
+    echo '::notice title=ARM64 replacement blocked::adb install -r over 6b862ff1 returned INSTALL_FAILED_UPDATE_INCOMPATIBLE. Private marker and Cloudflare preference unchanged after rejection.'
     adb uninstall "$package"
     adb install --no-streaming "$apk"
     launch

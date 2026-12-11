@@ -38,6 +38,12 @@ def main():
                     raise ValueError(f"ARM64 library differs from the validated APK: {name}")
                 print(f"{digest}  {name}")
 
+    from tempfile import TemporaryFile
+    from zipfile import ZIP_DEFLATED
+    with TemporaryFile() as stream:
+        with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
+            archive.write(apk, apk.name)
+        print(f"::notice title=ARM64 comparison ZIP::{stream.tell()} bytes (temporary single-file DEFLATE ZIP)")
     size = apk.stat().st_size
     reference_size = installed.stat().st_size
     with apk.open("rb") as file:

@@ -117,6 +117,10 @@ internal object LivePlaybackTrace {
         private val profile = profileKey()
         private var disposed = false
 
+        internal fun retire() {
+            disposed = true
+        }
+
         fun prepare() = synchronized(LivePlaybackTrace) {
             val session = current
             if (!disposed && session != null && session.channel === channel && session.profile == profile) {
@@ -126,6 +130,7 @@ internal object LivePlaybackTrace {
 
         private fun attach(session: Session, now: Long) {
             if (session.ordinal > 0) session.transition(LiveTraceEvent.Closed, now)
+            if (session.owner !== this) session.owner?.retire()
             session.owner = this
             session.ordinal++
             session.phase = LiveTraceEvent.Startup
@@ -220,6 +225,7 @@ internal object LivePlaybackTrace {
     fun finish(channel: LivePlaybackChannel) {
         val session = current?.takeIf { it.channel === channel } ?: return
         session.transition(LiveTraceEvent.Closed, SystemClock.elapsedRealtime())
+        session.owner?.retire()
         session.record(LiveTraceEvent.Closed, SystemClock.elapsedRealtime())
         session.persist()
         current = null

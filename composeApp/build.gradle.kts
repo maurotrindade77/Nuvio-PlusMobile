@@ -481,6 +481,9 @@ kotlin {
             kotlin.srcDir(generatedRuntimeConfigDir)
         }
         androidMain {
+            if (project.providers.gradleProperty("nuvio.ci.playback").orNull == "true") {
+                kotlin.srcDir(project.file("src/ciPlayback/kotlin"))
+            }
             kotlin.srcDir(project.file(androidDistributionSourceDir))
             if (androidDistribution == "full") {
                 kotlin.srcDir(fullCommonSourceDir)

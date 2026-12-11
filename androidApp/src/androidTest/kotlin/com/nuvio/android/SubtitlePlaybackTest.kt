@@ -51,6 +51,8 @@ class SubtitlePlaybackTest {
     @Test fun exoPlayerStylesAndClearsTimedCaptions() = exercise(AndroidPlaybackEngine.ExoPlayer)
     @Test fun libmpvStylesAndClearsTimedCaptions() = exercise(AndroidPlaybackEngine.Libmpv)
 
+    private var diagnostic: () -> String = { "" }
+
     private fun exercise(engine: AndroidPlaybackEngine) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val directory = File(instrumentation.targetContext.cacheDir, "subtitle-test").apply { mkdirs() }
@@ -68,6 +70,12 @@ class SubtitlePlaybackTest {
             var controller: PlayerEngineController? = null
             var snapshot = PlayerPlaybackSnapshot()
             var error: String? = null
+            diagnostic = {
+                compose.runOnIdle {
+                    val selected = controller?.getSubtitleTracks()?.filter { it.isSelected }?.map { it.formatBadge }
+                    "engine=$engine positionMs=${snapshot.positionMs} playing=${snapshot.isPlaying} selected=$selected"
+                }
+            }
             val style = SubtitleStyleState(
                 fontSizeSp = 28,
                 backgroundColor = Color.Black.copy(alpha = 0.65f),
@@ -167,7 +175,7 @@ class SubtitlePlaybackTest {
             compose.waitUntil(15_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (error: Throwable) {
             screenshot("failure.png")
-            throw AssertionError("Expected $text during $phase\n${compose.onRoot(useUnmergedTree = true).printToString()}", error)
+            throw AssertionError("Expected $text during $phase ${diagnostic()}\n${compose.onRoot(useUnmergedTree = true).printToString()}", error)
         }
     }
 

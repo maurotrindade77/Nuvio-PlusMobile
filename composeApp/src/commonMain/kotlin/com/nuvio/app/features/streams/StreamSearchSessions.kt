@@ -95,6 +95,8 @@ internal object StreamSearchSessions {
         scope.launch {
             PlaybackHttpPolicy.state.collect { configuration ->
                 mutex.withLock {
+                    // A rapid Allow -> Block -> Allow can advance again while the mutex is held.
+                    if (configuration != PlaybackHttpPolicy.state.value) return@withLock
                     val obsolete = sessions.filterKeys { it.httpRevision != configuration.revision }.keys
                     obsolete.forEach { sessions.remove(it)?.cancel() }
                 }

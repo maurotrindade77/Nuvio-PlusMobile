@@ -7,11 +7,12 @@ runner=$(adb shell pm list instrumentation com.nuviodebug.com | sed -n 's/^instr
 test -n "$runner"
 classes=com.nuvio.android.SubtitlePlaybackTest,com.nuvio.android.MpvSurfaceTest
 adb shell am instrument -w -r -e class "$classes" "$runner" > "$RUNNER_TEMP/playback-tests.log"
-cat "$RUNNER_TEMP/playback-tests.log"
+awk '/^INSTRUMENTATION_STATUS: test=/{testname=$0}
+     /^INSTRUMENTATION_STATUS_CODE: 0/{print "::notice title=Android playback test::" testname}
+     /^INSTRUMENTATION_STATUS: stack=/{print "::error title=Android playback failure::" substr($0,1,350)}' "$RUNNER_TEMP/playback-tests.log"
 if grep -q 'OK (3 tests)' "$RUNNER_TEMP/playback-tests.log"; then
   echo '::notice title=Android playback tests::All three Media3 and MPV local playback tests passed.'
 else
-  grep -E '^INSTRUMENTATION_STATUS: (class|test|stack)=' "$RUNNER_TEMP/playback-tests.log" | tail -12 |
-    sed 's/^/::error title=Android playback tests::/'
+  echo '::error title=Android playback tests::Playback suite incomplete.'
   exit 1
 fi

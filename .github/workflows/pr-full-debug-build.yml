@@ -273,7 +273,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           certificate=$("$tools/apksigner" verify --print-certs "$reference" |
             sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          [[ "$certificate" =~ ^[[:xdigit:]]{64}$ ]]
+          [[ "$certificate" == 3a30bb528e2f69c0e8f3c83a0b3f586b2cc01ade0ff8669a9d10e54d3b63746f ]]
           badging=$("$tools/aapt" dump badging "$reference")
           grep -F "package: name='com.nuvio.plus.performance' versionCode='163' versionName='1.1.0-beta.5'" <<< "$badging"
           grep -E "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
@@ -301,12 +301,25 @@ jobs:
           printf '\nNUVIO_RELEASE_STORE_FILE=%s\n' "$keystore" >> local.properties
           printf 'APK_SIGNING_CERT_SHA256=%s\n' "$certificate" >> "$GITHUB_ENV"
 
+      - name: Prepare isolated TLS and encrypted HLS media for internal playback
+        if: env.ARM64_INTERNAL == 'true' && inputs.verify_playback
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash .github/scripts/prepare-playback-fixture.sh
+          echo 'PLAYBACK_FIXTURE=true' >> "$GITHUB_ENV"
+
       - name: Build optimized Full APK
         if: env.OPTIMIZED_FULL == 'true'
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/optimized-build.log"
           options=()
+          if [[ "$ARM64_INTERNAL" == true && "$PLAYBACK_FIXTURE" == true ]]; then
+            options+=("-Pnuvio.ci.playback=true")
+          fi
           if [[ "$ARM64_FULL" == true ]]; then
             compiled_source=$(git rev-parse HEAD)
             [[ "$compiled_source" == "$GITHUB_SHA" ]]
@@ -393,6 +406,10 @@ jobs:
             fi
             reference="$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"
             python3 .github/scripts/verify-optimized-arm64.py "$apk" "$reference"
+            if [[ "$ARM64_INTERNAL" != true ]]; then
+              "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+              if grep -q 'PlaybackFixtureActivity' "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
+            fi
             echo "::notice title=ARM64 APK package::com.nuvio.plus.performance • $ARM64_VERSION_NAME ($ARM64_VERSION_CODE)"
           fi
 
@@ -483,13 +500,14 @@ jobs:
           arch: x86_64
           ram-size: 3072M
           disk-size: 4096M
-          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
           disable-animations: true
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
             if [ "$ARM64_INTERNAL" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" internal; fi
             if [ "$ARM64_INTERNAL" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
+            if [ "$PLAYBACK_FIXTURE" = true ]; then python3 .github/scripts/verify-playback-media.py; fi
             if [ "$ARM64_FULL" = true ] && [ "$ARM64_INTERNAL" != true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 

@@ -52,4 +52,30 @@ class LivePlaybackTraceTest {
             LivePlaybackTrace.finish(channel)
         }
     }
+
+    @Test
+    fun aLongSessionBoundsSamplesAndIncidentsAndCannotRestartFromLateCallbacks() {
+        val channel = LivePlaybackChannel(ProfileRepository.activeProfileId)
+        val handle = LivePlaybackTrace.Handle(channel)
+        try {
+            repeat(150) { i ->
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
+                handle.snapshot(true, i * 30_000L, 500, true, true, false, false, null)
+                handle.event(LiveTraceEvent.Tracks)
+            }
+            handle.snapshot(true, 4_500_000, 0, false, false, true, false, null)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(3))
+            LivePlaybackTrace.finish(channel)
+            val closed = assertNotNull(LivePlaybackTrace.latest())
+            assertEquals(128, closed.incidents.size)
+            assertEquals(96, closed.samples.size)
+            assertTrue(closed.samples.all { it.videoFrames == null && it.sinceAudioAdvanceMs == null })
+            assertEquals(3_000L, closed.incidents.single { it.kind == LiveTraceEvent.Pause }.durationMs)
+            assertTrue(closed.incidents.none { it.kind == LiveTraceEvent.Rebuffer })
+            handle.snapshot(true, 0, 0, false, true, true, false, 0)
+            assertEquals(closed, LivePlaybackTrace.latest())
+        } finally {
+            LivePlaybackTrace.finish(channel)
+        }
+    }
 }

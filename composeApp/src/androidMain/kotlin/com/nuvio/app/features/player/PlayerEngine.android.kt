@@ -1864,7 +1864,7 @@ private fun LibmpvPlayerSurface(
         val errorLog = MpvErrorLog()
         val observer = object : MPV.EventObserver {
             override fun eventProperty(property: String) {
-                if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
+                if (property == "sub-text" || property == "sid" || property == "current-tracks/sub/codec") view.updateStyledSubtitle()
             }
             override fun eventProperty(property: String, value: Long) {
                 if (property == "sid") view.updateStyledSubtitle()
@@ -1897,7 +1897,7 @@ private fun LibmpvPlayerSurface(
                 }
             }
             override fun eventProperty(property: String, value: String) {
-                if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
+                if (property == "sub-text" || property == "sid" || property == "current-tracks/sub/codec") view.updateStyledSubtitle()
             }
             override fun eventProperty(property: String, value: Double) {
                 if (property == "demuxer-cache-duration" && !view.hasLoadedFile() && value.isFinite()) {
@@ -2107,6 +2107,8 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
         while (isActive) {
+            // The native observer can miss the initial cue when sid and codec change together.
+            if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
             val snapshot = view.snapshot()
             latestOnSnapshot.value(snapshot)
             nowPlayingController?.syncPlayback(snapshot)
@@ -2246,9 +2248,13 @@ private class NuvioLibmpvView(
     private var appliedAssBold: Boolean? = null
     private var appliedSubPos: Int? = null
 
+    private var lastSubtitleText: String? = null
+    private var lastSubtitleStyle: SubtitleStyleState? = null
+
     fun updateStyledSubtitle() {
         executeMpv {
-            val codec = mpv.getPropertyString("current-tracks/sub/codec").orEmpty()
+            val codec = mpv.getPropertyString("current-tracks/sub/codec")?.takeIf { it.isNotBlank() }
+                ?: latestSubtitleTracks.firstOrNull { it.isSelected }?.codec.orEmpty()
             val style = appliedSubtitleStyle
             val assOverride = SubtitleRendering.assOverride(codec, style.appearance.customizeAss, style.assScale)
             if (appliedAssOverride != assOverride) {
@@ -2285,7 +2291,10 @@ private class NuvioLibmpvView(
             } else {
                 ""
             }
+            if (text == lastSubtitleText && style == lastSubtitleStyle) return@executeMpv
             val cues = parseMpvSubtitleText(text)
+            lastSubtitleText = text
+            lastSubtitleStyle = style
             post {
                 if (!released.get()) {
                     subtitleCues = cues
@@ -2333,6 +2342,7 @@ private class NuvioLibmpvView(
             "speed" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
             "track-list" to MPV.mpvFormat.MPV_FORMAT_NODE,
             "sid" to MPV.mpvFormat.MPV_FORMAT_INT64,
+            "current-tracks/sub/codec" to MPV.mpvFormat.MPV_FORMAT_STRING,
             "sub-text" to MPV.mpvFormat.MPV_FORMAT_STRING,
         )
         props.forEach { (name, format) -> mpv.observeProperty(name, format) }
@@ -2425,7 +2435,7 @@ private class NuvioLibmpvView(
 
     fun seekToMs(positionMs: Long) {
         executeMpv {
-            mpv.command("seek", (positionMs.coerceAtLeast(0L) / 1000.0).toString(), "absolute")
+            mpv.command("seek", (positionMs.coerceAtLeast(0L) / 1000.0).toString(), "absolute+exact")
         }
     }
 
@@ -2628,7 +2638,7 @@ private class NuvioLibmpvView(
                     executeMpv { mpv.setPropertyString("sid", "no") }
                 } else {
                     latestSubtitleTracks.getOrNull(index)?.let { track ->
-                        executeMpv { mpv.setPropertyInt("sid", track.id) }
+                        executeMpv { mpv.setPropertyString("sid", track.id.toString()) }
                     }
                 }
             }
@@ -2921,6 +2931,7 @@ private class NuvioLibmpvView(
                         trackId = id.toString(),
                         hasForcedSelectionFlag = node.nodeBoolean("forced") ?: false,
                     ),
+                    codec = codec,
                     formatBadge = if (isSubtitle) subtitleFormatBadgeForCodec(codec) else null,
                 )
             }
@@ -2928,6 +2939,7 @@ private class NuvioLibmpvView(
 }
 
 private data class LibmpvTrack(
+    val codec: String?,
     val id: Int,
     val label: String,
     val language: String?,

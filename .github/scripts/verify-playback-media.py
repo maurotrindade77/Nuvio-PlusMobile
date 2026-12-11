@@ -80,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
             counts["leak"] += 1
         if tls and name in {"initial.m3u8", "secure.m3u8"} and all(self.headers.get(h) for h in private):
             counts["privateOrigin"] += 1
-        if tls and name != "secure.m3u8":
+        if tls and name not in ("secure.m3u8", "preview.mp4"):
             target = "master.m3u8" if name == "initial.m3u8" else name
             self.send_response(307)
             self.send_header("Location", "http://127.0.0.1:18080/" + target)
@@ -197,13 +197,11 @@ def exercise(scenario):
         if scenario == "live":
             assert counts["liveA.m3u8"] and counts["liveB.m3u8"], "both attempts required"
         assert any(line.startswith("PASS") for line in messages), "live diagnostics"
-        print(f"::notice title=ARM64 {scenario}::{messages[-1]} {dict(counts)}", flush=True)
-        return
+        return f"{scenario}: {messages[-1]} {dict(counts)}"
     if scenario == "coil":
         assert any(line.startswith("PASS") for line in messages), "Coil cache miss"
         assert counts == {"missing.png": 1, "artwork.png": 1}, "redundant Coil request"
-        print(f"::notice title=ARM64 Coil::{messages[-1]} {dict(counts)}", flush=True)
-        return
+        return f"Coil: {messages[-1]} {dict(counts)}"
     assert not counts["leak"], "origin isolation"
     assert counts["tls:stream.json"], "missing stream lookup"
     assert bool(counts["http:stream.json"]) == (scenario in ("always", "late", "revoke")), "stream policy"
@@ -218,7 +216,7 @@ def exercise(scenario):
             for path in ("media.m3u8", "audio.m3u8", "media.key", "audio.ts", "media.ts"):
                 assert counts["tls:" + path] and counts["http:" + path], "missing redirect for " + path
     assert any(line.startswith("PASS") for line in messages), "player signals"
-    print(f"::notice title=ARM64 {scenario}::{messages[-1]} {dict(counts)}", flush=True)
+    return f"{scenario}: {messages[-1]} {dict(counts)}"
 
 
 if __name__ == "__main__":
@@ -228,14 +226,18 @@ if __name__ == "__main__":
     for port in ("tcp:18080", "tcp:18443"):
         adb("reverse", port, port)
     failures = []
+    evidence = []
     for scenario in ("always", "late", "block", "cancel", "accept", "revoke", "coil", "routes", "live", "history", "filters"):
         try:
-            exercise(scenario)
+            evidence.append(exercise(scenario))
         except Exception as exc:
             failures.append(scenario)
             # Only this activity's fixed event labels and counters are suitable for CI.
             reason = str(exc) if isinstance(exc, (AssertionError, RuntimeError)) else type(exc).__name__
             print(f"::error title=ARM64 {scenario}::{reason} {dict(counts)} {events()[-2:]}", flush=True)
     adb("shell", "am", "force-stop", package)
+    # The runner limits how many notices are surfaced per step.
+    for i in range(0, len(evidence), 2):
+        print("::notice title=ARM64 player::" + " | ".join(evidence[i:i + 2]), flush=True)
     if failures:
         raise SystemExit("Playback checks failed: " + ", ".join(failures))

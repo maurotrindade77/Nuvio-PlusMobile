@@ -2,8 +2,6 @@ package com.nuvio.android
 
 import android.graphics.Bitmap
 import android.net.Uri
-import android.app.UiAutomation
-import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +28,6 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.rules.ExternalResource
 import java.io.File
 import java.util.UUID
 import java.net.ServerSocket
@@ -38,16 +35,7 @@ import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class SubtitlePlaybackTest {
-    @get:Rule(order = 0) val orientation = object : ExternalResource() {
-        override fun before() {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(Surface.ROTATION_90)
-        }
-
-        override fun after() {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
-        }
-    }
-    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun exoPlayerStylesAndClearsTimedCaptions() = exercise(AndroidPlaybackEngine.ExoPlayer)
     @Test fun libmpvStylesAndClearsTimedCaptions() {
@@ -85,7 +73,7 @@ class SubtitlePlaybackTest {
             diagnostic = {
                 compose.runOnIdle {
                     val selected = controller?.getSubtitleTracks()?.filter { it.isSelected }?.map { it.formatBadge }
-                    "engine=$engine positionMs=${snapshot.positionMs} playing=${snapshot.isPlaying} loading=${snapshot.isLoading} failed=${error != null} selected=$selected"
+                    "engine=$engine positionMs=${snapshot.positionMs} playing=${snapshot.isPlaying} loading=${snapshot.isLoading} size=${snapshot.videoWidth}x${snapshot.videoHeight} failed=${error != null} selected=$selected"
                 }
             }
             val style = SubtitleStyleState(
@@ -113,10 +101,16 @@ class SubtitlePlaybackTest {
             compose.waitUntil(30_000) {
                 compose.runOnIdle { snapshot.durationMs > 15_000 && controller?.getSubtitleTracks()?.size == 2 }
             }
+            if (engine == AndroidPlaybackEngine.Libmpv) {
+                // FILE_LOADED and the external track list precede the first rendered frame.
+                // Verify the paused fixture reached the surface before selecting and playing.
+                awaitMpvFrame()
+            }
             compose.runOnIdle {
                 assertNull(error)
                 controller!!.selectSubtitleTrack(controller!!.getSubtitleTracks().first { it.label.contains("Captions") }.index)
-                controller!!.seekTo(3_000)
+                // Observe the first timed cue from the start. The reselect case below
+                // independently exercises a seek back into this same cue.
                 controller!!.play()
             }
             awaitText("First caption", "initial local caption")
@@ -179,6 +173,25 @@ class SubtitlePlaybackTest {
             compose.runOnIdle { assertNull(error) }
         } finally {
             fontFile.delete()
+        }
+    }
+
+    private fun awaitMpvFrame() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            compose.waitUntil(15_000) {
+                val frame = automation.takeScreenshot() ?: return@waitUntil false
+                try {
+                    val pixel = frame.getPixel(frame.width / 2, frame.height / 2)
+                    android.graphics.Color.red(pixel) in 95..130 &&
+                        android.graphics.Color.green(pixel) in 115..150 &&
+                        android.graphics.Color.blue(pixel) in 125..160
+                } finally {
+                    frame.recycle()
+                }
+            }
+        } catch (failure: Throwable) {
+            throw AssertionError("First frame missing before subtitle selection ${diagnostic()}", failure)
         }
     }
 

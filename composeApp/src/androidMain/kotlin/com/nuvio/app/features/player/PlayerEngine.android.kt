@@ -1501,8 +1501,16 @@ private fun ExoPlayerSurface(
     LaunchedEffect(exoPlayer) {
         val monitorRemoteVod = !isLocalFileSource && !isLoopbackPlaybackSource(sourceUrl)
         val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        var networkGeneration = Long.MIN_VALUE
+        var networkAvailable = false
         while (isActive) {
             dispatchExoPlayerSnapshot()
+            val currentNetwork = AppDns.networkChanges.value
+            if (currentNetwork != networkGeneration) {
+                networkGeneration = currentNetwork
+                networkAvailable = connectivity == null || connectivity.activeNetwork != null
+                stallSession.resetStallTimer()
+            }
             if (monitorRemoteVod && !exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
                 stallSession.onProgressSample(
                     nowMs = SystemClock.elapsedRealtime(),
@@ -1514,7 +1522,7 @@ private fun ExoPlayerSurface(
                         !exoPlayer.isPlayingAd && exoPlayer.playerError == null &&
                         exoPlayer.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                         (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING) &&
-                        retryAfter.remainingMs() == 0L && (connectivity == null || connectivity.activeNetwork != null),
+                        retryAfter.remainingMs() == 0L && networkAvailable,
                 )
             ) {
                 reopenStalledSource("no playback or buffer progress")
@@ -2113,7 +2121,8 @@ private class NuvioLibmpvView(
                 styledSubtitleVisible = styled
             }
             val text = if (styled) {
-                mpv.getPropertyString("sub-text/ass") ?: mpv.getPropertyString("sub-text").orEmpty()
+                mpv.getPropertyString("sub-text/ass")?.takeIf { it.isNotBlank() }
+                    ?: mpv.getPropertyString("sub-text").orEmpty()
             } else {
                 ""
             }

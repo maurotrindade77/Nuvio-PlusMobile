@@ -95,11 +95,11 @@ class SubtitlePlaybackTest {
             }
             compose.runOnIdle {
                 assertNull(error)
-                controller!!.selectSubtitleTrack(controller!!.getSubtitleTracks().first().index)
+                controller!!.selectSubtitleTrack(controller!!.getSubtitleTracks().first { it.label.contains("Captions") }.index)
                 controller!!.seekTo(3_000)
                 controller!!.play()
             }
-            awaitText("First caption")
+            awaitText("First caption", "initial local caption")
             compose.waitUntil(10_000) { compose.runOnIdle { !snapshot.isLoading } }
             compose.waitUntil(10_000) { compose.runOnIdle { snapshot.positionMs >= 3_400 } }
             compose.runOnIdle { controller!!.pause() }
@@ -122,11 +122,11 @@ class SubtitlePlaybackTest {
             compose.runOnIdle { controller!!.selectSubtitleTrack(-1) }
             compose.waitUntil(10_000) { compose.onAllNodesWithText("مرحبا بالعالم", substring = true).fetchSemanticsNodes().isEmpty() }
             compose.runOnIdle {
-                controller!!.selectSubtitleTrack(controller!!.getSubtitleTracks().first().index)
+                controller!!.selectSubtitleTrack(controller!!.getSubtitleTracks().first { it.label.contains("Captions") }.index)
                 controller!!.seekTo(3_000)
                 controller!!.play()
             }
-            awaitText("First caption")
+            awaitText("First caption", "reselect local caption")
             compose.runOnIdle { controller!!.pause() }
             compose.runOnIdle { controller!!.applySubtitleStyle(SubtitleStyleState.DEFAULT) }
             compose.waitUntil(10_000) { compose.onAllNodesWithText("First caption").fetchSemanticsNodes().isEmpty() }
@@ -146,13 +146,13 @@ class SubtitlePlaybackTest {
                     controller!!.seekTo(3_000)
                     controller!!.play()
                 }
-                awaitText("First caption")
+                awaitText("First caption", "attach HTTP caption")
                 compose.runOnIdle { controller!!.pause() }
                 screenshot("${engine.name}-addon.png")
                 compose.runOnIdle { controller!!.setSubtitleDelayMs(5_000) }
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("First caption").fetchSemanticsNodes().isEmpty() }
                 compose.runOnIdle { controller!!.setSubtitleDelayMs(0) }
-                awaitText("First caption")
+                awaitText("First caption", "restore caption after delay")
                 compose.runOnIdle { controller!!.clearExternalSubtitle() }
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("First caption").fetchSemanticsNodes().isEmpty() }
             }
@@ -162,12 +162,12 @@ class SubtitlePlaybackTest {
         }
     }
 
-    private fun awaitText(text: String) {
+    private fun awaitText(text: String, phase: String = text) {
         try {
             compose.waitUntil(15_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (error: Throwable) {
             screenshot("failure.png")
-            throw AssertionError("Expected $text\n${compose.onRoot(useUnmergedTree = true).printToString()}", error)
+            throw AssertionError("Expected $text during $phase\n${compose.onRoot(useUnmergedTree = true).printToString()}", error)
         }
     }
 

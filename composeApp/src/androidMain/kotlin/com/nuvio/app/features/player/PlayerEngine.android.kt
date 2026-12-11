@@ -283,7 +283,7 @@ private fun ExoPlayerSurface(
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
     )
-    val httpConfiguration by PlaybackHttpPolicy.state.collectAsState()
+    val httpConfiguration = PlaybackHttpPolicy.state.collectAsState().value
     val httpScope = remember(playerSourceKey, httpConfiguration) { PlaybackHttpScope(httpConfiguration) }
     DisposableEffect(httpScope) { onDispose { httpScope.close() } }
     LaunchedEffect(httpScope) {
@@ -818,6 +818,8 @@ private fun ExoPlayerSurface(
                 fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             }
             preserveAudioSelectionForReload("HTTP consent")
+            pendingRecoverySubtitle.clear()
+            exoPlayer.captureSelectedTrack(C.TRACK_TYPE_TEXT)?.let(pendingRecoverySubtitle::add)
             playbackResumeGeneration++
         }
     }
@@ -1207,6 +1209,14 @@ private fun ExoPlayerSurface(
         }
         exoPlayer.addListener(listener)
         val usenetStartupListener = object : AnalyticsListener {
+            override fun onLoadCanceled(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) {
+                liveTrace.event(LiveTraceEvent.LoadCanceled, detail = mediaLoadData.dataType)
+            }
+
             override fun onLoadError(
                 eventTime: AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,

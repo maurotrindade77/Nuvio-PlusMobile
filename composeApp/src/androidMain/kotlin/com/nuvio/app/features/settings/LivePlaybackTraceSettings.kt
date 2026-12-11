@@ -81,9 +81,10 @@ internal fun LivePlaybackTraceSettings(isTablet: Boolean) {
                             ))
                             Text(stringResource(
                                 Res.string.live_trace_rendering,
+                                stringResource(if (sample.playing) Res.string.live_trace_advancing else Res.string.live_trace_not_advancing),
                                 sample.videoFrames?.toString() ?: unavailable,
                                 sample.videoFramesDelta?.toString() ?: unavailable,
-                                sample.sinceAudioAdvanceMs?.toString() ?: unavailable,
+                                sample.sinceAudioAdvanceMs?.let { "$it ms" } ?: unavailable,
                             ), style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -106,6 +107,7 @@ private fun LiveTraceEvent.label() = when (this) {
     LiveTraceEvent.Ended -> Res.string.playback_trace_ended
     LiveTraceEvent.FirstFrame -> Res.string.playback_trace_first_frame
     LiveTraceEvent.LoadError -> Res.string.live_trace_load_error
+    LiveTraceEvent.LoadCanceled -> Res.string.live_trace_load_canceled
     LiveTraceEvent.Error -> Res.string.playback_trace_error
     LiveTraceEvent.Tracks -> Res.string.live_trace_tracks
     LiveTraceEvent.AudioAdvance -> Res.string.playback_trace_audio_advances

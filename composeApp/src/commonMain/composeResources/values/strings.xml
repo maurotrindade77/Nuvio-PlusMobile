@@ -2674,7 +2674,10 @@
     <string name="live_trace_duration">%1$d ms · ended by %2$s</string>
     <string name="live_trace_detail">Detail %1$s · code %2$s</string>
     <string name="live_trace_sample">Attempt %1$d · %2$d ms · position %3$d ms · buffered ahead %4$d ms</string>
-    <string name="live_trace_rendering">Video frames %1$s · delta %2$s · last audio advance %3$s ms ago</string>
+    <string name="live_trace_rendering">%1$s · video frames %2$s · new %3$s · time since audio advanced %4$s</string>
+    <string name="live_trace_advancing">Playing</string>
+    <string name="live_trace_not_advancing">No playback progress reported</string>
+    <string name="live_trace_load_canceled">Media load canceled</string>
     <string name="live_trace_unavailable">Unavailable</string>
     <string name="live_trace_attempt">New attempt</string>
     <string name="live_trace_startup">Initial loading</string>

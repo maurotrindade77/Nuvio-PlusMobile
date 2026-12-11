@@ -2649,7 +2649,10 @@
     <string name="live_trace_duration">%1$d ms · encerrado por %2$s</string>
     <string name="live_trace_detail">Detalhe %1$s · código %2$s</string>
     <string name="live_trace_sample">Tentativa %1$d · %2$d ms · posição %3$d ms · buffer à frente %4$d ms</string>
-    <string name="live_trace_rendering">Quadros %1$s · novos %2$s · último avanço de áudio há %3$s ms</string>
+    <string name="live_trace_rendering">%1$s · quadros %2$s · novos %3$s · tempo desde o avanço do áudio %4$s</string>
+    <string name="live_trace_advancing">Reproduzindo</string>
+    <string name="live_trace_not_advancing">Sem avanço reportado</string>
+    <string name="live_trace_load_canceled">Carga de mídia cancelada</string>
     <string name="live_trace_unavailable">Indisponível</string>
     <string name="live_trace_attempt">Nova tentativa</string>
     <string name="live_trace_startup">Carregamento inicial</string>

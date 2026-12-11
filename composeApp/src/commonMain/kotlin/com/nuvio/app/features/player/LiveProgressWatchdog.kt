@@ -17,7 +17,7 @@ internal class LiveProgressWatchdog {
         }
         val previous = lastPosition
         lastPosition = position.takeIf { rendering }
-        if (rendering && previous != null && position - previous in 1L..2_000L) {
+        if (rendering && previous != null && position > previous) {
             progressed = true
             lastAdvanceAt = now
         }

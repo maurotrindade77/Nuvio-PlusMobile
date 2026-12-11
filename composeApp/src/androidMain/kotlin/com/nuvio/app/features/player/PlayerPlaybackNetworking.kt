@@ -42,7 +42,7 @@ internal object PlayerPlaybackNetworking {
             .retryOnConnectionFailure(true)
             .addInterceptor(NetworkErrorInterceptor())
             .addInterceptor(MediaRedirects())
-            .addInterceptor(SentryNetworkBreadcrumbInterceptor())
+            .addInterceptor(SentryNetworkBreadcrumbInterceptor(omitResource = true))
             .build()
     }
 

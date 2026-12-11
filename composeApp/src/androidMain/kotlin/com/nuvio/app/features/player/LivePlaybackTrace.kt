@@ -17,7 +17,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 internal enum class LiveTraceEvent {
-    Attempt, Startup, Playing, Pause, Rebuffer, Idle, Ended, FirstFrame, LoadError, Error, Tracks,
+    Attempt, Startup, Playing, Pause, Rebuffer, Idle, Ended, FirstFrame, LoadError, LoadCanceled, Error, Tracks,
     AudioAdvance, AudioUnderrun, ReloadSources, ConfirmSource, Recovery, Closed,
 }
 

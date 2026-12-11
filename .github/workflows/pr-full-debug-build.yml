@@ -8,6 +8,10 @@ on:
     branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness, android-dns-network-recovery, android-optimized-full-no-updater]
   workflow_dispatch:
     inputs:
+      clean_install_6b862ff1:
+        description: Sign the 6b862ff1 ARM64 APK for a clean install with a new key
+        type: boolean
+        default: false
       verify_playback:
         description: Run internal Media3 and MPV playback tests on an Android emulator
         type: boolean
@@ -31,6 +35,8 @@ jobs:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
+      ARM64_CLEAN_INSTALL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.clean_install_6b862ff1 }}
+      ARM64_CLEAN_SOURCE: 6b862ff11f60ac5737a544ef2b463846ce32ba0f
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && 'nuvio-mobile-full-optimized-arm64' || 'nuvio-mobile-full-optimized' }}
       ARM64_VERSION_CODE: '163'
       ARM64_VERSION_NAME: 1.1.0-beta.5
@@ -43,6 +49,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ARM64_CLEAN_INSTALL == 'true' && env.ARM64_CLEAN_SOURCE || '' }}
+
+      - name: Verify the clean-install source revision
+        if: env.ARM64_CLEAN_INSTALL == 'true'
+        run: |
+          checked_out=$(git rev-parse HEAD)
+          [[ "$checked_out" == "$ARM64_CLEAN_SOURCE" ]]
+          echo "::notice title=ARM64 source revision::$checked_out"
 
       - name: Retrieve the previous optimized APK for signing comparison
         if: env.ARM64_FULL != 'true' && (startsWith(github.ref_name, 'android-dns-') || github.ref_name == 'android-optimized-full-no-updater')
@@ -212,11 +227,12 @@ jobs:
           disable-animations: true
           script: bash .github/scripts/test-local-playback-emulator.sh
 
-      - name: Verify installed ARM64 reference and require its signing key
+      - name: Verify the ARM64 reference and prepare signing
         if: ${{ !cancelled() && env.ARM64_FULL == 'true' }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
         run: |
+          set -euo pipefail
           reference="$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"
           if [[ ! -f "$reference" ]]; then
             echo '::error title=ARM64 release blocked::The reference APK for 29afd2fe (artifact 16449491779) could not be retrieved.'
@@ -231,6 +247,25 @@ jobs:
           grep -F "package: name='com.nuvio.plus.performance' versionCode='162' versionName='1.1.0-beta.4'" <<< "$badging"
           grep -E "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
           echo "::notice title=Installed ARM64 certificate SHA-256::$certificate"
+          if [[ "$ARM64_CLEAN_INSTALL" == true ]]; then
+            umask 077
+            keystore="$RUNNER_TEMP/nuvio-arm64-clean-install.p12"
+            CLEAN_SIGNING_PASSWORD=$(openssl rand -hex 24)
+            echo "::add-mask::$CLEAN_SIGNING_PASSWORD"
+            export CLEAN_SIGNING_PASSWORD
+            keytool -genkeypair -storetype PKCS12 -keystore "$keystore" -alias nuvio-arm64 +              -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Nuvio Plus Mobile ARM64' +              -storepass:env CLEAN_SIGNING_PASSWORD
+            signing_certificate=$(keytool -exportcert -keystore "$keystore" -alias nuvio-arm64 +              -storepass:env CLEAN_SIGNING_PASSWORD | sha256sum | cut -d' ' -f1)
+            [[ "$signing_certificate" =~ ^[[:xdigit:]]{64}$ && "$signing_certificate" != "$certificate" ]]
+            {
+              printf '\nNUVIO_RELEASE_STORE_FILE=%s\n' "$keystore"
+              printf 'NUVIO_RELEASE_STORE_PASSWORD=%s\n' "$CLEAN_SIGNING_PASSWORD"
+              printf 'NUVIO_RELEASE_KEY_ALIAS=nuvio-arm64\n'
+              printf 'NUVIO_RELEASE_KEY_PASSWORD=%s\n' "$CLEAN_SIGNING_PASSWORD"
+            } >> local.properties
+            printf 'APK_SIGNING_CERT_SHA256=%s\n' "$signing_certificate" >> "$GITHUB_ENV"
+            echo "::notice title=ARM64 clean-install certificate SHA-256::$signing_certificate"
+            exit 0
+          fi
           if [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
             echo '::error title=ARM64 release blocked::NUVIO_RELEASE_KEYSTORE_BASE64 was unavailable. An update signed for 29afd2fe cannot be built.'
             exit 1
@@ -242,7 +277,7 @@ jobs:
             exit 1
           fi
           printf '\nNUVIO_RELEASE_STORE_FILE=%s\n' "$keystore" >> local.properties
-          printf 'REFERENCE_CERT_SHA256=%s\n' "$certificate" >> "$GITHUB_ENV"
+          printf 'APK_SIGNING_CERT_SHA256=%s\n' "$certificate" >> "$GITHUB_ENV"
 
       - name: Build optimized Full APK
         if: env.OPTIMIZED_FULL == 'true'
@@ -253,7 +288,7 @@ jobs:
           if [[ "$ARM64_FULL" == true ]]; then
             options+=(
               "-Pnuvio.android.performanceArm64=true"
-              "-Pnuvio.android.performanceReferenceCertificate=${REFERENCE_CERT_SHA256:?Missing verified ARM64 certificate}"
+              "-Pnuvio.android.performanceReferenceCertificate=${APK_SIGNING_CERT_SHA256:?Missing verified ARM64 certificate}"
               "-Pnuvio.app.versionCode=$ARM64_VERSION_CODE"
               "-Pnuvio.app.versionName=$ARM64_VERSION_NAME"
             )
@@ -327,8 +362,8 @@ jobs:
             grep -F "versionCode='$ARM64_VERSION_CODE' versionName='$ARM64_VERSION_NAME'" <<< "$badging"
             certificate=$("$tools/apksigner" verify --print-certs "$apk" |
               sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            if [[ "$certificate" != "${REFERENCE_CERT_SHA256:?Missing verified ARM64 certificate}" ]]; then
-              echo '::error title=ARM64 release blocked::The APK certificate does not match 29afd2fe.'
+            if [[ "$certificate" != "${APK_SIGNING_CERT_SHA256:?Missing verified ARM64 certificate}" ]]; then
+              echo '::error title=ARM64 release blocked::The APK certificate does not match the verified signing certificate.'
               exit 1
             fi
             reference="$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"
@@ -428,7 +463,8 @@ jobs:
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
-            if [ "$ARM64_FULL" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
+            if [ "$ARM64_CLEAN_INSTALL" = true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk"; fi
+            if [ "$ARM64_FULL" = true ] && [ "$ARM64_CLEAN_INSTALL" != true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 
       - name: Upload optimized Full APK in ZIP

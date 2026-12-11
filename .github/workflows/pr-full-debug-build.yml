@@ -488,10 +488,8 @@ jobs:
           script: |
             adb shell wm size 720x1440
             adb shell wm density 300
-            if [ "$ARM64_INTERNAL" = true ]; then
-              bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" internal
-              python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"
-            fi
+            if [ "$ARM64_INTERNAL" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" internal; fi
+            if [ "$ARM64_INTERNAL" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$ARM64_FULL" = true ] && [ "$ARM64_INTERNAL" != true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 

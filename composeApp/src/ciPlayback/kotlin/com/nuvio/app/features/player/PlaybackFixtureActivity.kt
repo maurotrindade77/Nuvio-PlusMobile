@@ -215,7 +215,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 val complete = stored?.attempts == 2 && stored.incidents.lastOrNull()?.kind == LiveTraceEvent.Closed
                 return@LaunchedEffect report(if (complete) "PASS history after restart" else "FAIL history")
             }
-            repeat(200) {
+            repeat(320) {
                 delay(250)
                 val trace = LivePlaybackTrace.latest() ?: return@repeat
                 val frames = trace.incidents.filter { it.kind == LiveTraceEvent.FirstFrame }
@@ -226,7 +226,8 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     LivePlaybackTrace.userAction(LiveTraceEvent.ConfirmSource)
                     source = "liveB"
                 } else if (trace.attempts == 2 && frames.map { it.attempt }.distinct().size == 2 &&
-                    trace.samples.map { it.attempt }.distinct().size == 2) {
+                    trace.samples.map { it.attempt }.distinct().size == 2 &&
+                    trace.samples.last().let { it.playing && it.positionMs > 0 && it.bufferedAheadMs > 0 }) {
                     val last = trace.samples.last()
                     val audio = trace.incidents.count { it.kind == LiveTraceEvent.AudioAdvance }
                     LivePlaybackTrace.finish(channel)

@@ -187,7 +187,7 @@ def exercise(scenario):
         page = ui["wait_for"]("HTTP consent", lambda nodes: ui["has"](nodes, once))
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
-    deadline = time.monotonic() + 68
+    deadline = time.monotonic() + (87 if scenario == "live" else 68)
     while time.monotonic() < deadline:
         messages = events()
         if any(line.startswith(("PASS", "FAIL")) for line in messages):

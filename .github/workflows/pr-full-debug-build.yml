@@ -233,6 +233,13 @@ jobs:
         run: |
           set -o pipefail
           sudo chmod a+rw /dev/kvm
+          if ! command -v pulseaudio; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          fi
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=nuvio_ci rate=48000
+          pactl set-default-sink nuvio_ci
           log="$RUNNER_TEMP/playback-build.log"
           if ! ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest \
             -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \

@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.player.AndroidPlaybackEngine
+import com.nuvio.app.features.player.AndroidLibmpvVideoOutput
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
@@ -43,10 +44,14 @@ class SubtitlePlaybackTest {
         // decoder can report the seek target without ever rendering its first frame.
         PlayerSettingsRepository.ensureLoaded()
         val hardware = PlayerSettingsRepository.uiState.value.androidLibmpvHardwareDecodingEnabled
+        val output = PlayerSettingsRepository.uiState.value.androidLibmpvVideoOutput
         try {
             PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(false)
+            // The emulator uses a software GPU. Keep gpu-next covered by MpvSurfaceTest.
+            PlayerSettingsRepository.setAndroidLibmpvVideoOutput(AndroidLibmpvVideoOutput.Gpu)
             exercise(AndroidPlaybackEngine.Libmpv)
         } finally {
+            PlayerSettingsRepository.setAndroidLibmpvVideoOutput(output)
             PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(hardware)
         }
     }
@@ -112,6 +117,20 @@ class SubtitlePlaybackTest {
                 // Observe the first timed cue from the start. The reselect case below
                 // independently exercises a seek back into this same cue.
                 controller!!.play()
+            }
+            if (engine == AndroidPlaybackEngine.Libmpv) {
+                try {
+                    compose.waitUntil(12_000) { compose.runOnIdle { snapshot.positionMs >= 500L } }
+                } catch (timeout: Throwable) {
+                    val stalled = diagnostic()
+                    // Diagnose whether a stalled audio device holds the clock. A diagnostic
+                    // retry never substitutes for the original assertion.
+                    compose.runOnIdle { controller!!.selectAudioTrack(-1) }
+                    val advanced = runCatching {
+                        compose.waitUntil(6_000) { compose.runOnIdle { snapshot.positionMs > 800L } }
+                    }.isSuccess
+                    throw AssertionError("MPV stalled, advancesWithoutAudio=$advanced $stalled", timeout)
+                }
             }
             awaitText("First caption", "initial local caption")
             compose.waitUntil(10_000) { compose.runOnIdle { !snapshot.isLoading } }

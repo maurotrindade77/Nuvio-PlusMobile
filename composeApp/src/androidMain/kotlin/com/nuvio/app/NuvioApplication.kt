@@ -17,6 +17,7 @@ import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.withAppDns
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
+import com.nuvio.app.features.player.MediaHttpCompatibility
 import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
 import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
 import io.ktor.client.HttpClient
@@ -33,6 +34,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         AppDns.initialize(base)
+        MediaHttpCompatibility.initialize(base)
         if (AppDns.activeCloudflare) {
             SupabaseProvider.httpEngineFactory = { OkHttp.create { config { withAppDns() } } }
         }

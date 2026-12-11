@@ -40,7 +40,7 @@ internal object PlayerPlaybackNetworking {
             .followSslRedirects(false)
             .retryOnConnectionFailure(true)
             .addInterceptor(NetworkErrorInterceptor())
-            .addInterceptor(MediaRedirects())
+            .addInterceptor(MediaRedirects(MediaHttpCompatibility::isAllowed))
             .addInterceptor(SentryNetworkBreadcrumbInterceptor())
             .build()
     }
@@ -71,7 +71,9 @@ internal object PlayerPlaybackNetworking {
         val client = baseClient.newBuilder()
             .eventListenerFactory(eventListenerFactory)
             .apply {
-                if (origin != null) interceptors().add(0, MediaSourceOrigin(origin))
+                if (origin != null) {
+                    interceptors().add(0, MediaSourceOrigin(origin, MediaHttpCompatibility::isAllowed))
+                }
             }
             .build()
         return OkHttpDataSource.Factory(client).apply {
@@ -184,18 +186,28 @@ private fun Request.publicHeadersOnly(): Request = newBuilder().apply {
     }
 }.build()
 
-internal class MediaSourceOrigin(private val origin: HttpUrl) : Interceptor {
+internal class MediaSourceOrigin(
+    private val origin: HttpUrl,
+    private val allowHttp: () -> Boolean = { false },
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (origin.isHttps && !request.url.isHttps) throw MediaTransportException("Insecure media resource")
+        if (origin.isHttps && !request.url.isHttps && !request.permitsHttpPlayback(allowHttp)) {
+            throw MediaTransportException("Insecure media resource")
+        }
         return chain.proceed(if (origin.sameMediaOrigin(request.url)) request else request.publicHeadersOnly())
     }
 }
 
+private fun Request.permitsHttpPlayback(allowHttp: () -> Boolean): Boolean =
+    (method == "GET" || method == "HEAD") && allowHttp()
+
 internal class MediaTransportException(message: String) : ProtocolException(message)
 
 /** Based on the origin restrictions of NuvioTV Plus C12. Redirects are validated before connecting. */
-internal class MediaRedirects : Interceptor {
+internal class MediaRedirects(
+    private val allowHttp: () -> Boolean = { false },
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request().let { initial ->
             val unsafe = initial.headers.names().filter { it.lowercase() in transportHeaders }
@@ -210,7 +222,14 @@ internal class MediaRedirects : Interceptor {
             response.close()
             val target = request.url.resolve(location)
                 ?: throw MediaTransportException("Invalid media redirect")
-            if (request.url.isHttps && !target.isHttps) throw MediaTransportException("Insecure media redirect")
+            if (request.url.isHttps && !target.isHttps) {
+                if (!request.permitsHttpPlayback(allowHttp)) {
+                    throw MediaTransportException("Insecure media redirect")
+                }
+                if (target.encodedUsername.isNotEmpty() || target.encodedPassword.isNotEmpty()) {
+                    throw MediaTransportException("Invalid media redirect")
+                }
+            }
             if (hop == MAX_REDIRECTS) throw MediaTransportException("Too many media redirects")
             if (request.method != "GET" && request.method != "HEAD") {
                 throw MediaTransportException("Unsupported media redirect method")

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.DnsDiagnostic
+import com.nuvio.app.features.player.MediaHttpCompatibility
 import com.nuvio.app.features.player.PlaybackAttemptTrace
 import com.nuvio.app.features.player.PlaybackTraceEvent
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -48,6 +49,9 @@ internal fun AndroidDnsSettings(
     val context = LocalContext.current
     val saveError = stringResource(Res.string.dns_save_error)
     var saving by remember { mutableStateOf(false) }
+    val allowMediaHttp by MediaHttpCompatibility.allowHttp.collectAsStateWithLifecycle()
+    val mediaHttpSaveError = stringResource(Res.string.media_http_save_error)
+    var savingMediaHttp by remember { mutableStateOf(false) }
     var showPlaybackTrace by rememberSaveable { mutableStateOf(false) }
     var showDiagnostic by rememberSaveable { mutableStateOf(false) }
     val activeMode = stringResource(if (active) Res.string.dns_mode_cloudflare else Res.string.dns_mode_system)
@@ -86,6 +90,27 @@ internal fun AndroidDnsSettings(
             onClick = {
                 showDiagnostic = true
                 runDiagnostic()
+            },
+        )
+        SettingsGroupDivider(isTablet = isTablet)
+        SettingsSwitchRow(
+            title = stringResource(Res.string.media_http_allow),
+            description = stringResource(Res.string.media_http_description),
+            checked = allowMediaHttp,
+            enabled = !savingMediaHttp,
+            isTablet = isTablet,
+            onCheckedChange = { enable ->
+                if (!savingMediaHttp) {
+                    savingMediaHttp = true
+                    scope.launch {
+                        try {
+                            val saved = withContext(Dispatchers.IO) { MediaHttpCompatibility.setAllowed(enable) }
+                            if (!saved) Toast.makeText(context, mediaHttpSaveError, Toast.LENGTH_SHORT).show()
+                        } finally {
+                            savingMediaHttp = false
+                        }
+                    }
+                }
             },
         )
         SettingsGroupDivider(isTablet = isTablet)

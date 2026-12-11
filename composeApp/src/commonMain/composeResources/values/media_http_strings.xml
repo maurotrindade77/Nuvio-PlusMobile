@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_http_allow">Allow HTTP for media</string>
+    <string name="media_http_description">Lets movies, series and live channels continue over unencrypted HTTP when the media source requires it.</string>
+    <string name="media_http_save_error">Could not save the media connection preference.</string>
+</resources>

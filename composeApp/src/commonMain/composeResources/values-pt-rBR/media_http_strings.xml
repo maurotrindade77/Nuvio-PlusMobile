@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_http_allow">Permitir HTTP na reprodução</string>
+    <string name="media_http_description">Permite que filmes, séries e canais ao vivo continuem por HTTP sem criptografia quando a fonte exigir.</string>
+    <string name="media_http_save_error">Não foi possível salvar a preferência de conexão da mídia.</string>
+</resources>

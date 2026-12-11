@@ -102,6 +102,57 @@ class PlaybackTransportTest {
     }
 
     @Test
+    fun authorizedHttpsDowngradeKeepsRangeAndDropsPrivateHeadersAndQuery() {
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        MockWebServer().use { http ->
+            MockWebServer().use { https ->
+                https.useHttps(serverTls.sslSocketFactory(), false)
+                https.enqueue(redirect(http.url("/episode?format=mp4").toString()))
+                http.enqueue(MockResponse().setResponseCode(206).setBody("media"))
+                val client = builder(allowHttp = { true })
+                    .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
+                    .build()
+                val request = Request.Builder().url(https.url("/start?token=synthetic"))
+                    .header("Authorization", "Bearer synthetic").header("Cookie", "private=synthetic")
+                    .header("X-Provider-Key", "synthetic").header("Range", "bytes=10-20").build()
+                client.newCall(request).execute().use { assertEquals(206, it.code) }
+                val initial = https.takeRequest()
+                assertEquals("Bearer synthetic", initial.getHeader("Authorization"))
+                val redirected = http.takeRequest()
+                assertEquals("/episode?format=mp4", redirected.path)
+                assertEquals("bytes=10-20", redirected.getHeader("Range"))
+                assertNull(redirected.getHeader("Authorization"))
+                assertNull(redirected.getHeader("Cookie"))
+                assertNull(redirected.getHeader("X-Provider-Key"))
+            }
+        }
+    }
+
+    @Test
+    fun authorizedLateHttpResourceUsesOnlyPublicHeadersAndCanBeBlockedAgain() {
+        MockWebServer().use { server ->
+            var allow = true
+            val origin = server.url("/manifest").newBuilder().scheme("https").build()
+            val client = builder().addInterceptor(MediaSourceOrigin(origin) { allow }).build()
+            val request = Request.Builder().url(server.url("/segment"))
+                .header("X-Provider-Key", "synthetic")
+                .header("Range", "bytes=10-20").build()
+
+            server.enqueue(MockResponse().setResponseCode(206).setBody("media"))
+            client.newCall(request).execute().use { assertEquals(206, it.code) }
+            val received = server.takeRequest()
+            assertEquals("bytes=10-20", received.getHeader("Range"))
+            assertNull(received.getHeader("X-Provider-Key"))
+
+            allow = false
+            assertFailsWith<MediaTransportException> { client.newCall(request).execute().close() }
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
     fun mediaClientUsesPlatformCertificateValidation() {
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
@@ -185,10 +236,10 @@ class PlaybackTransportTest {
             .build(),
     ).execute()
 
-    private fun builder() = OkHttpClient.Builder()
+    private fun builder(allowHttp: () -> Boolean = { false }) = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .addInterceptor(MediaRedirects())
+        .addInterceptor(MediaRedirects(allowHttp))
 
     private fun redirect(target: String) = MockResponse().setResponseCode(307).addHeader("Location", target)
 }

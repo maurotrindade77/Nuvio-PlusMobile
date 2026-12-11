@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.library.LibraryClock
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
@@ -39,6 +40,7 @@ import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.hasExpiredPlaybackTimestamp
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.usenet.UsenetPlayback
@@ -945,7 +947,8 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
     if (failedUrl.isBlank()) return false
     val fromLinkCache = failedUrl == linkCacheSourceUrl
     val status = playbackHttpStatus(message)
-    if (!interruptedLive && status != 410 && !(status == 404 && fromLinkCache)) return false
+    val expired = status == 404 && (fromLinkCache || failedUrl.hasExpiredPlaybackTimestamp(LibraryClock.nowEpochMs()))
+    if (!interruptedLive && status != 410 && !expired) return false
 
     val currentVideoId = activeVideoId ?: return false
     val expectedProviderAddonId = activeProviderAddonId?.takeIf { it.isNotBlank() } ?: return false

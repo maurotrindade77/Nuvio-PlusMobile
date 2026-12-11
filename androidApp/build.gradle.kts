@@ -45,7 +45,8 @@ val appVersionConfigFile = rootProject.file("iosApp/Configuration/Version.xcconf
 val releaseAppVersionName = providers.gradleProperty("nuvio.app.versionName").orNull
     ?: readXcconfigValue(appVersionConfigFile, "MARKETING_VERSION")
     ?: error("MARKETING_VERSION is missing from ${appVersionConfigFile.path}")
-val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
+val releaseAppVersionCode = providers.gradleProperty("nuvio.app.versionCode").map(String::toInt).orNull
+    ?: readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
     ?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
@@ -75,8 +76,8 @@ val useReferenceSigning = arm64PerformanceApk && referenceCertificate != null &&
             keyStore.getKey(releaseKeyAlias, releaseKeyPassword.toCharArray()) is PrivateKey
     }.getOrDefault(false)
 
-if (arm64PerformanceApk) {
-    logger.lifecycle(if (useReferenceSigning) "ARM64 signing: matching reference key" else "ARM64 signing: test key")
+require(!arm64PerformanceApk || useReferenceSigning) {
+    "ARM64 distribution requires a private signing key matching the verified certificate of the installed APK."
 }
 
 android {

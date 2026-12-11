@@ -1,54 +1,62 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-build_dir=$1
-apk="$build_dir/nuvio-mobile-full-optimized-arm64.apk"
-universal="$build_dir/validated-universal/nuvio-mobile-full-optimized.apk"
-previous="$build_dir/previous-optimized/nuvio-mobile-full-optimized.apk"
-previous_arm64="$build_dir/previous-arm64/nuvio-mobile-full-optimized-arm64.apk"
-script_dir=$(cd "$(dirname "$0")" && pwd)
+apk=$1
+reference=$2
 package=com.nuvio.plus.performance
+launcher=com.nuvio.app.launcher.AppIconDefault
 
-bash "$script_dir/verify-optimized-full-install.sh" "$universal"
-abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
-if [[ ",$abis," != *,arm64-v8a,* ]]; then
-    echo "::notice title=ARM64 emulator coverage::This Android 16 x86_64 image supports $abis. ARM64 installation and launch require a compatible device."
-    exit 0
-fi
-
-adb uninstall "$package"
-adb root || true
-adb wait-for-device
-root_uid=$(adb shell id -u | tr -d '\r')
-marker="/data/user/0/$package/files/.nuvio-replacement-fixture"
-
-check_replacement() {
-    local revision=$1 reference=$2 result
-    if [[ ! -f "$reference" ]]; then
-        echo "::warning title=ARM64 replacement $revision::The reference APK was unavailable."
-        return
-    fi
-    adb install --no-streaming "$reference"
-    if [[ "$root_uid" == 0 ]]; then
-        adb shell "mkdir -p ${marker%/*} && printf retained > $marker"
-    fi
-    if result=$(adb install --no-streaming -r "$apk" 2>&1); then
-        if [[ "$root_uid" == 0 ]]; then
-            [[ "$(adb shell cat "$marker" | tr -d '\r')" == retained ]]
-            echo "::notice title=ARM64 replacement $revision::Android accepted the in-place update and preserved the private data fixture."
-        else
-            echo "::notice title=ARM64 replacement $revision::Android accepted the in-place update. The emulator could not check a private data fixture."
-        fi
-    elif grep -Fq 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' <<< "$result"; then
-        echo "::notice title=ARM64 replacement $revision::Android rejected the in-place update with INSTALL_FAILED_UPDATE_INCOMPATIBLE."
-    else
-        printf '%s\n' "$result"
-        exit 1
-    fi
-    adb uninstall "$package"
+fail() {
+    printf '::error title=ARM64 release blocked::%s\n' "$*"
+    exit 1
 }
 
-check_replacement 1ae4efcc "$previous"
-check_replacement 29afd2fe "$previous_arm64"
-bash "$script_dir/verify-optimized-full-install.sh" "$apk"
-echo '::notice title=ARM64 emulator coverage::The ARM64-only APK installed and launched on the Android 16 x86_64 image via ARM64 ABI translation.'
+[[ -f "$apk" && -f "$reference" ]] || fail 'The candidate or installed reference APK is missing.'
+abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
+[[ ",$abis," == *,arm64-v8a,* ]] || fail 'The emulator cannot install an ARM64 APK.'
+adb root
+adb wait-for-device
+[[ "$(adb shell id -u | tr -d '\r')" == 0 ]] || fail 'The emulator cannot write a private app-data fixture.'
+
+launch() {
+    local result
+    result=$(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+        -n "$package/$launcher")
+    printf '%s\n' "$result"
+    grep -q '^Status: ok' <<< "$result" || fail 'The launcher failed to open.'
+    sleep 5
+    adb shell pidof "$package" || fail 'The app process did not remain running.'
+}
+
+adb install --no-streaming "$reference"
+launch
+adb shell am force-stop "$package"
+
+data="/data/user/0/$package"
+marker="$data/files/.nuvio-replacement-fixture"
+dns="$data/shared_prefs/app_network.xml"
+uid=$(adb shell stat -c %u "$data" | tr -d '\r')
+[[ "$uid" =~ ^[0-9]+$ && "$uid" -gt 0 ]] || fail 'The reference app data directory has no app owner.'
+fixture=$(openssl rand -hex 16)
+adb shell "mkdir -p '$data/files' '$data/shared_prefs'"
+adb shell "chown $uid:$uid '$data/files' '$data/shared_prefs'"
+printf '%s' "$fixture" | adb shell "cat > '$marker'"
+printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' \
+    '<map><boolean name="cloudflare_doh" value="true" /></map>' | adb shell "cat > '$dns'"
+adb shell "chown $uid:$uid '$marker' '$dns' && chmod 600 '$marker' '$dns' && restorecon -R '$data'"
+
+apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
+if ! result=$(adb install --no-streaming -r "$apk" 2>&1); then
+    printf '%s\n' "$result"
+    fail 'adb install -r failed over 29afd2fe.'
+fi
+grep -q '^Success' <<< "$result" || fail 'adb install -r did not report success.'
+launch
+
+[[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'The private data fixture was lost.'
+adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'The Cloudflare DNS preference was lost.'
+installed_path=$(adb shell pm path "$package" | tr -d '\r')
+[[ "$installed_path" == package:/*/base.apk ]] || fail 'The installed APK could not be located.'
+verified=$(adb shell sha256sum "${installed_path#package:}" | cut -d' ' -f1)
+[[ "$verified" == "$apk_digest" ]] || fail 'The installed APK does not match the candidate.'
+echo "::notice title=ARM64 replacement 29afd2fe::adb install -r preserved the private marker and Cloudflare DNS preference after relaunch. Installed APK SHA-256: $verified"

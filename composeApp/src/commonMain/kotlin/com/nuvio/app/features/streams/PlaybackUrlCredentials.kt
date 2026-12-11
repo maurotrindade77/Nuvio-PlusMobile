@@ -69,3 +69,18 @@ internal fun String.hasLikelyExpiringPlaybackCredentials(): Boolean {
 }
 
 internal fun String.redactedForLogs(): String = substringBefore('?').substringBefore('#')
+
+/** Only an unambiguous absolute Unix expiry can corroborate a missing primary URL. */
+internal fun String.hasExpiredPlaybackTimestamp(nowEpochMs: Long): Boolean {
+    val expirations = substringBefore('#').substringAfter('?', "").split('&').mapNotNull { parameter ->
+        val key = parameter.substringBefore('=').lowercase()
+        if (key in setOf("exp", "expires", "expiry", "expiration", "expiresat", "expires_at")) {
+            parameter.substringAfter('=', "")
+        } else null
+    }
+    val value = expirations.singleOrNull()?.takeIf { it.length == 10 || it.length == 13 } ?: return false
+    if (!value.all { it in '0'..'9' }) return false
+    val unix = value.toLong()
+    val epochMs = if (value.length == 10) unix * 1000 else unix
+    return epochMs in 946_684_800_000L..nowEpochMs
+}

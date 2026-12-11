@@ -58,4 +58,40 @@ class PlaybackStallResumeTest {
         assertEquals(1_193_023L, session.prepareStartPositionMs())
         assertFalse(session.probeAttempted)
     }
+
+    @Test
+    fun silentVodStallReopensOnceAtLatestPositionAndSharesTheErrorBudget() {
+        val session = PlaybackReopenSession(null)
+        fun sample(now: Long, position: Long, buffer: Long, playing: Boolean, eligible: Boolean = true) =
+            session.onProgressSample(now, position, buffer, 120_000, playing, eligible)
+
+        assertFalse(sample(0, 0, 0, playing = false))
+        assertFalse(sample(30_000, 0, 0, playing = false))
+        assertFalse(sample(31_000, 2_000, 8_000, playing = true))
+        assertFalse(sample(32_000, 3_000, 8_000, playing = true))
+        assertFalse(sample(49_000, 3_000, 9_000, playing = false))
+        assertFalse(sample(68_999, 3_000, 9_000, playing = false))
+        assertTrue(sample(69_000, 3_000, 9_000, playing = false))
+        assertEquals(3_000L, session.prepareStartPositionMs())
+        assertFalse(session.onFailure(PlaybackSourceFailure.ClosedStream, 3_000, 120_000))
+        assertFalse(sample(69_001, 3_000, 9_000, playing = false))
+        assertFalse(sample(100_000, 3_000, 9_000, playing = false))
+    }
+
+    @Test
+    fun pauseSeekAndThrottlingDiscardElapsedStallTime() {
+        val session = PlaybackReopenSession(null)
+        fun sample(now: Long, position: Long, playing: Boolean, eligible: Boolean = true) =
+            session.onProgressSample(now, position, 60_000, 120_000, playing, eligible)
+
+        assertFalse(sample(0, 2_000, playing = true))
+        assertFalse(sample(1_000, 3_000, playing = true))
+        assertFalse(sample(20_000, 3_000, playing = false, eligible = false))
+        assertFalse(sample(41_000, 3_000, playing = false))
+        session.onSeek()
+        assertFalse(sample(65_000, 56_000, playing = false))
+        assertFalse(sample(84_999, 56_000, playing = false))
+        assertTrue(sample(85_000, 56_000, playing = false))
+        assertEquals(56_000L, session.prepareStartPositionMs())
+    }
 }

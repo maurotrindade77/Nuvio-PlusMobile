@@ -657,6 +657,7 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, resolvedMediaItem, initialPositionRequestKey, playbackResumeGeneration) {
+        stallSession.resetStallTimer()
         val mediaItem = attachedAddonSubtitleConfig?.let { config ->
             resolvedMediaItem.buildUpon().setSubtitleConfigurations(listOf(config)).build()
         } ?: resolvedMediaItem
@@ -685,8 +686,9 @@ private fun ExoPlayerSurface(
         exoPlayer.prepare()
     }
 
-    val pendingSubtitleTrackIndex = remember { mutableListOf<Int>() }
-    val pendingAudioTrackSelection = remember { mutableListOf<TrackSelectionSnapshot>() }
+    val pendingSubtitleTrackIndex = remember(playerSourceKey) { mutableListOf<Int>() }
+    val pendingAudioTrackSelection = remember(playerSourceKey) { mutableListOf<TrackSelectionSnapshot>() }
+    val pendingRecoverySubtitle = remember(playerSourceKey) { mutableListOf<TrackSelectionSnapshot>() }
     var subtitleSelectionJob by remember { mutableStateOf<Job?>(null) }
     val isInPip = rememberIsInPictureInPicture()
     // Player size outside PiP, so PiP subtitles keep the full-screen size relative to the video.
@@ -736,6 +738,15 @@ private fun ExoPlayerSurface(
             exoPlayer.currentPosition,
             exoPlayer.bufferedPosition - exoPlayer.currentPosition,
         )
+    }
+
+    fun reopenStalledSource(reason: String) {
+        recordExoEvent(PlaybackTraceEvent.RECOVERY)
+        preserveAudioSelectionForReload(reason)
+        pendingRecoverySubtitle.clear()
+        exoPlayer.captureSelectedTrack(C.TRACK_TYPE_TEXT)?.let(pendingRecoverySubtitle::add)
+        playbackResumeGeneration = stallSession.resumeGeneration
+        latestOnError.value(null)
     }
 
     DisposableEffect(exoPlayer) {
@@ -827,7 +838,9 @@ private fun ExoPlayerSurface(
                     }
                     Media3LiveRecovery.Result.NotApplicable -> Unit
                 }
-                if (httpError?.responseCode == 404 && httpError.dataSpec.uri.toString() != sourceUrl) {
+                if (httpError != null && (httpError.responseCode == 404 || httpError.responseCode == 410) &&
+                    httpError.dataSpec.uri.toString() != sourceUrl
+                ) {
                     showTransportFailure(Res.string.player_error_media_resource)
                     return
                 }
@@ -854,10 +867,7 @@ private fun ExoPlayerSurface(
                                     exoPlayer.duration.coerceAtLeast(0L),
                                 )
                             ) {
-                                playbackDiagnostics.trace.record(PlaybackTraceEvent.RECOVERY)
-                                preserveAudioSelectionForReload("network restored")
-                                playbackResumeGeneration = stallSession.resumeGeneration
-                                latestOnError.value(null)
+                                reopenStalledSource("network restored")
                             } else {
                                 reportPlayerError(error)
                             }
@@ -872,16 +882,13 @@ private fun ExoPlayerSurface(
                         durationMs = durationMs,
                     )
                 ) {
-                    playbackDiagnostics.trace.record(PlaybackTraceEvent.RECOVERY)
                     val resumeMs = stallSession.prepareStartPositionMs()
                     Log.w(TAG, "Playback stalled at ${resumeMs}ms. Reopening at that position.")
                     Log.i(
                         PLAYER_DIAGNOSTIC_TAG,
                         "stall resume positionMs=$resumeMs durationMs=$durationMs",
                     )
-                    preserveAudioSelectionForReload("stall resume")
-                    playbackResumeGeneration = stallSession.resumeGeneration
-                    latestOnError.value(null)
+                    reopenStalledSource("stall resume")
                     return
                 }
 
@@ -967,6 +974,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) stallSession.resetStallTimer()
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && !playWhenReady) {
                     recordExoEvent(PlaybackTraceEvent.PAUSE)
                 }
@@ -1032,6 +1040,12 @@ private fun ExoPlayerSurface(
                         pendingAudioTrackSelection.clear()
                         val restored = exoPlayer.restoreTrackSelection(selection)
                         Log.d(TAG, "onTracksChanged: restored pending audio selection=$restored")
+                    }
+                }
+                pendingRecoverySubtitle.firstOrNull()?.let { selection ->
+                    if (tracks.groups.any { it.type == C.TRACK_TYPE_TEXT }) {
+                        pendingRecoverySubtitle.clear()
+                        exoPlayer.restoreTrackSelection(selection)
                     }
                 }
                 if (pendingSubtitleTrackIndex.isNotEmpty() && tracks.groups.isNotEmpty()) {
@@ -1485,8 +1499,26 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer) {
+        val monitorRemoteVod = !isLocalFileSource && !isLoopbackPlaybackSource(sourceUrl)
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
         while (isActive) {
             dispatchExoPlayerSnapshot()
+            if (monitorRemoteVod && !exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
+                stallSession.onProgressSample(
+                    nowMs = SystemClock.elapsedRealtime(),
+                    positionMs = exoPlayer.currentPosition,
+                    bufferedPositionMs = exoPlayer.bufferedPosition,
+                    durationMs = exoPlayer.duration,
+                    rendering = exoPlayer.isPlaying,
+                    mayRecover = exoPlayer.playWhenReady && exoPlayer.isCurrentMediaItemSeekable &&
+                        !exoPlayer.isPlayingAd && exoPlayer.playerError == null &&
+                        exoPlayer.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                        (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING) &&
+                        retryAfter.remainingMs() == 0L && (connectivity == null || connectivity.activeNetwork != null),
+                )
+            ) {
+                reopenStalledSource("no playback or buffer progress")
+            }
             delay(250L)
         }
     }

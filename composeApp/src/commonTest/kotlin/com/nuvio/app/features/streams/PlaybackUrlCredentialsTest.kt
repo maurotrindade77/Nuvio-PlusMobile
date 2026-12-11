@@ -18,4 +18,16 @@ class PlaybackUrlCredentialsTest {
         assertFalse("https://example.com/video.mp4?quality=1080p&format=mp4".hasLikelyExpiringPlaybackCredentials())
         assertFalse("https://example.com/video.mkv?api_key=static".hasLikelyExpiringPlaybackCredentials())
     }
+
+    @Test
+    fun acceptsOnlyOnePastAbsoluteExpiry() {
+        val now = 1_800_000_000_000L
+        val url = "https://example.test/stream"
+        assertTrue("$url?expires=1799999900".hasExpiredPlaybackTimestamp(now))
+        assertTrue("$url?exp=1799999900999".hasExpiredPlaybackTimestamp(now))
+        assertFalse("$url?exp=1800000001".hasExpiredPlaybackTimestamp(now))
+        assertFalse("$url?expires=1799999900&exp=1800000001".hasExpiredPlaybackTimestamp(now))
+        assertFalse("$url?token=1799999900&expires_in=30".hasExpiredPlaybackTimestamp(now))
+        assertFalse("$url#player?expires=1799999900".hasExpiredPlaybackTimestamp(now))
+    }
 }

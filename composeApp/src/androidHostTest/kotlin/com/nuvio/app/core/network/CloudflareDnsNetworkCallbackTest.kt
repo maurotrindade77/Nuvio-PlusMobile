@@ -4,10 +4,15 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
+import android.os.SystemClock
+import java.net.UnknownHostException
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,10 +21,45 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowSystemClock
+import org.xbill.DNS.Message
+import org.xbill.DNS.Rcode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CloudflareDnsNetworkCallbackTest {
+    @Test fun elapsedRealtimeExpiresPositiveAndNegativeAnswersDuringDeepSleep() {
+        val requests = AtomicInteger()
+        val clock = SystemClock::elapsedRealtime
+        val session = AppDns.Session(
+            cloudflareEnabled = true,
+            now = clock,
+            createResolver = {
+                CloudflareDns(now = clock, send = { _, query, _, _ ->
+                    requests.incrementAndGet()
+                    val negative = Message(query).question.name.toString() == "missing.example."
+                    dnsReply(query, code = if (negative) Rcode.NXDOMAIN else Rcode.NOERROR, ttl = 3, soaMinimum = 3)
+                })
+            },
+        )
+        fun lookups() {
+            assertEquals(2, session.dns.lookup("present.example").size)
+            assertThrows(UnknownHostException::class.java) { session.dns.lookup("missing.example") }
+        }
+        try {
+            lookups()
+            lookups()
+            assertEquals(4, requests.get())
+            val uptime = SystemClock.uptimeMillis()
+            ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(2))
+            assertEquals(uptime, SystemClock.uptimeMillis())
+            lookups()
+            assertEquals(8, requests.get())
+        } finally {
+            session.close()
+        }
+    }
+
     @Test fun reinitializationReplacesTheCallbackAndOldNetworkEventsAreIgnoredInDefaultMode() {
         val context = RuntimeEnvironment.getApplication()
         val manager = context.getSystemService(ConnectivityManager::class.java)!!

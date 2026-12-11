@@ -1,4 +1,4 @@
-"""Compare signed ARM64 package contents to the validated universal APK."""
+"""Compare signed ARM64 package contents to the installed reference APK."""
 import hashlib
 import sys
 from pathlib import Path
@@ -23,8 +23,8 @@ def native_entries(archive):
 
 
 def main():
-    apk, universal = map(Path, sys.argv[1:])
-    with ZipFile(apk) as candidate, ZipFile(universal) as reference:
+    apk, installed = map(Path, sys.argv[1:])
+    with ZipFile(apk) as candidate, ZipFile(installed) as reference:
         entries = native_entries(candidate)
         if not entries or any(not item.startswith(ARM64_PREFIX) for item in entries):
             raise ValueError("The APK must contain only arm64-v8a native entries")
@@ -39,11 +39,11 @@ def main():
                 print(f"{digest}  {name}")
 
     size = apk.stat().st_size
-    reference_size = universal.stat().st_size
+    reference_size = installed.stat().st_size
     with apk.open("rb") as file:
         digest = sha256(file)
-    print(f"::notice title=ARM64 native libraries::{len(entries)} entries match the validated universal APK byte for byte.")
-    print(f"::notice title=ARM64 APK sizes::ARM64 APK {size} bytes. Validated universal APK {reference_size} bytes.")
+    print(f"::notice title=ARM64 native libraries::{len(entries)} entries match the installed reference APK byte for byte.")
+    print(f"::notice title=ARM64 APK sizes::ARM64 APK {size} bytes. Installed reference APK {reference_size} bytes.")
     print(f"::notice title=ARM64 APK SHA-256::{digest}")
 
 

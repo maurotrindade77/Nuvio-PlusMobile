@@ -20,15 +20,31 @@ class PlaybackRepairBudgetTest {
 
     @Test
     fun directedLinkRenewalAllowsTwoUniqueLinksUntilAStableIncidentBoundary() {
-        val renewal = PlaybackLinkRenewal()
+        var now = 0L
+        val renewal = PlaybackLinkRenewal { now }
         assertTrue(renewal.begin("A"))
-        assertFalse(renewal.accepts("A"))
+        assertFalse(renewal.accepts("A#other-fragment"))
         assertTrue(renewal.accepts("B"))
+        now = 59_999
+        assertFalse(renewal.begin("B"))
+        now++
         assertTrue(renewal.begin("B"))
         assertFalse(renewal.accepts("A"))
         assertTrue(renewal.accepts("C"))
         assertFalse(renewal.begin("C"))
         repeat(16) { second -> renewal.observe(second * 1_000L, playing = true) }
+        assertFalse(renewal.begin("C"))
+        now += 60_000
         assertTrue(renewal.begin("C"))
+    }
+
+    @Test
+    fun newSourceInTheSameEpisodeKeepsTheCooldownButNewEpisodeResetsIt() {
+        val renewal = PlaybackLinkRenewal { 0L }
+        assertTrue(renewal.begin("A"))
+        renewal.reset()
+        assertFalse(renewal.begin("B"))
+        renewal.resetSession()
+        assertTrue(renewal.begin("B"))
     }
 }

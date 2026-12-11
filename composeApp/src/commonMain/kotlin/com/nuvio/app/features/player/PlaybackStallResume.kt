@@ -97,6 +97,10 @@ internal class PlaybackReopenSession(
         return true
     }
 
+    fun retryMimeProbe() {
+        probeAttempted = false
+    }
+
     fun markMimeProbe() {
         probeAttempted = true
     }

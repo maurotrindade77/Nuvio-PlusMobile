@@ -95,6 +95,8 @@ internal fun AndroidDnsSettings(
             isTablet = isTablet,
             onClick = { showPlaybackTrace = true },
         )
+        SettingsGroupDivider(isTablet = isTablet)
+        LivePlaybackTraceSettings(isTablet)
     }
     if (showPlaybackTrace) {
         val profile by ProfileRepository.state.collectAsStateWithLifecycle()

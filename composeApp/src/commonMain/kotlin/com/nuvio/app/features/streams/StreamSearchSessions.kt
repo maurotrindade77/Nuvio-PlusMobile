@@ -2,8 +2,10 @@ package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.buildAddonResourceUrl
-import com.nuvio.app.features.addons.fetchAddonResponseText
+import com.nuvio.app.features.addons.fetchPlaybackAddonStreamsResponse
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
+import com.nuvio.app.features.player.PlaybackHttpConfiguration
+import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
@@ -17,9 +19,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,6 +40,7 @@ internal data class StreamSearchKey(
     val season: Int?,
     val episode: Int?,
     val sourceConfiguration: String,
+    val httpRevision: Long = 0L,
 )
 
 /** The addons, servers and plugin scrapers one search queries. */
@@ -52,6 +56,7 @@ internal class StreamSearchTargets(
     val usenetSource: UsenetStreamSource? = null,
     /** The debrid account streams are checked with, as the checked streams are kept with the search. */
     val debridConfiguration: String = LocalDebridAvailabilityService.cacheCheckConfiguration(),
+    val httpConfiguration: PlaybackHttpConfiguration = PlaybackHttpPolicy.state.value,
 ) {
     val totalTasks: Int
         get() = streamAddons.size + serverSources.size + pluginProviderGroups.sumOf { it.scrapers.size } +
@@ -67,6 +72,7 @@ internal class StreamSearchTargets(
                 add("plugin:${group.addonId}:${group.scrapers.joinToString(",") { it.id }}")
             }
             add("debrid:$debridConfiguration")
+            add("http:${httpConfiguration.revision}")
         }.joinToString("|")
 }
 
@@ -84,6 +90,17 @@ internal object StreamSearchSessions {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private val sessions = LinkedHashMap<StreamSearchKey, Session>()
+
+    init {
+        scope.launch {
+            PlaybackHttpPolicy.state.collect { configuration ->
+                mutex.withLock {
+                    val obsolete = sessions.filterKeys { it.httpRevision != configuration.revision }.keys
+                    obsolete.forEach { sessions.remove(it)?.cancel() }
+                }
+            }
+        }
+    }
 
     private data class Progress(
         val completions: List<StreamLoadCompletion> = emptyList(),
@@ -114,17 +131,22 @@ internal object StreamSearchSessions {
             season = targets.season,
             episode = targets.episode,
             sourceConfiguration = targets.sourceConfiguration,
+            httpRevision = targets.httpConfiguration.revision,
         )
+        if (targets.httpConfiguration != PlaybackHttpPolicy.state.value) return@flow
         val session = acquire(key, targets, forceRefresh)
         var emitted = 0
         emitAll(
-            session.progress.transformWhile { progress ->
-                while (emitted < progress.completions.size) {
-                    emit(progress.completions[emitted])
-                    emitted++
-                }
-                !progress.isComplete
-            },
+            session.progress.combine(PlaybackHttpPolicy.state) { progress, config -> progress to config }
+                .transformWhile { (progress, configuration) ->
+                    if (configuration != targets.httpConfiguration) return@transformWhile false
+                    while (emitted < progress.completions.size) {
+                        if (PlaybackHttpPolicy.state.value != configuration) return@transformWhile false
+                        emit(progress.completions[emitted])
+                        emitted++
+                    }
+                    !progress.isComplete
+                },
         )
     }
 
@@ -152,7 +174,9 @@ internal object StreamSearchSessions {
                     try {
                         coroutineScope {
                             launchStreamSearchTasks(targets, forceRefresh) { completion ->
-                                session.progress.update { it.copy(completions = it.completions + completion) }
+                                if (PlaybackHttpPolicy.state.value == targets.httpConfiguration) {
+                                    session.progress.update { it.copy(completions = it.completions + completion) }
+                                }
                             }
                         }
                     } finally {
@@ -236,6 +260,7 @@ internal suspend fun fetchInstalledAddonStreams(
     type: String,
     videoId: String,
     forceRefresh: Boolean,
+    httpConfiguration: PlaybackHttpConfiguration = PlaybackHttpPolicy.state.value,
 ): List<StreamItem> {
     val url = buildAddonResourceUrl(
         manifestUrl = addon.manifest.transportUrl,
@@ -244,7 +269,7 @@ internal suspend fun fetchInstalledAddonStreams(
         id = videoId,
     )
     return StreamParser.parse(
-        payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh),
+        payload = fetchPlaybackAddonStreamsResponse(url, forceRefresh, httpConfiguration),
         addonName = addon.addonName,
         addonId = addon.addonId,
         addonLogo = addon.manifest.logoUrl,
@@ -260,7 +285,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
     targets.streamAddons.forEach { addon ->
         launch {
             val group = runCatchingUnlessCancelled {
-                fetchInstalledAddonStreams(addon, targets.type, targets.videoId, forceRefresh)
+                fetchInstalledAddonStreams(addon, targets.type, targets.videoId, forceRefresh, targets.httpConfiguration)
             }.fold(
                 onSuccess = { streams ->
                     log.d { "Got ${streams.size} streams from ${addon.addonName}" }

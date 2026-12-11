@@ -11,6 +11,7 @@ import com.nuvio.app.core.auth.findCause
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.features.player.MediaTransportException
 import com.nuvio.app.features.player.PlayerPlaybackNetworking
+import com.nuvio.app.features.player.PlaybackHttpScope
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
@@ -26,11 +27,12 @@ import org.jetbrains.compose.resources.getString
  * Only activates for googlevideo.com URLs; all other URLs pass through untouched.
  */
 @UnstableApi
-class YoutubeChunkedDataSourceFactory(
+internal class YoutubeChunkedDataSourceFactory(
     private val defaultRequestHeaders: Map<String, String> = emptyMap(),
     private val chunkSizeBytes: Long = CHUNK_SIZE,
     private val sourceUrl: String? = null,
     private val eventListenerFactory: okhttp3.EventListener.Factory = okhttp3.EventListener.Factory { okhttp3.EventListener.NONE },
+    private val httpScope: PlaybackHttpScope? = null,
 ) : DataSource.Factory {
 
     companion object {
@@ -44,6 +46,7 @@ class YoutubeChunkedDataSourceFactory(
             defaultHeaders = defaultRequestHeaders,
             sourceUrl = sourceUrl,
             eventListenerFactory = eventListenerFactory,
+            httpScope = httpScope,
         ).createDataSource()
         return YoutubeChunkedDataSource(upstream, chunkSizeBytes)
     }

@@ -118,7 +118,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     LaunchedEffect(profileId, activeVideoId) {
-        credentialRenewal.reset()
+        credentialRenewal.resetSession()
     }
 
     LaunchedEffect(activePlaybackKey, activeSourceUrl, activeSourceAudioUrl, activeSourceHeaders, activeSourceResponseHeaders) {
@@ -561,7 +561,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         snapshotSignals.isEnded,
         snapshotSignals.durationMs,
     ) {
-        if (playbackSnapshot.liveInterrupted) return@LaunchedEffect
+        if (playbackSnapshot.sourceInterrupted) return@LaunchedEffect
         ServerPlayback.onPlaybackSnapshot(
             url = activeSourceUrl,
             positionMs = playbackSnapshot.positionMs,
@@ -937,10 +937,10 @@ internal fun playbackHttpStatus(message: String?): Int? =
 /** Restores a proven expired source or a confirmed live session interrupted by a short replacement. */
 internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
     message: String?,
-    interruptedLive: Boolean = false,
+    interruptedContent: Boolean = false,
 ): Boolean {
     if (ServerStreams.isServerSourceId(activeProviderAddonId)) {
-        return !interruptedLive && retryServerSourceAfterError(message)
+        return !interruptedContent && retryServerSourceAfterError(message)
     }
     if (credentialRefreshJob?.isActive == true) return true
     val failedUrl = activeSourceUrl
@@ -948,7 +948,7 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
     val fromLinkCache = failedUrl == linkCacheSourceUrl
     val status = playbackHttpStatus(message)
     val expired = status == 404 && (fromLinkCache || failedUrl.hasExpiredPlaybackTimestamp(LibraryClock.nowEpochMs()))
-    if (!interruptedLive && status != 410 && !expired) return false
+    if (!interruptedContent && status != 410 && !expired) return false
 
     val currentVideoId = activeVideoId ?: return false
     val expectedProviderAddonId = activeProviderAddonId?.takeIf { it.isNotBlank() } ?: return false
@@ -958,6 +958,7 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
 
     val expectedPlaybackKey = activePlaybackKey
     val expectedProfile = ProfileRepository.activeProfileId
+    val expectedHttpPolicy = PlaybackHttpPolicy.state.value
     val expectedProviderName = activeProviderName
     val expectedStreamTitle = activeStreamTitle
     val expectedBingeGroup = currentStreamBingeGroup
@@ -973,7 +974,8 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
 
     fun stillCurrent(): Boolean = activePlaybackKey == expectedPlaybackKey &&
         activeVideoId == currentVideoId && activeSourceUrl == failedUrl &&
-        activeProviderAddonId == expectedProviderAddonId && ProfileRepository.activeProfileId == expectedProfile
+        activeProviderAddonId == expectedProviderAddonId && ProfileRepository.activeProfileId == expectedProfile &&
+        PlaybackHttpPolicy.state.value == expectedHttpPolicy
 
     credentialRefreshJob = scope.launch {
         val replacement = try {
@@ -1013,7 +1015,7 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
         if (replacement != null && url != null && credentialRenewal.accepts(url)) {
             recordPlaybackSourceAction(PlaybackSourceAction.RecoverSource)
             playReplacementSource(replacement, url, currentVideoId)
-        } else if (interruptedLive) {
+        } else if (interruptedContent) {
             errorMessage = message
         } else {
             showErrorUnlessSourceFallback(message)

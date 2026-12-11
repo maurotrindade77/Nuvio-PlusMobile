@@ -51,9 +51,10 @@ internal class MediaRetryAfter(
         fallbackOptions: LoadErrorHandlingPolicy.FallbackOptions,
         loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo,
     ): LoadErrorHandlingPolicy.FallbackSelection? =
-        if (observe(loadErrorInfo)) null else super.getFallbackSelectionFor(fallbackOptions, loadErrorInfo)
+        if (loadErrorInfo.exception.findCause<MediaTransportException>() != null || observe(loadErrorInfo)) null else super.getFallbackSelectionFor(fallbackOptions, loadErrorInfo)
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        if (loadErrorInfo.exception.findCause<MediaTransportException>() != null) return C.TIME_UNSET
         if (!observe(loadErrorInfo)) return super.getRetryDelayMsFor(loadErrorInfo)
         val wait = remainingMs()
         // Media3 can retry short delays. Longer limits remain active for a manual retry.

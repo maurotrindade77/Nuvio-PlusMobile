@@ -3,6 +3,7 @@ set -euo pipefail
 
 apk=$1
 reference=$2
+test_mode=${3:-update}
 package=com.nuvio.plus.performance
 launcher=com.nuvio.app.launcher.AppIconDefault
 
@@ -46,17 +47,33 @@ printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' \
 adb shell "chown $uid:$uid '$marker' '$dns' && chmod 600 '$marker' '$dns' && restorecon -R '$data'"
 
 apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
+if [[ "$test_mode" == internal ]]; then
+    if result=$(adb install --no-streaming -r "$apk" 2>&1); then
+        fail 'Android unexpectedly accepted the temporary signing key for an existing 6b862ff1 installation.'
+    fi
+    grep -Fq INSTALL_FAILED_UPDATE_INCOMPATIBLE <<< "$result" || fail "Unexpected adb result: $result"
+    [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'The failed replacement altered the private data fixture.'
+    echo '::notice title=ARM64 replacement blocked::adb install -r over 6b862ff1 returned INSTALL_FAILED_UPDATE_INCOMPATIBLE. The reference private marker remained intact.'
+    adb uninstall "$package"
+    adb install --no-streaming "$apk"
+    launch
+else
 if ! result=$(adb install --no-streaming -r "$apk" 2>&1); then
     printf '%s\n' "$result"
-    fail 'adb install -r failed over 29afd2fe.'
+    fail 'adb install -r failed over 6b862ff1.'
 fi
 grep -q '^Success' <<< "$result" || fail 'adb install -r did not report success.'
 launch
 
 [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'The private data fixture was lost.'
 adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'The Cloudflare DNS preference was lost.'
+fi
 installed_path=$(adb shell pm path "$package" | tr -d '\r')
 [[ "$installed_path" == package:/*/base.apk ]] || fail 'The installed APK could not be located.'
 verified=$(adb shell sha256sum "${installed_path#package:}" | cut -d' ' -f1)
 [[ "$verified" == "$apk_digest" ]] || fail 'The installed APK does not match the candidate.'
-echo "::notice title=ARM64 replacement 29afd2fe::adb install -r preserved the private marker and Cloudflare DNS preference after relaunch. Installed APK SHA-256: $verified"
+if [[ "$test_mode" == internal ]]; then
+    echo "::notice title=ARM64 internal clean install::The current revision opened on Android 16. Installed APK SHA-256: $verified"
+else
+    echo "::notice title=ARM64 replacement 6b862ff1::adb install -r preserved the private marker and Cloudflare DNS preference after relaunch. Installed APK SHA-256: $verified"
+fi

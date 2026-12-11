@@ -129,4 +129,9 @@ internal actual fun recordPlaybackSourceAction(action: PlaybackSourceAction) {
         PlaybackSourceAction.RecoverSource -> PlaybackTraceEvent.RECOVERY
     }
     PlaybackAttemptTrace.userAction(event)
+    LivePlaybackTrace.userAction(when (action) {
+        PlaybackSourceAction.ReloadList -> LiveTraceEvent.ReloadSources
+        PlaybackSourceAction.ConfirmSource -> LiveTraceEvent.ConfirmSource
+        PlaybackSourceAction.RecoverSource -> LiveTraceEvent.Recovery
+    })
 }

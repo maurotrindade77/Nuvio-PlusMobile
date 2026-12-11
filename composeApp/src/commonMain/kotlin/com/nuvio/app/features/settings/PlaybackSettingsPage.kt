@@ -23,6 +23,10 @@ internal fun LazyListScope.playbackSettingsContent(
             SettingsPage.Playback -> {
                 val sections = visiblePlaybackSections(isIos, settings.androidPlaybackEngine, P2pSettingsRepository.isVisible)
                 SettingsGroup(isTablet = isTablet) {
+                    if (!isIos) {
+                        PlaybackHttpSettings(isTablet)
+                        if (sections.isNotEmpty()) SettingsGroupDivider(isTablet = isTablet)
+                    }
                     sections.forEachIndexed { index, section ->
                         if (index > 0) SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(

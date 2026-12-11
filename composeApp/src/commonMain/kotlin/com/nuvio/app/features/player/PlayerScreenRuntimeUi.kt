@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -146,8 +147,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val cloudflareError = if (isIos) null else stringResource(Res.string.dns_resolution_error)
     val tlsError = stringResource(Res.string.player_error_tls_validation)
     val insecureTransportError = stringResource(Res.string.player_error_insecure_transport)
+    val httpTransportErrors = setOf(
+        stringResource(Res.string.player_error_http_redirect_blocked),
+        stringResource(Res.string.player_error_http_resource_blocked),
+        stringResource(Res.string.player_error_http_redirect_invalid),
+        stringResource(Res.string.player_error_http_redirect_limit),
+    )
     val liveWindowError = stringResource(Res.string.player_error_live_window)
     val liveInterruptedError = stringResource(Res.string.player_error_live_interrupted)
+    val vodInterruptedError = stringResource(Res.string.player_error_vod_interrupted)
     val retryAfterError = stringResource(Res.string.player_error_retry_after)
     val drmError = stringResource(Res.string.player_error_drm_terminal)
     val mediaResourceError = stringResource(Res.string.player_error_media_resource)
@@ -229,77 +237,84 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
+        val liveChannel = remember(profileId, activeVideoId, activeSeasonNumber, activeEpisodeNumber) {
+            LivePlaybackChannel(profileId)
+        }
+        DisposableEffect(liveChannel) { onDispose { finishLivePlaybackChannel(liveChannel) } }
         if (playerSurfaceSourceUrl != null) {
-            key(playbackKey) {
-                val active = remember { mutableStateOf(true) }
-                DisposableEffect(Unit) {
-                    onDispose { active.value = false }
-                }
-                PlatformPlayerSurface(
-                    sourceUrl = playerSurfaceSourceUrl,
-                    sourceAudioUrl = activeSourceAudioUrl,
-                    sourceHeaders = activeSourceHeaders,
-                    sourceResponseHeaders = activeSourceResponseHeaders,
-                    externalSubtitles = externalSubtitles,
-                    streamType = activeStreamType,
-                    modifier = videoModifier,
-                    playWhenReady = shouldPlay,
-                    initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
-                    initialPositionRequestKey = initialPositionRequestKey,
-                    resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
-                    playbackEngine = playbackEngineOverride ?: resolvedAutoEngine,
-                    onInitialPositionHandled = { key, handled ->
-                        if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
-                            initialSeekApplied = handled
-                        }
-                    },
-                    onControllerReady = { controller ->
-                        if (active.value && playbackKey == activePlaybackKey) {
-                            playerController = controller
-                            playerControllerSourceUrl = activeSourceUrl
-                        }
-                    },
-                    onSnapshot = { snapshot ->
-                        val wasInterrupted = playbackSnapshot.liveInterrupted
-                        if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
-                        credentialRenewal.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLoading)
-                        if (snapshot.liveInterrupted) {
-                            if (!wasInterrupted && !tryRefreshExpiredLinkAfterError(liveInterruptedError, interruptedLive = true)) {
-                                errorMessage = liveInterruptedError
+            CompositionLocalProvider(LocalLivePlaybackChannel provides liveChannel) {
+                key(profileId, playbackKey) {
+                    val active = remember { mutableStateOf(true) }
+                    DisposableEffect(Unit) {
+                        onDispose { active.value = false }
+                    }
+                    PlatformPlayerSurface(
+                        sourceUrl = playerSurfaceSourceUrl,
+                        sourceAudioUrl = activeSourceAudioUrl,
+                        sourceHeaders = activeSourceHeaders,
+                        sourceResponseHeaders = activeSourceResponseHeaders,
+                        externalSubtitles = externalSubtitles,
+                        streamType = activeStreamType,
+                        modifier = videoModifier,
+                        playWhenReady = shouldPlay,
+                        initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
+                        initialPositionRequestKey = initialPositionRequestKey,
+                        resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
+                        playbackEngine = playbackEngineOverride ?: resolvedAutoEngine,
+                        onInitialPositionHandled = { key, handled ->
+                            if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
+                                initialSeekApplied = handled
+                            }
+                        },
+                        onControllerReady = { controller ->
+                            if (active.value && playbackKey == activePlaybackKey) {
+                                playerController = controller
+                                playerControllerSourceUrl = activeSourceUrl
+                            }
+                        },
+                        onSnapshot = { snapshot ->
+                            val wasInterrupted = playbackSnapshot.sourceInterrupted
+                            if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
+                            credentialRenewal.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLoading)
+                            if (snapshot.sourceInterrupted) {
+                                val interruptedError = if (snapshot.liveInterrupted) liveInterruptedError else vodInterruptedError
+                                if (!wasInterrupted && !tryRefreshExpiredLinkAfterError(interruptedError, interruptedContent = true)) {
+                                    errorMessage = interruptedError
+                                    controlsVisible = !playerControlsLocked
+                                }
+                                return@PlatformPlayerSurface
+                            }
+                            refreshAudioTracksIfChanged()
+                            if (!snapshot.isLoading) initialLoadCompleted = true
+                            if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
+                            if (snapshot.isEnded) {
+                                shouldPlay = false
                                 controlsVisible = !playerControlsLocked
                             }
-                            return@PlatformPlayerSurface
-                        }
-                        refreshAudioTracksIfChanged()
-                        if (!snapshot.isLoading) initialLoadCompleted = true
-                        if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
-                        if (snapshot.isEnded) {
-                            shouldPlay = false
-                            controlsVisible = !playerControlsLocked
-                        }
-                    },
-                    onError = { message ->
-                        if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
-                        val sourceFailure = message != null && message != cloudflareError &&
-                            message != tlsError && message != insecureTransportError && message != liveWindowError &&
-                            message != retryAfterError && message != drmError && message != mediaResourceError &&
-                            playbackHttpStatus(message) !in setOf(401, 403, 429)
-                        if (sourceFailure) {
-                            if (tryRefreshExpiredLinkAfterError(message) ||
-                                tryNextUsenetReleaseAfterError(message) ||
-                                tryFallbackToNextSourceAfterError(message) ||
-                                // Engine failover runs after the engine's decoder and MIME retries.
-                                maybeFailoverPlaybackEngine(resolvedAutoEngine)
-                            ) return@PlatformPlayerSurface
-                        }
-                        errorMessage = message
-                        if (message != null) {
-                            scrubbingPositionMs = null
-                            controlsVisible = !playerControlsLocked
-                            if (sourceFailure) removeFailedStreamFromCache()
-                        }
-                    },
-                )
+                        },
+                        onError = { message ->
+                            if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                            val sourceFailure = message != null && message != cloudflareError &&
+                                message != tlsError && message != insecureTransportError && message !in httpTransportErrors && message != liveWindowError &&
+                                message != retryAfterError && message != drmError && message != mediaResourceError &&
+                                playbackHttpStatus(message) !in setOf(401, 403, 429)
+                            if (sourceFailure) {
+                                if (tryRefreshExpiredLinkAfterError(message) ||
+                                    tryNextUsenetReleaseAfterError(message) ||
+                                    tryFallbackToNextSourceAfterError(message) ||
+                                    // Engine failover runs after the engine's decoder and MIME retries.
+                                    maybeFailoverPlaybackEngine(resolvedAutoEngine)
+                                ) return@PlatformPlayerSurface
+                            }
+                            errorMessage = message
+                            if (message != null) {
+                                scrubbingPositionMs = null
+                                controlsVisible = !playerControlsLocked
+                                if (sourceFailure) removeFailedStreamFromCache()
+                            }
+                        },
+                    )
+                }
             }
         }
 

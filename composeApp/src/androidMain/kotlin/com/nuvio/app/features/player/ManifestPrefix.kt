@@ -37,9 +37,13 @@ internal object ManifestPrefix {
     }
 }
 
-internal suspend fun probeMimeType(url: String, headers: Map<String, String>): String? {
+internal suspend fun probeMimeType(
+    url: String,
+    headers: Map<String, String>,
+    httpScope: PlaybackHttpScope? = null,
+): String? {
     val target = url.toHttpUrlOrNull() ?: return null
-    val client = PlayerPlaybackNetworking.probeClient()
+    val client = PlayerPlaybackNetworking.probeClient(httpScope)
     for (method in listOf("HEAD", "GET")) {
         val call = client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, method))
         val mime = try {

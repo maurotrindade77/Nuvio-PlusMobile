@@ -55,10 +55,16 @@ internal class SubtitleRoutingDataSourceFactory(
 internal fun subtitleDataSourceFactory(
     context: Context,
     externalSubtitles: List<StreamSubtitle>,
+    sourceUrl: String? = null,
+    httpScope: PlaybackHttpScope? = null,
 ): DataSource.Factory = DefaultDataSource.Factory(
     context,
     SubtitleRequestHeaderDataSourceFactory(
-        upstreamFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(),
+        upstreamFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(
+            sourceUrl = sourceUrl,
+            httpScope = httpScope,
+            scopeInitialHeaders = false,
+        ),
         externalSubtitles = externalSubtitles,
     ),
 )

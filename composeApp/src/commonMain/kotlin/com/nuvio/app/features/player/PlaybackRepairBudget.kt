@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import kotlin.time.TimeSource
+
 /**
  * Rearms after 15 seconds of actual playback progress. READY, buffering, changes of URL,
  * and large position jumps do not count as progress.
@@ -45,17 +47,26 @@ internal class PlaybackRepairBudget(private val limit: Int) {
     }
 }
 
-internal class PlaybackLinkRenewal {
+private val renewalClockOrigin = TimeSource.Monotonic.markNow()
+
+internal class PlaybackLinkRenewal(
+    private val elapsedMs: () -> Long = { renewalClockOrigin.elapsedNow().inWholeMilliseconds },
+) {
     private val budget = PlaybackRepairBudget(limit = 2)
     private val triedUrls = mutableSetOf<String>()
+    private var lastQueryMs: Long? = null
 
     fun begin(failedUrl: String): Boolean {
-        if (failedUrl in triedUrls || !budget.tryBegin()) return false
-        triedUrls += failedUrl
+        val identity = failedUrl.substringBefore('#')
+        val now = elapsedMs()
+        if (lastQueryMs?.let { now - it < 60_000L } == true) return false
+        if (identity in triedUrls || !budget.tryBegin()) return false
+        triedUrls += identity
+        lastQueryMs = now
         return true
     }
 
-    fun accepts(url: String): Boolean = url.isNotBlank() && url !in triedUrls
+    fun accepts(url: String): Boolean = url.isNotBlank() && url.substringBefore('#') !in triedUrls
 
     fun observe(positionMs: Long, playing: Boolean) {
         if (budget.observe(positionMs, playing)) triedUrls.clear()
@@ -66,5 +77,10 @@ internal class PlaybackLinkRenewal {
     fun reset() {
         budget.reset()
         triedUrls.clear()
+    }
+
+    fun resetSession() {
+        reset()
+        lastQueryMs = null
     }
 }

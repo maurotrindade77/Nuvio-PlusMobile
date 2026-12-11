@@ -1,5 +1,8 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.player.PlaybackHttpMode
+import com.nuvio.app.features.player.PlaybackHttpPolicy
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -46,11 +49,13 @@ object StreamLinkCacheRepository {
         episode: Int? = null,
     ): String {
         val normalizedType = type.lowercase()
-        return if (!parentMetaId.isNullOrBlank() && season != null && episode != null) {
+        val key = if (!parentMetaId.isNullOrBlank() && season != null && episode != null) {
             "$normalizedType|${parentMetaId.trim()}|s$season|e$episode|$videoId"
         } else {
             "$normalizedType|$videoId"
         }
+        val mode = PlaybackHttpPolicy.state.value.mode
+        return if (mode == PlaybackHttpMode.Ask) key else "$key|http=${mode.name}"
     }
 
     fun save(

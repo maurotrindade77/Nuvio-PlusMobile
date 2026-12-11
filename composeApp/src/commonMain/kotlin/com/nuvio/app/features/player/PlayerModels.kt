@@ -308,7 +308,10 @@ data class PlayerPlaybackSnapshot(
     val videoHeight: Int = 0,
     val isLive: Boolean = false,
     val liveInterrupted: Boolean = false,
-)
+    val vodInterrupted: Boolean = false,
+) {
+    internal val sourceInterrupted: Boolean get() = liveInterrupted || vodInterrupted
+}
 
 data class PlayerNowPlayingInfo(
     val title: String,

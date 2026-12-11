@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.ProtocolException
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -64,6 +65,8 @@ internal object PlayerPlaybackNetworking {
         useLongReadTimeout: Boolean = false,
         sourceUrl: String? = null,
         eventListenerFactory: okhttp3.EventListener.Factory = okhttp3.EventListener.Factory { okhttp3.EventListener.NONE },
+        httpScope: PlaybackHttpScope? = null,
+        scopeInitialHeaders: Boolean = true,
     ): DataSource.Factory {
         val requestHeaders = sanitizeHeaders(defaultHeaders)
         val origin = sourceUrl?.toHttpUrlOrNull()
@@ -71,7 +74,8 @@ internal object PlayerPlaybackNetworking {
         val client = baseClient.newBuilder()
             .eventListenerFactory(eventListenerFactory)
             .apply {
-                if (origin != null) interceptors().add(0, MediaSourceOrigin(origin))
+                if (origin != null) interceptors().add(0, MediaSourceOrigin(origin, scopeInitialHeaders))
+                applyPlaybackScope(httpScope)
             }
             .build()
         return OkHttpDataSource.Factory(client).apply {
@@ -112,12 +116,21 @@ internal object PlayerPlaybackNetworking {
             if (method == "GET") header("Range", "bytes=0-${ManifestPrefix.MAX_BYTES - 1}")
         }.build()
 
-    suspend fun loadSubtitle(url: String, headers: Map<String, String>): String {
+    suspend fun loadSubtitle(
+        url: String,
+        headers: Map<String, String>,
+        sourceUrl: String? = null,
+        httpScope: PlaybackHttpScope? = null,
+    ): String {
         val target = url.toHttpUrlOrNull() ?: throw IOException("Invalid subtitle URL")
         val request = Request.Builder().url(target).apply {
             withDefaultUserAgent(headers).forEach { (name, value) -> header(name, value) }
         }.build()
-        return playbackHttpClient.newCall(request).readPlaybackResponse { response ->
+        val client = playbackHttpClient.newBuilder().apply {
+            sourceUrl?.toHttpUrlOrNull()?.let { interceptors().add(0, MediaSourceOrigin(it, scopeHeaders = false)) }
+            applyPlaybackScope(httpScope)
+        }.build()
+        return client.newCall(request).readPlaybackResponse { response ->
             if (!response.isSuccessful) throw IOException("Subtitle HTTP ${response.code}")
             val source = response.body.source()
             val contents = Buffer()
@@ -132,11 +145,26 @@ internal object PlayerPlaybackNetworking {
 
     private const val MAX_SUBTITLE_BYTES = 4L * 1024 * 1024
 
-    internal fun probeClient(): OkHttpClient = playbackHttpClient.newBuilder()
+    internal fun probeClient(httpScope: PlaybackHttpScope? = null): OkHttpClient = playbackHttpClient.newBuilder()
+        .apply { applyPlaybackScope(httpScope) }
         .callTimeout(3, TimeUnit.SECONDS)
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
         .build()
+
+    internal fun addonStreamsClient(httpScope: PlaybackHttpScope): OkHttpClient = playbackHttpClient.newBuilder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .apply { applyPlaybackScope(httpScope) }
+        .build()
+
+    private fun OkHttpClient.Builder.applyPlaybackScope(scope: PlaybackHttpScope?) {
+        if (scope == null) return
+        dispatcher(scope.dispatcher)
+        interceptors().add(0, Interceptor { chain ->
+            scope.ensureCurrent()
+            chain.proceed(chain.request().newBuilder().tag(PlaybackHttpScope::class.java, scope).build())
+        })
+    }
 
     private fun sanitizeHeaders(headers: Map<String, String>): Map<String, String> =
         headers.mapNotNull { (rawKey, rawValue) ->
@@ -184,15 +212,32 @@ private fun Request.publicHeadersOnly(): Request = newBuilder().apply {
     }
 }.build()
 
-internal class MediaSourceOrigin(private val origin: HttpUrl) : Interceptor {
+internal class MediaSourceOrigin(
+    private val origin: HttpUrl,
+    private val scopeHeaders: Boolean = true,
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (origin.isHttps && !request.url.isHttps) throw MediaTransportException("Insecure media resource")
-        return chain.proceed(if (origin.sameMediaOrigin(request.url)) request else request.publicHeadersOnly())
+        val downgraded = origin.isHttps && !request.url.isHttps
+        if (downgraded) request.authorizeDowngrade(MediaTransportFailure.InsecureResource)
+        val safe = origin.sameMediaOrigin(request.url) || (!scopeHeaders && !downgraded)
+        return chain.proceed(if (safe) request else request.publicHeadersOnly())
     }
 }
 
-internal class MediaTransportException(message: String) : ProtocolException(message)
+internal enum class MediaTransportFailure {
+    InsecureResource, InsecureRedirect, InvalidRedirect, RedirectLimit, UnsupportedMethod, Revoked,
+}
+
+internal class MediaTransportException(
+    val reason: MediaTransportFailure,
+    val requiresConsent: Boolean = false,
+) : ProtocolException(reason.name)
+
+private fun Request.authorizeDowngrade(reason: MediaTransportFailure) {
+    val scope = tag(PlaybackHttpScope::class.java) ?: throw MediaTransportException(reason)
+    scope.authorizeDowngrade(reason)
+}
 
 /** Based on the origin restrictions of NuvioTV Plus C12. Redirects are validated before connecting. */
 internal class MediaRedirects : Interceptor {
@@ -204,16 +249,20 @@ internal class MediaRedirects : Interceptor {
             }.build()
         }
         repeat(MAX_REDIRECTS + 1) { hop ->
+            request.tag(PlaybackHttpScope::class.java)?.ensureCurrent()
             val response = chain.proceed(request)
             if (response.code !in redirectCodes) return response
             val location = response.header("Location") ?: return response
             response.close()
             val target = request.url.resolve(location)
-                ?: throw MediaTransportException("Invalid media redirect")
-            if (request.url.isHttps && !target.isHttps) throw MediaTransportException("Insecure media redirect")
-            if (hop == MAX_REDIRECTS) throw MediaTransportException("Too many media redirects")
+                ?: throw MediaTransportException(MediaTransportFailure.InvalidRedirect)
+            if (target.encodedUsername.isNotEmpty() || target.encodedPassword.isNotEmpty()) {
+                throw MediaTransportException(MediaTransportFailure.InvalidRedirect)
+            }
+            if (request.url.isHttps && !target.isHttps) request.authorizeDowngrade(MediaTransportFailure.InsecureRedirect)
+            if (hop == MAX_REDIRECTS) throw MediaTransportException(MediaTransportFailure.RedirectLimit)
             if (request.method != "GET" && request.method != "HEAD") {
-                throw MediaTransportException("Unsupported media redirect method")
+                throw MediaTransportException(MediaTransportFailure.UnsupportedMethod)
             }
             val scoped = if (request.url.sameMediaOrigin(target)) request else request.publicHeadersOnly()
             request = scoped.newBuilder().url(target).build()

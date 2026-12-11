@@ -33,7 +33,7 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
         activeInitialPositionMs = if (playbackSnapshot.isLive) 0L else playbackSnapshot.positionMs.coerceAtLeast(0L)
         activeInitialProgressFraction = null
     }
-    if (!playbackSnapshot.liveInterrupted) flushWatchProgress()
+    if (!playbackSnapshot.sourceInterrupted) flushWatchProgress()
     stopActiveP2pStream()
     // A newer engine session has already replaced it; otherwise the source it played is left.
     UsenetPlayback.release(activeSourceUrl)

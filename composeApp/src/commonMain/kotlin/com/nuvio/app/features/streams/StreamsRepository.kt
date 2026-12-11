@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.player.PlaybackHttpPolicy
+
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.addons.AddonRepository
@@ -99,7 +101,8 @@ object StreamsRepository {
             episode = episode,
             manualSelection = manualSelection,
         )
-        val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
+        val httpConfiguration = PlaybackHttpPolicy.state.value
+        val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}::http=${httpConfiguration.revision}"
         val currentState = _uiState.value
         if (
             !forceRefresh &&
@@ -229,6 +232,7 @@ object StreamsRepository {
 
         // Initialise loading placeholders
         val searchTargets = StreamSearchTargets(
+            httpConfiguration = httpConfiguration,
             type = type,
             videoId = videoId,
             season = season,

@@ -8,7 +8,16 @@ import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.withAppDns
+import com.nuvio.app.features.player.MediaTransportException
+import com.nuvio.app.features.player.PlaybackHttpConfiguration
+import com.nuvio.app.features.player.PlaybackHttpPolicy
+import com.nuvio.app.features.player.PlaybackHttpScope
+import com.nuvio.app.features.player.PlayerPlaybackNetworking
+import com.nuvio.app.features.player.label
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -352,3 +361,37 @@ private suspend fun IOException.localizedDnsFailure(): IOException =
     } else {
         this
     }
+
+internal actual suspend fun fetchPlaybackAddonStreamsResponse(
+    url: String,
+    forceRefresh: Boolean,
+    configuration: PlaybackHttpConfiguration,
+): String = coroutineScope {
+    val scope = PlaybackHttpScope(configuration, temporaryConsentAllowed = false)
+    val revocation = launch {
+        PlaybackHttpPolicy.state.first { it != configuration }
+        scope.close()
+    }
+    try {
+        scope.ensureCurrent()
+        val request = Request.Builder().url(url).header("Accept", "application/json").apply {
+            if (forceRefresh) header("Cache-Control", "no-cache")
+        }.build()
+        val client = PlayerPlaybackNetworking.addonStreamsClient(scope).newBuilder()
+            .cache(AddonHttpClientProvider.get().cache)
+            .build()
+        val (code, payload) = client.newCall(request)
+            .awaitResponse { response -> response.code to readResponseBody(response.body) }
+        scope.ensureCurrent()
+        if (code !in 200..299) error(getString(Res.string.network_request_failed_http, code))
+        if (payload.isBlank()) error(getString(Res.string.network_empty_response_body))
+        payload
+    } catch (failure: MediaTransportException) {
+        throw IOException(getString(failure.reason.label()), failure)
+    } catch (failure: IOException) {
+        throw failure.localizedDnsFailure()
+    } finally {
+        revocation.cancel()
+        scope.close()
+    }
+}

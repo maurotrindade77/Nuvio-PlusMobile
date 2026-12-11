@@ -319,7 +319,8 @@ object PlayerStreamsRepository {
 
         val request = PanelRequest(requestToken, sourceConfiguration)
         beginRequest(request)
-        fun isCurrent() = ProfileRepository.activeProfileId == profile && requestKeyHolder() === request
+        fun isCurrent() = ProfileRepository.activeProfileId == profile && requestKeyHolder() === request &&
+            PlaybackHttpPolicy.state.value == searchTargets.httpConfiguration
 
         if (searchTargets.totalTasks == 0) {
             stateFlow.value = StreamsUiState(

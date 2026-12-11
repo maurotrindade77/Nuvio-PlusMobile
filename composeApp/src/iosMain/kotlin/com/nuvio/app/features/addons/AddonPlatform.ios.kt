@@ -197,3 +197,9 @@ actual suspend fun httpRequestRaw(
                 },
             )
         }
+
+internal actual suspend fun fetchPlaybackAddonStreamsResponse(
+    url: String,
+    forceRefresh: Boolean,
+    configuration: com.nuvio.app.features.player.PlaybackHttpConfiguration,
+): String = fetchAddonResponseText(url, forceRefresh)

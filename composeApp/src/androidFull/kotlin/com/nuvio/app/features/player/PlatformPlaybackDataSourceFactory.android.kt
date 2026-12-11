@@ -15,12 +15,14 @@ internal object PlatformPlaybackDataSourceFactory {
         sourceUrl: String? = null,
         eventListenerFactory: okhttp3.EventListener.Factory = okhttp3.EventListener.Factory { okhttp3.EventListener.NONE },
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
+        httpScope: PlaybackHttpScope? = null,
     ): DataSource.Factory {
         val networkFactory: DataSource.Factory = if (useYoutubeChunkedPlayback) {
             YoutubeChunkedDataSourceFactory(
                 defaultRequestHeaders = defaultRequestHeaders,
                 sourceUrl = sourceUrl,
                 eventListenerFactory = eventListenerFactory,
+                httpScope = httpScope,
             )
         } else {
             PlayerPlaybackNetworking.createHttpDataSourceFactory(
@@ -28,6 +30,7 @@ internal object PlatformPlaybackDataSourceFactory {
                 useLongReadTimeout,
                 sourceUrl,
                 eventListenerFactory,
+                httpScope,
             )
         }
         val subtitleHeaderFactory = SubtitleRequestHeaderDataSourceFactory(

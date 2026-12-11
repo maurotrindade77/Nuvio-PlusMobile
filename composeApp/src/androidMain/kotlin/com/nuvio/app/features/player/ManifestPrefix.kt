@@ -3,7 +3,6 @@ package com.nuvio.app.features.player
 import androidx.media3.common.MimeTypes
 import java.io.IOException
 import java.io.InputStream
-import javax.net.ssl.SSLException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -63,7 +62,7 @@ internal suspend fun probeMimeType(
         val mime = try {
             call.probeManifest(inspectBody = method == "GET")
         } catch (error: IOException) {
-            if (error is SSLException || error is MediaTransportException) throw error
+            if (error.hasPlaybackTlsFailure() || error is MediaTransportException) throw error
             null
         }
         if (mime != null) return mime

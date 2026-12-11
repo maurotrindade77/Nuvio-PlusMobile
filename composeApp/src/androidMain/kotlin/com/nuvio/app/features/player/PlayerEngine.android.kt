@@ -894,14 +894,10 @@ private fun ExoPlayerSurface(
                         "positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)} " +
                         "bufferedMs=${exoPlayer.bufferedPosition.coerceAtLeast(0L)} " +
                         "durationMs=${exoPlayer.duration.coerceAtLeast(0L)} " +
-                        "message=${diagnosticPlayerMessage(error.message)} " +
                         "causeChain=${diagnosticThrowableChain(error)}",
-                    error,
                 )
 
-                if (error.findCause<CloudflareDns.LookupFailure>() != null ||
-                    error.findCause<javax.net.ssl.SSLException>() != null
-                ) {
+                if (error.findCause<CloudflareDns.LookupFailure>() != null || error.hasPlaybackTlsFailure()) {
                     reportPlayerError(error)
                     return
                 }
@@ -3870,10 +3866,7 @@ private fun diagnosticPlayerMessage(value: String?): String =
 private fun diagnosticThrowableChain(value: Throwable): String =
     generateSequence(value) { it.cause }
         .take(6)
-        .joinToString(" -> ") { error ->
-            "${error.javaClass.simpleName}:${diagnosticPlayerMessage(error.message)}"
-        }
-        .let(::diagnosticPlayerMessage)
+        .joinToString(" -> ") { error -> error.javaClass.simpleName }
 
 internal class SubtitleRequestHeaderDataSourceFactory(
     private val upstreamFactory: DataSource.Factory,

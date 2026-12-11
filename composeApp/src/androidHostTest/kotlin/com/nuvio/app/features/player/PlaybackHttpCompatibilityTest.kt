@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.media3.datasource.DataSpec
 import com.nuvio.app.core.auth.findCause
 import java.io.IOException
+import java.net.InetAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
@@ -158,14 +159,21 @@ class PlaybackHttpCompatibilityTest {
     fun streamAddonTransportAllowsOnlyPersistentApprovalAndStillRequiresValidTls() {
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
         val trust = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val loopback = InetAddress.getByName("127.0.0.1")
         MockWebServer().use { secure ->
             secure.useHttps(HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(), false)
+            secure.start(loopback, 0)
             MockWebServer().use { cleartext ->
+                cleartext.start(loopback, 0)
                 for (mode in PlaybackHttpMode.entries) {
                     val config = PlaybackHttpConfiguration(mode)
                     PlaybackHttpScope(config, temporaryConsentAllowed = false, currentConfiguration = { config }).use { scope ->
-                        val endpoint = Request.Builder().url(secure.url("/stream/movie/fixture.json")).build()
-                        val base = PlayerPlaybackNetworking.addonStreamsClient(scope)
+                        val endpoint = Request.Builder().url(secure.url("/stream/movie/fixture.json")
+                            .newBuilder().host("localhost").build()).build()
+                        val base = PlayerPlaybackNetworking.addonStreamsClient(scope).newBuilder()
+                            .proxy(Proxy.NO_PROXY)
+                            .dns { listOf(loopback) }
+                            .build()
                         if (mode == PlaybackHttpMode.AlwaysAllow) {
                             assertFailsWith<SSLHandshakeException> { base.newCall(endpoint).execute().close() }
                         }

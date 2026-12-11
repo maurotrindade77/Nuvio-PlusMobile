@@ -60,6 +60,10 @@ internal suspend fun mpvNonHttpExplanationText(fileError: String?, logLine: Stri
 internal fun PlaybackException.findInvalidResponseCodeException(): HttpDataSource.InvalidResponseCodeException? =
     findCause<HttpDataSource.InvalidResponseCodeException>()
 
+internal fun Throwable.hasPlaybackTlsFailure(): Boolean = generateSequence(this) { it.cause }
+    .take(8)
+    .any { error -> error is SSLException || error.suppressedExceptions.any { it.findCause<SSLException>() != null } }
+
 internal fun MediaTransportFailure.label(): StringResource = when (this) {
     MediaTransportFailure.InsecureResource -> Res.string.player_error_http_resource_blocked
     MediaTransportFailure.InsecureRedirect -> Res.string.player_error_http_redirect_blocked
@@ -72,7 +76,7 @@ internal fun MediaTransportFailure.label(): StringResource = when (this) {
 /** The error screen text for an ExoPlayer failure. */
 @OptIn(UnstableApi::class)
 internal suspend fun PlaybackException.toDisplayMessage(): String {
-    if (findCause<SSLException>() != null) return getString(Res.string.player_error_tls_validation)
+    if (hasPlaybackTlsFailure()) return getString(Res.string.player_error_tls_validation)
     findCause<MediaTransportException>()?.let { return getString(it.reason.label()) }
     if (findCause<CloudflareDns.LookupFailure>() != null) {
         return getString(Res.string.dns_resolution_error)

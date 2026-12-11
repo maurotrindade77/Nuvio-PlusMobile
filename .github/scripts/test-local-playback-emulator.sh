@@ -2,7 +2,7 @@
 set -euo pipefail
 
 adb install --no-streaming androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
-adb install --no-streaming androidApp/build/outputs/apk/androidTest/full/debug/androidApp-full-debug-androidTest.apk
+adb install -t --no-streaming androidApp/build/outputs/apk/androidTest/full/debug/androidApp-full-debug-androidTest.apk
 runner=$(adb shell pm list instrumentation com.nuviodebug.com | sed -n 's/^instrumentation:\([^ ]*\).*$/\1/p' | tr -d '\r')
 test -n "$runner"
 classes=com.nuvio.android.SubtitlePlaybackTest,com.nuvio.android.MpvSurfaceTest

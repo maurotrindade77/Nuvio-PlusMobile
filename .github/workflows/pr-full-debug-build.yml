@@ -114,6 +114,8 @@ jobs:
 
       - name: Test Android navigation and networking
         if: env.RUN_ANDROID_REGRESSION_TESTS == 'true'
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: |
           set -o pipefail
           ./gradlew :composeApp:testAndroidHostTest \
@@ -182,7 +184,7 @@ jobs:
           PYTEST
 
       - name: Verify installed ARM64 reference and require its signing key
-        if: env.ARM64_FULL == 'true'
+        if: ${{ !cancelled() && env.ARM64_FULL == 'true' }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
         run: |
@@ -485,10 +487,16 @@ jobs:
           printf '%s\n' "$cli_dir/cmdline-tools/bin" >> "$GITHUB_PATH"
       - name: Assemble internal FullDebug playback tests
         run: |
-          ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest \
+          set -o pipefail
+          log="$RUNNER_TEMP/playback-build.log"
+          if ! ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest \
             -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
-            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain
+            -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain 2>&1 | tee "$log"; then
+            awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} (show && NF || /^e: /) && lines++ < 12' "$log" |
+              cut -c1-450 | sed 's/^/::error title=Playback test build::/'
+            exit 1
+          fi
           ./gradlew --stop
       - name: Exercise Media3 and MPV on Android 16
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2

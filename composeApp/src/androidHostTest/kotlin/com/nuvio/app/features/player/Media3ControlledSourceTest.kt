@@ -47,7 +47,12 @@ class Media3ControlledSourceTest {
         val uri = Uri.parse("https://example.test/media")
         assertEquals(MimeTypes.APPLICATION_MPD, ManifestPrefix.read(("\uFEFF" + dash).byteInputStream()))
         assertEquals(1, DashManifestParser().parse(uri, ("\uFEFF" + dash).byteInputStream()).periodCount)
+        val extendedDash = dash.replace("<!-- fixture -->", "<?fixture settings?>\n<!DOCTYPE MPD [<!ELEMENT MPD ANY>]>")
+        assertEquals(MimeTypes.APPLICATION_MPD, ManifestPrefix.read(extendedDash.byteInputStream()))
+        assertEquals(1, DashManifestParser().parse(uri, extendedDash.byteInputStream()).periodCount)
         assertNull(ManifestPrefix.read("<!DOCTYPE MPD SYSTEM 'https://example.test/dtd'><MPD/>".byteInputStream()))
+        assertNull(ManifestPrefix.read("<!DOCTYPE MPD [<!ENTITY t SYSTEM 'file:///private'>]><MPD/>".byteInputStream()))
+        assertNull(ManifestPrefix.read("<?fixture settings?><MPD type=\"static\"".byteInputStream()))
 
         MockWebServer().use { server ->
             server.enqueue(MockResponse().addHeader("Content-Type", "application/octet-stream"))

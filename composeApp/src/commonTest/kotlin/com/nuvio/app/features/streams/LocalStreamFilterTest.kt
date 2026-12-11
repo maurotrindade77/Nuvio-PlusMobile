@@ -38,4 +38,16 @@ class LocalStreamFilterTest {
         assertEquals(1, values.count(dubbed1080::matches))
         assertEquals(4, values.count(LocalStreamFilter()::matches))
     }
+
+    @Test
+    fun filenameAndAudioMarkersIgnoreUrlsNegationsAndSubtitleLabels() {
+        val stream = StreamItem(
+            title = "Áudio: PT-BR | Legendas: EN-US | Não dublado https://example.test/4k/english",
+            addonName = "Fixture", addonId = "fixture",
+            behaviorHints = StreamBehaviorHints(filename = "episode.1920x1080.mkv"),
+        )
+        assertEquals(setOf("pt"), stream.filterValues().audio)
+        assertEquals("1080p", stream.filterValues().resolution)
+        assertEquals("?", stream.copy(description = "720p").filterValues().resolution)
+    }
 }

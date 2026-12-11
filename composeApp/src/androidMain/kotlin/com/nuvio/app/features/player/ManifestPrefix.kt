@@ -16,7 +16,10 @@ import kotlin.coroutines.resumeWithException
 internal object ManifestPrefix {
     const val MAX_BYTES = 8 * 1024
 
-    private val dash = Regex("""\A\s*(?:<\?xml\s[^?]*\?>\s*)?(?:<!--.*?-->\s*)*<MPD(?=[\s>/])""", RegexOption.DOT_MATCHES_ALL)
+    private val dashPreamble = Regex("""\A\s*(?:(?:<!--.*?-->|<\?[a-zA-Z_:][\w.:-]*(?:\s[^?]*)?\?>)\s*)*""", RegexOption.DOT_MATCHES_ALL)
+    private val internalDoctype = Regex("""\A<!DOCTYPE\s+MPD\s*(?:\[([^\]]*)\]\s*)?>\s*""")
+    private val unsafeDeclarations = Regex("""<!ENTITY|\bSYSTEM\b|\bPUBLIC\b|%""")
+    private val dashRoot = Regex("""\A<MPD(?=[\s>/])(?:[^<>"']++|"[^"]*"|'[^']*')*>""")
     private val hlsTag = Regex("""(?m)^#EXT-X-(?:STREAM-INF:|I-FRAME-STREAM-INF:|MEDIA:|TARGETDURATION:|PART-INF:|MEDIA-SEQUENCE:)""")
 
     fun read(input: InputStream): String? {
@@ -28,12 +31,23 @@ internal object ManifestPrefix {
             read += count
             if ((0 until read).any { prefix[it] == 0.toByte() }) return null
             val text = prefix.decodeToString(endIndex = read).removePrefix("\uFEFF")
-            if (dash.containsMatchIn(text)) return MimeTypes.APPLICATION_MPD
+            if (isDash(text)) return MimeTypes.APPLICATION_MPD
             if (text.lineSequence().firstOrNull()?.trimEnd() == "#EXTM3U" && hlsTag.containsMatchIn(text)) {
                 return MimeTypes.APPLICATION_M3U8
             }
         }
         return null
+    }
+
+    private fun isDash(text: String): Boolean {
+        var tail = text.drop(dashPreamble.find(text)?.value.orEmpty().length)
+        if (tail.startsWith("<!DOCTYPE")) {
+            val declaration = internalDoctype.find(tail) ?: return false
+            if (unsafeDeclarations.containsMatchIn(declaration.groupValues[1])) return false
+            tail = tail.drop(declaration.value.length)
+            tail = tail.drop(dashPreamble.find(tail)?.value.orEmpty().length)
+        }
+        return dashRoot.containsMatchIn(tail)
     }
 }
 

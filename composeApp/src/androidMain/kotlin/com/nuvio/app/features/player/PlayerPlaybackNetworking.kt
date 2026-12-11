@@ -206,6 +206,14 @@ private val publicRequestHeaders = setOf(
 
 internal fun isPublicMediaHeader(name: String): Boolean = name.lowercase() in publicRequestHeaders
 
+/** mpv applies this list globally, including redirects and unrelated external tracks.
+ * The native interface has no request-origin hook, so it must never hold private headers. */
+internal fun nativeMpvHeaders(headers: Map<String, String>): Map<String, String> =
+    headers.filter { (name, value) ->
+        isPublicMediaHeader(name) && !name.equals("Range", ignoreCase = true) &&
+            value.none { it == '\r' || it == '\n' || it == '\u0000' }
+    }
+
 private fun Request.publicHeadersOnly(): Request = newBuilder().apply {
     for (name in headers.names()) {
         if (!isPublicMediaHeader(name)) removeHeader(name)

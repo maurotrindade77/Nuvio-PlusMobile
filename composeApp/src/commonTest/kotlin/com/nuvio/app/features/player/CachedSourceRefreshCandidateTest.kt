@@ -39,6 +39,14 @@ class CachedSourceRefreshCandidateTest {
     }
 
     @Test
+    fun fragmentOnlyChangeCannotHideTheOnlyFreshRelease() {
+        val replay = StreamItem(name = "4K", url = "$failedUrl#new", addonName = "Torrents", addonId = "addon:torrents")
+        val fresh = replay.copy(url = "https://cdn.example.com/new")
+        assertNull(find(listOf(replay), canResolveDebrid = { false }))
+        assertEquals(fresh, find(listOf(replay, fresh), canResolveDebrid = { false }))
+    }
+
+    @Test
     fun sameTorrentWinsOverAnotherStreamWithTheSameName() {
         val other = StreamItem(name = "4K", infoHash = "other", addonName = "Torrents", addonId = "addon:torrents")
         val same = StreamItem(

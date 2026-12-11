@@ -421,7 +421,7 @@ private fun ExoPlayerSurface(
         }
         val media = if (
             !useVodCacheForSource(
-                vodCacheEnabled = playerSettings.vodCacheEnabled,
+                vodCacheEnabled = playerSettings.vodCacheEnabled && cacheableProgressiveSource(sourceUrl, mimeType),
                 youtubeChunked = useYoutubeChunkedPlayback,
                 adaptive = adaptive,
                 loopback = loopbackSource,
@@ -661,13 +661,7 @@ private fun ExoPlayerSurface(
 
     fun dispatchExoPlayerSnapshot() {
         if (!httpScope.isCurrent) return
-        liveRecovery.observe(exoPlayer)
-        val rawSnapshot = exoPlayer.snapshot()
-        val snapshot = if (liveRecovery.endedAfterShortReplacement(exoPlayer)) {
-            rawSnapshot.copy(isEnded = false, isLive = true, liveInterrupted = true)
-        } else {
-            vodContinuity.observe(rawSnapshot)
-        }
+        val snapshot = liveRecovery.snapshot(exoPlayer, exoPlayer.snapshot(), vodContinuity)
         httpResume.configuration = httpConfiguration
         httpResume.positionMs = snapshot.positionMs
         httpResume.live = snapshot.isLive
@@ -842,7 +836,7 @@ private fun ExoPlayerSurface(
             exoPlayer.pause()
         }
         PlayerPictureInPictureManager.registerTogglePlaybackCallback {
-            if (exoPlayer.isPlaying) {
+            if (exoPlayer.playWhenReady) {
                 exoPlayer.pause()
             } else {
                 if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
@@ -936,31 +930,39 @@ private fun ExoPlayerSurface(
                 val durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 val failure = error.toPlaybackSourceFailure()
                 if (networkRepairJob?.isActive == true) return
-                if (!exoPlayer.isCurrentMediaItemLive && failure == PlaybackSourceFailure.ConnectionInterrupted &&
-                    !isLocalFileSource && !isLoopbackPlaybackSource(sourceUrl)
+                if (failure == PlaybackSourceFailure.ConnectionInterrupted && !isLocalFileSource &&
+                    !isLanPlaybackSource(sourceUrl) && !AppDns.internetValidated.value
                 ) {
-                    val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-                    if (connectivity != null && connectivity.activeNetwork == null) {
-                        val failedAttempt = playbackDiagnostics.attempt
-                        networkRepairJob = coroutineScope.launch {
-                            val online = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
-                                AppDns.networkChanges.first { connectivity.activeNetwork != null }
-                                true
-                            } == true
-                            if (playbackDiagnostics.attempt != failedAttempt || exoPlayer.playerError !== error) return@launch
-                            if (online && stallSession.onFailure(
-                                    failure,
-                                    exoPlayer.currentPosition.coerceAtLeast(0L),
-                                    exoPlayer.duration.coerceAtLeast(0L),
-                                )
-                            ) {
-                                reopenStalledSource("network restored")
-                            } else {
-                                reportPlayerError(error)
-                            }
+                    val live = exoPlayer.isCurrentMediaItemLive
+                    val failedAttempt = playbackDiagnostics.attempt
+                    networkRepairJob = coroutineScope.launch {
+                        val online = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                            AppDns.internetValidated.first { it }
+                            true
+                        } == true
+                        if (!httpScope.isCurrent || playbackDiagnostics.attempt != failedAttempt ||
+                            exoPlayer.playerError !== error || retryAfter.remainingMs() > 0L
+                        ) return@launch
+                        if (live) {
+                            if (online && liveRecovery.reconnect(exoPlayer)) {
+                                recordExoEvent(PlaybackTraceEvent.RECOVERY)
+                                liveTrace.event(LiveTraceEvent.Recovery)
+                                latestOnError.value(null)
+                            } else reportPlayerError(error)
+                            return@launch
                         }
-                        return
+                        if (online && stallSession.onFailure(
+                                failure,
+                                exoPlayer.currentPosition.coerceAtLeast(0L),
+                                exoPlayer.duration.coerceAtLeast(0L),
+                            )
+                        ) {
+                            reopenStalledSource("network restored")
+                        } else {
+                            reportPlayerError(error)
+                        }
                     }
+                    return
                 }
                 if (!exoPlayer.isCurrentMediaItemLive &&
                     stallSession.onFailure(
@@ -1625,15 +1627,16 @@ private fun ExoPlayerSurface(
 
     LaunchedEffect(exoPlayer) {
         val monitorRemoteVod = !isLocalFileSource && !isLoopbackPlaybackSource(sourceUrl)
-        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val needsInternet = !isLocalFileSource && !isLanPlaybackSource(sourceUrl)
         var networkGeneration = Long.MIN_VALUE
         var networkAvailable = false
         while (isActive) {
             dispatchExoPlayerSnapshot()
             val currentNetwork = AppDns.networkChanges.value
-            if (currentNetwork != networkGeneration) {
+            val available = !needsInternet || AppDns.internetValidated.value
+            if (currentNetwork != networkGeneration || available != networkAvailable) {
                 networkGeneration = currentNetwork
-                networkAvailable = connectivity == null || connectivity.activeNetwork != null
+                networkAvailable = available
                 stallSession.resetStallTimer()
                 liveRecovery.resetWatchdog()
             }
@@ -2041,7 +2044,7 @@ private fun LibmpvPlayerSurface(
         PlayerPictureInPictureManager.registerTogglePlaybackCallback {
             coroutineScope.launch {
                 val snapshot = view.snapshot()
-                if (snapshot.isPlaying) {
+                if (!mpvPaused.get()) {
                     view.setPaused(true)
                 } else {
                     if (snapshot.isEnded) {
@@ -2382,6 +2385,11 @@ private class NuvioLibmpvView(
         startupIdle = false
         startupCacheSeconds = 0.0
         startupAttempt.incrementAndGet()
+        // libavformat has no per-hop consent callback in the bundled mpv bindings.
+        // Restrict both AVIO and nested playlist loads, even in Always mode.
+        val restriction = if (sourceUrl.startsWith("https://", ignoreCase = true)) "protocol_blacklist=http" else ""
+        mpv.setPropertyString("stream-lavf-o", restriction).logIfMpvError("stream-lavf-o")
+        mpv.setPropertyString("demuxer-lavf-o", restriction).logIfMpvError("demuxer-lavf-o")
         applyRequestHeadersNow(currentRequestHeaders)
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
@@ -2893,11 +2901,10 @@ private class NuvioLibmpvView(
     }
 
     private fun applyRequestHeadersNow(headers: Map<String, String>) {
-        val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
-        if (!userAgent.isNullOrBlank()) {
-            mpv.setPropertyString("user-agent", userAgent)
-        }
-        val serialized = headers
+        val public = nativeMpvHeaders(headers)
+        val userAgent = public.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+        mpv.setPropertyString("user-agent", userAgent ?: PlayerPlaybackNetworking.DEFAULT_USER_AGENT)
+        val serialized = public
             .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
             .map { (key, value) -> "${key}: ${value.replace(",", "\\,")}" }
             .joinToString(",")
@@ -3864,6 +3871,16 @@ private fun diagnosticPlaybackSource(value: String): String = runCatching {
     val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
     "scheme=${uri.scheme ?: "none"},host=${host.ifBlank { "none" }},port=${uri.port},loopback=$isLoopback"
 }.getOrDefault("unparseable")
+
+internal fun isLanPlaybackSource(value: String): Boolean {
+    val host = Uri.parse(value).host?.lowercase()?.removeSurrounding("[", "]") ?: return false
+    if (host == "localhost" || host == "::1" || host.endsWith(".local")) return true
+    if (':' in host) return host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")
+    val parts = host.split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return false }
+    return parts.size == 4 && (parts[0] == 127 || parts[0] == 10 ||
+        parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31 ||
+        parts[0] == 169 && parts[1] == 254)
+}
 
 private fun isLoopbackPlaybackSource(value: String): Boolean = runCatching {
     when (Uri.parse(value).host.orEmpty().lowercase()) {

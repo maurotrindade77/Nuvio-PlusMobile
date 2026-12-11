@@ -13,6 +13,19 @@ fun computeAirDateBadgeText(
     releasedIso: String?,
     todayIsoDate: String,
 ): String? {
+    val daysUntil = pendingAirDateDays(releasedIso ?: return null, todayIsoDate) ?: return null
+    return when {
+        daysUntil == 0 -> stringResource(Res.string.cw_airs_today)
+        daysUntil == 1 -> stringResource(Res.string.cw_airs_tomorrow)
+        daysUntil in 2..7 -> pluralStringResource(Res.plurals.cw_airs_in_days, daysUntil, daysUntil)
+        else -> {
+            val formattedDate = formatShortReleaseDate(releasedIso, todayIsoDate)
+            stringResource(Res.string.cw_airs_date, formattedDate)
+        }
+    }
+}
+
+internal fun pendingAirDateDays(releasedIso: String?, todayIsoDate: String): Int? {
     if (releasedIso.isNullOrBlank() || todayIsoDate.isBlank()) {
         return null
     }
@@ -27,16 +40,7 @@ fun computeAirDateBadgeText(
         releasedDate = releasedIso,
     ) ?: return null
 
-    return when {
-        daysUntil < 0 -> null
-        daysUntil == 0 -> stringResource(Res.string.cw_airs_today)
-        daysUntil == 1 -> stringResource(Res.string.cw_airs_tomorrow)
-        daysUntil in 2..7 -> pluralStringResource(Res.plurals.cw_airs_in_days, daysUntil, daysUntil)
-        else -> {
-            val formattedDate = formatShortReleaseDate(releasedIso, todayIsoDate)
-            stringResource(Res.string.cw_airs_date, formattedDate)
-        }
-    }
+    return daysUntil.takeIf { it >= 0 }
 }
 
 fun parseReleaseDateToEpochMs(raw: String?): Long? {

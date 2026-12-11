@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Looper
 import android.os.SystemClock
 import java.net.HttpURLConnection
@@ -148,6 +149,9 @@ internal object AppDns {
     val requestedCloudflare = preference.asStateFlow()
     private val networkChangeCounter = MutableStateFlow(0L)
     val networkChanges = networkChangeCounter.asStateFlow()
+    // A transport can regain Internet access without changing its network or DNS generation.
+    private val validated = MutableStateFlow(true)
+    val internetValidated = validated.asStateFlow()
     val activeCloudflare get() = session.cloudflareEnabled
     val diagnostic get() = session.diagnostic.snapshots
 
@@ -170,6 +174,8 @@ internal object AppDns {
         val enabled = preferences.getBoolean(KEY, false)
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val initialNetwork = connectivity?.activeNetwork
+        validated.value = connectivity == null || (initialNetwork != null &&
+            connectivity.getNetworkCapabilities(initialNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
         val current = Session(
             enabled,
             createResolver = createResolver,
@@ -193,6 +199,7 @@ internal object AppDns {
             override fun onAvailable(network: Network) {
                 if (this.network == network) return
                 this.network = network
+                if (current === session) validated.value = false
                 link = null
                 changed()
             }
@@ -200,8 +207,14 @@ internal object AppDns {
             override fun onLost(network: Network) {
                 if (this.network != network) return
                 this.network = null
+                if (current === session) validated.value = false
                 link = null
                 changed(available = false)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (current !== session || network != this.network) return
+                validated.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {

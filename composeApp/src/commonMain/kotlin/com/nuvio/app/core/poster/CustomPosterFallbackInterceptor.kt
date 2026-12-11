@@ -11,6 +11,7 @@ import coil3.request.ErrorResult
 class CustomPosterFallbackInterceptor : Interceptor {
 
     companion object {
+        internal const val CARD_SIZE_KEY = "cw_dimensions"
         const val FALLBACK_URL_KEY = "custom_poster_fallback_url"
     }
 
@@ -25,7 +26,9 @@ class CustomPosterFallbackInterceptor : Interceptor {
             if (!fallbackUrl.isNullOrBlank()) {
                 val fallbackRequest = chain.request.newBuilder()
                     .data(fallbackUrl)
-                    .memoryCacheKeyExtras(extras - FALLBACK_URL_KEY)
+                    // The prefetch and the visible card share the decoded fallback in memory.
+                    // The disk cache still follows the URL that actually succeeded.
+                    .memoryCacheKeyExtras(if (CARD_SIZE_KEY in extras) extras else extras - FALLBACK_URL_KEY)
                     .build()
                 return chain.withRequest(fallbackRequest).proceed()
             }

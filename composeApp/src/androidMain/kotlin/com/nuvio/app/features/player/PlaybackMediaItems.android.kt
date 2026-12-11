@@ -13,6 +13,12 @@ import java.net.URLDecoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
+/** A generic URL can still turn out to be a playlist after sniffing. */
+internal fun cacheableProgressiveSource(url: String, mime: String?): Boolean {
+    if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return false
+    return mime?.startsWith("video/") == true || mime?.startsWith("audio/") == true
+}
+
 internal fun playbackMediaItemFromUrl(
     url: String,
     responseHeaders: Map<String, String> = emptyMap(),

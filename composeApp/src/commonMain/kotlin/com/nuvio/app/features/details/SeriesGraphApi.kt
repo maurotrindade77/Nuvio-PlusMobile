@@ -2,6 +2,7 @@ package com.nuvio.app.features.details
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -61,6 +62,7 @@ private suspend fun requestSeasonRatings(
         }
         seriesGraphJson.decodeFromString<List<SeriesGraphSeasonRatingsDto>>(response.body)
     }.onFailure { error ->
-        seriesGraphLog.w(error) { "Season ratings request failed for $showId" }
+        if (error is CancellationException) throw error
+        seriesGraphLog.w { "Season ratings request failed" }
     }.getOrDefault(emptyList())
 }

@@ -253,7 +253,7 @@ fun DetailSeriesContent(
                                     video = episode,
                                     fallbackImage = meta.background ?: meta.poster,
                                     progressEntry = progressByVideoId[episodeVideoId],
-                                    imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
+                                    imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] },
                                     isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                                         WatchingState.isEpisodeWatched(
                                             watchedKeys = watchedKeys,
@@ -338,7 +338,7 @@ internal fun DetailSeriesListEpisode(
             video = episode,
             fallbackImage = meta.background ?: meta.poster,
             progressEntry = progressByVideoId[episodeVideoId],
-            imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
+            imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] },
             isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                 WatchingState.isEpisodeWatched(
                     watchedKeys = watchedKeys,
@@ -760,7 +760,7 @@ private fun EpisodeHorizontalRow(
                 video = episode,
                 fallbackImage = fallbackImage,
                 progressEntry = progressByVideoId[episodeVideoId],
-                imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
+                imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] },
                 isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                     WatchingState.isEpisodeWatched(
                         watchedKeys = watchedKeys,
@@ -793,8 +793,8 @@ private fun EpisodeHorizontalCard(
     onLongPress: (() -> Unit)? = null,
 ) {
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
-    val ratingLabel = remember(imdbRating, episodeRatingsVisibility, isWatched) {
-        imdbRating?.takeIf { it > 0.0 && episodeRatingsVisibility.showRating(isWatched) }
+    val ratingLabel = remember(imdbRating, video.rating, episodeRatingsVisibility, isWatched) {
+        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && episodeRatingsVisibility.showRating(isWatched) }
             ?.let(::formatEpisodeRating)
     }
     val formattedDate = remember(video.released) { video.released?.let { formatCompactReleaseDate(it) } }
@@ -929,7 +929,8 @@ private fun EpisodeHorizontalCard(
                         )
                     }
                     ratingLabel?.let { rating ->
-                        ImdbEpisodeRatingBadge(
+                        EpisodeRatingBadge(
+                            fromAddon = imdbRating == null && !com.nuvio.app.isIos,
                             rating = rating,
                             logoWidth = metrics.imdbLogoWidth,
                             logoHeight = metrics.imdbLogoHeight,
@@ -1128,7 +1129,8 @@ private fun EpisodeCodeBadge(
 }
 
 @Composable
-private fun ImdbEpisodeRatingBadge(
+private fun EpisodeRatingBadge(
+    fromAddon: Boolean,
     rating: String,
     logoWidth: Dp,
     logoHeight: Dp,
@@ -1138,7 +1140,7 @@ private fun ImdbEpisodeRatingBadge(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (AppFeaturePolicy.imdbRatingLogoEnabled) {
+        if (!fromAddon && AppFeaturePolicy.imdbRatingLogoEnabled) {
             Image(
                 painter = painterResource(Res.drawable.rating_imdb),
                 contentDescription = stringResource(Res.string.source_imdb),
@@ -1149,7 +1151,7 @@ private fun ImdbEpisodeRatingBadge(
             )
         } else {
             Text(
-                text = stringResource(Res.string.source_imdb),
+                text = stringResource(if (fromAddon) Res.string.generic_addon else Res.string.source_imdb),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = textSize,
                     fontWeight = FontWeight.SemiBold,
@@ -1188,8 +1190,8 @@ private fun EpisodeListCard(
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
-    val ratingLabel = remember(imdbRating, episodeRatingsVisibility, isWatched) {
-        imdbRating?.takeIf { it > 0.0 && episodeRatingsVisibility.showRating(isWatched) }
+    val ratingLabel = remember(imdbRating, video.rating, episodeRatingsVisibility, isWatched) {
+        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && episodeRatingsVisibility.showRating(isWatched) }
             ?.let(::formatEpisodeRating)
     }
     val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
@@ -1317,7 +1319,8 @@ private fun EpisodeListCard(
                             )
                         }
                         ratingLabel?.let { rating ->
-                            ImdbEpisodeRatingBadge(
+                            EpisodeRatingBadge(
+                                fromAddon = imdbRating == null && !com.nuvio.app.isIos,
                                 rating = rating,
                                 logoWidth = 24.dp,
                                 logoHeight = 12.dp,

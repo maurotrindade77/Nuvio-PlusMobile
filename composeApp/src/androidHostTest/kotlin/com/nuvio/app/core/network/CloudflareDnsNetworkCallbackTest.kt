@@ -1,9 +1,12 @@
 package com.nuvio.app.core.network
 
 import android.app.Application
+import io.mockk.every
+import io.mockk.mockk
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import java.net.UnknownHostException
 import java.time.Duration
@@ -84,10 +87,26 @@ class CloudflareDnsNetworkCallbackTest {
         try {
             callback.onAvailable(oldNetwork)
             callback.onAvailable(newNetwork)
+            fun capabilities(validated: Boolean) = mockk<NetworkCapabilities> {
+                every { hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } returns validated
+            }
+            val online = capabilities(true)
+            val offline = capabilities(false)
+            callback.onCapabilitiesChanged(newNetwork, offline)
+            callback.onCapabilitiesChanged(oldNetwork, online)
+            assertEquals(false, AppDns.internetValidated.value)
+            val generation = AppDns.networkChanges.value
+            callback.onCapabilitiesChanged(newNetwork, online)
+            assertEquals(true, AppDns.internetValidated.value)
+            callback.onCapabilitiesChanged(newNetwork, offline)
+            assertEquals(false, AppDns.internetValidated.value)
+            callback.onCapabilitiesChanged(newNetwork, online)
+            assertEquals(generation, AppDns.networkChanges.value)
             AppDns.test()
             assertTrue(started.await(2, TimeUnit.SECONDS))
             previous.onAvailable(oldNetwork)
             callback.onLost(oldNetwork)
+            assertTrue(AppDns.internetValidated.value)
             callback.onLinkPropertiesChanged(oldNetwork, LinkProperties())
             assertEquals(DnsDiagnostic.Phase.RUNNING, AppDns.diagnostic.value.phase)
             val first = LinkProperties().apply { interfaceName = "first" }

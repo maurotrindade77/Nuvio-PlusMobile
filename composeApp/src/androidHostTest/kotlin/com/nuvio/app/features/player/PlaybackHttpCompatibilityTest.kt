@@ -31,6 +31,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class PlaybackHttpCompatibilityTest {
     @Test
+    fun mpvGlobalHeadersCannotCarryCredentialsBetweenOriginsOrIntoSubtitles() {
+        val safe = mapOf("User-Agent" to "Fixture", "Accept" to "video/*")
+        val secrets = mapOf(
+            "aUtHoRiZaTiOn" to "secret", "Cookie" to "private", "X-Provider" to "private",
+            "Referer" to "private", "Origin" to "private", "Range" to "bytes=0-",
+            "Accept-Language" to "en\r\nCookie: private",
+        )
+        assertEquals(safe, nativeMpvHeaders(safe + secrets))
+    }
+
+    @Test
     fun redirectsFailClosedAndAlwaysAllowPreservesRangeWithoutForwardingOriginSecrets() {
         for (mode in PlaybackHttpMode.entries) {
             MockWebServer().use { origin ->

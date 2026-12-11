@@ -12,6 +12,15 @@ import kotlin.test.assertNull
 @Config(sdk = [34])
 class PlaybackDashMimeTest {
     @Test
+    fun progressiveCacheExcludesLocalAndGenericSources() {
+        for (url in listOf("file:///movie.mp4", "content://fixture/movie", "rtsp://fixture/movie")) {
+            kotlin.test.assertFalse(cacheableProgressiveSource(url, "video/mp4"))
+        }
+        kotlin.test.assertFalse(cacheableProgressiveSource("https://fixture/unknown", null))
+        kotlin.test.assertTrue(cacheableProgressiveSource("https://fixture/movie", "video/x-matroska"))
+    }
+
+    @Test
     fun percentEncodedDashMimeHintsConfigureDashWithoutChangingTheUrl() {
         for (key in listOf("format", "mime", "mime_type", "content_type", "type")) {
             val url = "https://example.com/playback?$key=application%2Fdash%2Bxml"

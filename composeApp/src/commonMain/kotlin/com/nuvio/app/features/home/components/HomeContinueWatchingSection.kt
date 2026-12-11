@@ -47,6 +47,17 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.size.Scale
+import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
+import com.nuvio.app.isIos
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import com.nuvio.app.core.ui.DisintegratingContainer
 import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -222,25 +233,64 @@ private fun ContinueWatchingItem.continueWatchingCardArtworkUrl(
     )
 }
 
+private fun ContinueWatchingItem.prefersNextBackdrop(): Boolean =
+    isNextUp && !isReleaseAlert && progressFraction <= 0f && seasonNumber != null && episodeNumber != null &&
+        com.nuvio.app.features.watchprogress.pendingAirDateDays(released, CurrentDateProvider.todayIsoDate()) != null
+
 private fun firstNonBlank(vararg values: String?): String? =
     values.firstOrNull { value -> !value.isNullOrBlank() }?.trim()
 
 private fun ContinueWatchingItem.fallbackUrlForArtwork(artworkUrl: String?): String? {
     if (artworkUrl.isNullOrBlank()) return null
     val trimmed = artworkUrl.trim()
+    if (!isIos && trimmed == episodeThumbnail?.trim()) {
+        return listOf(background, poster, rawBackgroundUrl, rawPosterUrl, imageUrl)
+            .firstOrNull { !it.isNullOrBlank() && it.trim() != trimmed }
+    }
     if (trimmed == poster?.trim() && !rawPosterUrl.isNullOrBlank() && rawPosterUrl != poster) return rawPosterUrl
     if (trimmed == background?.trim() && !rawBackgroundUrl.isNullOrBlank() && rawBackgroundUrl != background) return rawBackgroundUrl
     return null
 }
 
+// Android sets this once at startup. Do not speculate on low-RAM devices.
+internal var prefetchContinueWatching = false
+
+internal fun continueWatchingRequest(
+    context: PlatformContext,
+    url: String,
+    fallback: String?,
+    width: Int,
+    height: Int,
+    fit: Boolean,
+): ImageRequest {
+    val scale = if (fit) Scale.FIT else Scale.FILL
+    val extras = buildMap {
+        put(CustomPosterFallbackInterceptor.CARD_SIZE_KEY, "${width}x${height}:$scale")
+        if (!fallback.isNullOrBlank() && fallback != url) {
+            put(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY, fallback)
+        }
+    }
+    // Blur is a draw modifier, not a bitmap transformation.
+    return ImageRequest.Builder(context).data(url).size(width, height).scale(scale)
+        .apply { if (url.startsWith("http")) memoryCacheKey("cw:$url") }
+        .memoryCacheKeyExtras(extras).build()
+}
+
 @Composable
 private fun continuewatchingImageModel(
+    width: Dp,
+    height: Dp,
+    fit: Boolean,
     imageUrl: String?,
     fallbackUrl: String?,
 ): Any? {
     val platformContext = coil3.compose.LocalPlatformContext.current
-    return remember(imageUrl, fallbackUrl, platformContext) {
+    val density = LocalDensity.current
+    return remember(imageUrl, fallbackUrl, platformContext, density, width, height, fit) {
         if (imageUrl.isNullOrBlank()) return@remember imageUrl
+        if (!isIos) return@remember with(density) {
+            continueWatchingRequest(platformContext, imageUrl, fallbackUrl, width.roundToPx(), height.roundToPx(), fit)
+        }
         if (!fallbackUrl.isNullOrBlank() && fallbackUrl != imageUrl) {
             coil3.request.ImageRequest.Builder(platformContext)
                 .data(imageUrl)
@@ -344,6 +394,40 @@ private fun HomeContinueWatchingSectionContent(
             )
         }
         val displayEntries = disintegration.sync(dataSourceKey, items, disintegrationRequest)
+
+        if (prefetchContinueWatching) {
+            val density = LocalDensity.current
+            val context = coil3.compose.LocalPlatformContext.current
+            val baseWidth = rememberPosterCardStyleUiState().widthDp
+            LaunchedEffect(listState, displayEntries, style, layout, useEpisodeThumbnails, density, baseWidth) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }.collectLatest { last ->
+                    if (last == null) return@collectLatest
+                    val item = displayEntries.getOrNull(last + 1)?.item ?: return@collectLatest
+                    delay(250) // Skip intermediate cards while the user flings the row.
+                    val (url, width, height) = when (style) {
+                        ContinueWatchingSectionStyle.Card -> Triple(
+                            item.continueWatchingCardArtworkUrl(useEpisodeThumbnails, item.prefersNextBackdrop()),
+                            continueWatchingLandscapeCardWidth(baseWidth), continueWatchingLandscapeCardHeight(baseWidth),
+                        )
+                        ContinueWatchingSectionStyle.Wide -> Triple(
+                            item.continueWatchingArtworkUrl(useEpisodeThumbnails),
+                            layout.widePosterStripWidth, layout.wideCardHeight,
+                        )
+                        ContinueWatchingSectionStyle.Poster -> Triple(
+                            item.continueWatchingPosterArtworkUrl(useEpisodeThumbnails),
+                            layout.posterCardWidth, layout.posterCardHeight,
+                        )
+                    }
+                    val primary = cloudLibraryDisplayArtworkUrl(url) ?: return@collectLatest
+                    if (!primary.startsWith("https://") && !primary.startsWith("http://")) return@collectLatest
+                    val request = with(density) {
+                        continueWatchingRequest(context, primary, item.fallbackUrlForArtwork(url),
+                            width.roundToPx(), height.roundToPx(), style != ContinueWatchingSectionStyle.Card && item.isCloudLibraryItem())
+                    }
+                    SingletonImageLoader.get(context).execute(request)
+                }
+            }
+        }
 
         NuvioShelfSection(
             title = title ?: stringResource(Res.string.compose_settings_page_continue_watching),
@@ -729,6 +813,9 @@ private fun ContinueWatchingCard(
         if (imageUrl != null) {
             val cwFallbackUrl = item.fallbackUrlForArtwork(imageUrl)
             val cwImageModel = continuewatchingImageModel(
+                width = cardMetrics.width,
+                height = continueWatchingLandscapeCardHeight(posterCardStyle.widthDp),
+                fit = false,
                 imageUrl = cloudLibraryDisplayArtworkUrl(imageUrl),
                 fallbackUrl = cwFallbackUrl,
             )
@@ -921,6 +1008,7 @@ private fun ContinueWatchingWideCard(
         ArtworkPanel(
             imageUrl = artworkUrl,
             width = layout.widePosterStripWidth,
+            height = layout.wideCardHeight,
             blurred = shouldBlurArtwork,
             fallbackUrl = item.fallbackUrlForArtwork(artworkUrl),
             contentScale = if (item.isCloudLibraryItem()) ContentScale.Fit else ContentScale.Crop,
@@ -1059,6 +1147,9 @@ private fun ContinueWatchingPosterCard(
             if (imageUrl != null) {
                 val cwFallbackUrl = item.fallbackUrlForArtwork(imageUrl)
                 val cwImageModel = continuewatchingImageModel(
+                    width = layout.posterCardWidth,
+                    height = layout.posterCardHeight,
+                    fit = item.isCloudLibraryItem(),
                     imageUrl = cloudLibraryDisplayArtworkUrl(imageUrl),
                     fallbackUrl = cwFallbackUrl,
                 )
@@ -1159,6 +1250,7 @@ private fun ContinueWatchingPosterCard(
 private fun ArtworkPanel(
     imageUrl: String?,
     width: Dp,
+    height: Dp,
     blurred: Boolean = false,
     fallbackUrl: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
@@ -1171,6 +1263,9 @@ private fun ArtworkPanel(
     ) {
         if (imageUrl != null) {
             val artworkModel = continuewatchingImageModel(
+                width = width,
+                height = height,
+                fit = contentScale == ContentScale.Fit,
                 imageUrl = cloudLibraryDisplayArtworkUrl(imageUrl),
                 fallbackUrl = fallbackUrl,
             )

@@ -12,7 +12,7 @@ printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsag
 openssl x509 -req -in "$fixture/server.csr" -CA "$resources/raw/fixture_ca.pem" -CAkey "$fixture/ca.key" \
     -days 1 -set_serial 1 -extfile "$fixture/server.ext" -out "$fixture/server.pem"
 openssl verify -verify_hostname localhost -CAfile "$resources/raw/fixture_ca.pem" "$fixture/server.pem"
-sed '/<\/network-security-config>/i\    <domain-config cleartextTrafficPermitted="true"><domain>localhost</domain><trust-anchors><certificates src="@raw/fixture_ca"/></trust-anchors></domain-config>' \
+sed '/<\/network-security-config>/i\    <domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">localhost</domain><trust-anchors><certificates src="@raw/fixture_ca"/></trust-anchors></domain-config>' \
     composeApp/src/androidMain/res/xml/network_security_config.xml > "$resources/xml/network_security_config.xml"
 cd "$fixture"
 openssl rand 16 > media.key
@@ -21,6 +21,15 @@ ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 \
     -f lavfi -i sine=frequency=440:sample_rate=48000 -t 22 -c:v libx264 -preset ultrafast \
     -pix_fmt yuv420p -g 48 -sc_threshold 0 -c:a aac -f hls -hls_time 2 -hls_list_size 0 \
     -hls_flags single_file -hls_key_info_file key.info media.m3u8
+ffmpeg -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=48000 -t 22 -c:a aac \
+    -f hls -hls_time 2 -hls_list_size 0 -hls_flags single_file -hls_key_info_file key.info audio.m3u8
 grep -q '^#EXT-X-BYTERANGE:' media.m3u8
 grep -q '^#EXT-X-KEY:METHOD=AES-128' media.m3u8
 ffmpeg -loglevel error -allowed_extensions ALL -i media.m3u8 -t 11 -f null -
+ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=360x200 -frames:v 1 -threads 1 artwork.png
+ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 \
+    -f lavfi -i sine=frequency=440:sample_rate=48000 -t 90 -c:v libx264 -preset ultrafast \
+    -pix_fmt yuv420p -g 48 -sc_threshold 0 -c:a aac -f hls -hls_time 2 -hls_list_size 0 live.m3u8
+ffmpeg -loglevel error -y -f lavfi -i color=c=blue:size=320x180:rate=24 \
+    -f lavfi -i sine=frequency=440:sample_rate=48000 -t 180 -c:v libx264 -preset ultrafast \
+    -c:a aac -b:a 32k -movflags +faststart preview.mp4

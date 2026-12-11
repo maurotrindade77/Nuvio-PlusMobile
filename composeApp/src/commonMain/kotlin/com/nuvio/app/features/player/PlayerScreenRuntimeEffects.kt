@@ -1060,7 +1060,7 @@ internal fun findCredentialRefreshCandidate(
     canResolveDebrid: (StreamItem) -> Boolean = DirectDebridPlaybackResolver::shouldResolveToPlayableStream,
 ): StreamItem? {
     val matches = streams.mapNotNull { stream ->
-        val hasFreshUrl = stream.playableDirectUrl?.let { it.isNotBlank() && it != failedUrl } == true
+        val hasFreshUrl = stream.playableDirectUrl?.let { it.isNotBlank() && it.substringBefore('#') != failedUrl.substringBefore('#') } == true
         if (!hasFreshUrl && !stream.debridResolved && !canResolveDebrid(stream)) return@mapNotNull null
         val providerMatches = if (!expectedProviderAddonId.isNullOrBlank()) {
             stream.addonId == expectedProviderAddonId

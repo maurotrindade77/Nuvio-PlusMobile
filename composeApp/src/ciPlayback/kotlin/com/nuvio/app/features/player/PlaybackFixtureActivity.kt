@@ -1,15 +1,31 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.nuvio.app.features.player
 
 import android.os.Bundle
+import androidx.media3.common.C
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import coil3.SingletonImageLoader
+import coil3.decode.DataSource
+import coil3.request.SuccessResult
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.home.components.continueWatchingRequest
 import com.nuvio.app.features.addons.fetchPlaybackAddonStreamsResponse
+import com.nuvio.app.features.streams.AddonStreamGroup
+import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamList
 import com.nuvio.app.features.streams.StreamSubtitle
+import com.nuvio.app.features.streams.StreamsUiState
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.delay
 
 /** Only compiled into the throwaway internal APK. Requests cannot be configured by the caller. */
@@ -22,7 +38,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
-            "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
@@ -31,8 +47,49 @@ class PlaybackFixtureActivity : ComponentActivity() {
         val expectBlock = scenario == "block" || scenario == "cancel"
         val path = if (scenario == "late") "secure" else "initial"
         setContent {
+            if (scenario == "filters") {
+                NuvioTheme { FiltersFixture(root) }
+                return@setContent
+            }
+            if (scenario == "live" || scenario == "history") {
+                LiveFixture(scenario == "history", root)
+                return@setContent
+            }
             var prepared by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
+                if (scenario == "routes") {
+                    val data = PlatformPlaybackDataSourceFactory.create(
+                        this@PlaybackFixtureActivity, emptyMap(), emptyMap(), false,
+                    )
+                    val factory = DefaultMediaSourceFactory(data)
+                    val types = factory.supportedTypes.toSet()
+                    val expected = setOf(C.CONTENT_TYPE_HLS, C.CONTENT_TYPE_DASH, C.CONTENT_TYPE_SS,
+                        C.CONTENT_TYPE_RTSP, C.CONTENT_TYPE_OTHER)
+                    val rtsp = playbackMediaItemFromUrl("rtsp://fixture:placeholder@localhost/test")
+                    val sources = listOf("$root/a.m3u8", "$root/a.mpd", "$root/a.ism/Manifest", "$root/a.mp4")
+                    val valid = runCatching {
+                        sources.forEach { factory.createMediaSource(playbackMediaItemFromUrl(it)) }
+                        factory.createMediaSource(rtsp)
+                        rtsp.localConfiguration?.uri?.userInfo != null && types.containsAll(expected)
+                    }.getOrDefault(false)
+                    return@LaunchedEffect report(if (valid) "PASS Media3 factories types=$types" else "FAIL routes types=$types")
+                }
+                if (scenario == "coil") {
+                    val loader = SingletonImageLoader.get(this@PlaybackFixtureActivity)
+                    fun request(width: Int = 180, fit: Boolean = false) = continueWatchingRequest(
+                        this@PlaybackFixtureActivity, "$root/missing.png", "$root/artwork.png", width, 100, fit,
+                    )
+                    val prefetch = loader.execute(request()) as? SuccessResult
+                    val card = loader.execute(request()) as? SuccessResult
+                    val resized = request(360)
+                    val transformed = request(fit = true)
+                    val reused = prefetch != null && card?.dataSource == DataSource.MEMORY_CACHE &&
+                        prefetch.memoryCacheKey == card.memoryCacheKey &&
+                        resized.memoryCacheKeyExtras != transformed.memoryCacheKeyExtras &&
+                        request().memoryCacheKeyExtras != resized.memoryCacheKeyExtras &&
+                        request().memoryCacheKeyExtras != transformed.memoryCacheKeyExtras
+                    return@LaunchedEffect report(if (reused) "PASS Coil fallback from memory" else "FAIL Coil ${prefetch?.dataSource} ${card?.dataSource}")
+                }
                 if (scenario == "always") {
                     if (PlaybackHttpPolicy.state.value.mode != mode) return@LaunchedEffect report("FAIL persistence")
                 } else if (!PlaybackHttpPolicy.save(mode)) return@LaunchedEffect report("FAIL preferences")
@@ -92,6 +149,106 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     onSnapshot = { snapshot = it },
                     onError = { if (it != null) failed = true },
                 )
+            }
+        }
+    }
+
+    @Composable
+    private fun FiltersFixture(root: String) {
+        var stage by remember { mutableIntStateOf(0) }
+        var results by remember { mutableIntStateOf(0) }
+        var started by remember { mutableStateOf(false) }
+        val streams = remember(results) {
+            fun entry(label: String) = StreamItem(name = label, url = "$root/unused", addonName = "Fixture", addonId = "fixture")
+            buildList {
+                if (results < 2) add(entry("Dubbed 1080p"))
+                add(entry("Unspecified"))
+                if (results > 0) add(entry("Dubbed 720p"))
+                repeat(102) { add(entry("Long release name with additional information $it")) }
+            }.mapIndexed { i, stream -> stream.copy(url = "$root/unselected-$i") }
+        }
+        val state = StreamsUiState(
+            requestToken = if (stage == 2) "episode-2" else "episode-1",
+            groups = listOf(AddonStreamGroup(addonName = "Fixture", addonId = "fixture", streams = streams)),
+            isAnyLoading = false,
+        )
+        LaunchedEffect(Unit) {
+            while (!snapshot.isPlaying || snapshot.positionMs < 1500L) delay(100)
+            started = true
+            report("filters ready")
+        }
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            PlatformPlayerSurface(
+                sourceUrl = "$root/preview.mp4", modifier = Modifier.fillMaxWidth().height(100.dp),
+                playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                onControllerReady = { controller = it }, onSnapshot = { snapshot = it },
+                onError = { if (it != null) report("FAIL filter media") },
+            )
+            if (!started) return@Column
+            Row {
+                Button(onClick = { results = 1 }) { Text("Append") }
+                Button(onClick = { results = 2 }) { Text("Remove") }
+                Button(onClick = { stage++; results = 0 }) { Text("Next panel") }
+                Button(onClick = {
+                    val attempts = PlaybackAttemptTrace.recent()
+                    val position = snapshot.positionMs
+                    val ok = snapshot.isPlaying && position > 3000 && attempts.size == 1 &&
+                        attempts.single().samples.none { it.event == PlaybackTraceEvent.SOURCE_CONFIRMED }
+                    report(if (ok) "PASS filters position=$position attempts=1" else "FAIL media changed")
+                }) { Text("Check media") }
+            }
+            if (stage == 0) {
+                StreamList(state, false, false, { _, _, _ -> report("FAIL selection") }, {}, null, null)
+            } else {
+                PlayerStreamList(state, onStreamSelected = { report("FAIL selection") })
+            }
+        }
+    }
+
+    @Composable
+    private fun LiveFixture(historyOnly: Boolean, root: String) {
+        val channel = remember { LivePlaybackChannel(ProfileRepository.activeProfileId) }
+        var source by remember { mutableStateOf("liveA") }
+        LaunchedEffect(Unit) {
+            if (historyOnly) {
+                val stored = LivePlaybackTrace.latest()
+                val complete = stored?.attempts == 2 && stored.incidents.lastOrNull()?.kind == LiveTraceEvent.Closed
+                return@LaunchedEffect report(if (complete) "PASS history after restart" else "FAIL history")
+            }
+            repeat(200) {
+                delay(250)
+                val trace = LivePlaybackTrace.latest() ?: return@repeat
+                val frames = trace.incidents.filter { it.kind == LiveTraceEvent.FirstFrame }
+                val stall = trace.incidents.firstOrNull { it.kind == LiveTraceEvent.Rebuffer && it.closedBy == LiveTraceEvent.Playing }
+                if (it % 16 == 0) report("attempts=${trace.attempts} frames=${frames.size} rebuffer=${stall?.durationMs}")
+                if (stall == null || !snapshot.isPlaying) return@repeat
+                if (source == "liveA") {
+                    LivePlaybackTrace.userAction(LiveTraceEvent.ConfirmSource)
+                    source = "liveB"
+                } else if (trace.attempts == 2 && frames.map { it.attempt }.distinct().size == 2 &&
+                    trace.samples.map { it.attempt }.distinct().size == 2) {
+                    val last = trace.samples.last()
+                    val audio = trace.incidents.count { it.kind == LiveTraceEvent.AudioAdvance }
+                    LivePlaybackTrace.finish(channel)
+                    delay(1500)
+                    return@LaunchedEffect report("PASS attempts=2 frames=2 rebufferMs=${stall.durationMs} audioEvents=$audio position=${last.positionMs} ahead=${last.bufferedAheadMs}")
+                }
+            }
+            report("FAIL live timeout")
+        }
+        if (!historyOnly) NuvioTheme {
+            CompositionLocalProvider(LocalLivePlaybackChannel provides channel) {
+                key(source) {
+                    PlatformPlayerSurface(
+                        sourceUrl = "$root/$source.m3u8",
+                        streamType = "hls",
+                        playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                        modifier = Modifier.fillMaxSize(),
+                        onControllerReady = { controller = it },
+                        onSnapshot = { snapshot = it },
+                        onError = { if (it != null) report("FAIL live playback") },
+                    )
+                }
             }
         }
     }

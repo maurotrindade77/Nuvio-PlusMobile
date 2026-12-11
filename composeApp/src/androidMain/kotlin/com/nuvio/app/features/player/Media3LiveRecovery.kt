@@ -18,13 +18,31 @@ internal class Media3LiveRecovery {
     private val watchdog = LiveProgressWatchdog()
     private val window = Timeline.Window()
     private var confirmedLive = false
+    private var lastLivePosition = 0L
+    private var lastLiveDuration = 0L
 
     fun observe(player: Player) {
         if (player.isCurrentMediaItemLive && player.isCurrentMediaItemDynamic && player.playbackState == Player.STATE_READY) {
             confirmedLive = true
+            lastLivePosition = player.currentPosition.coerceAtLeast(0L)
+            lastLiveDuration = player.duration.coerceAtLeast(0L)
         }
         val inLiveWindow = player.isCurrentMediaItemLive && player.isCurrentMediaItemDynamic
         if (inLiveWindow) windowBudget.observe(positionOnTimeline(player), player.isPlaying)
+    }
+
+    /** Never credit the short substitute as watched content or let it rearm recovery. */
+    fun snapshot(player: Player, raw: PlayerPlaybackSnapshot, vod: VodPlaybackContinuity): PlayerPlaybackSnapshot {
+        observe(player)
+        if (!isShortReplacement(player)) return vod.observe(raw)
+        return raw.copy(
+            isEnded = false,
+            isLive = true,
+            positionMs = lastLivePosition,
+            durationMs = lastLiveDuration,
+            bufferedPositionMs = lastLivePosition,
+            liveInterrupted = endedAfterShortReplacement(player),
+        )
     }
 
     fun onSeek() {
@@ -55,6 +73,8 @@ internal class Media3LiveRecovery {
         return true
     }
 
+    fun reconnect(player: Player): Boolean = confirmedLive && reopenWindow(player)
+
     fun onFailure(player: Player, error: PlaybackException, segmentMissing: Boolean = false): Result {
         val live = player.isCurrentMediaItemLive && player.isCurrentMediaItemDynamic
         val windowFailure = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
@@ -68,7 +88,10 @@ internal class Media3LiveRecovery {
      * timeline is eligible. An ended finite live event or an unclassified source is not.
      */
     fun endedAfterShortReplacement(player: Player): Boolean =
-        confirmedLive && player.playbackState == Player.STATE_ENDED &&
+        isShortReplacement(player) && player.playbackState == Player.STATE_ENDED
+
+    private fun isShortReplacement(player: Player): Boolean =
+        confirmedLive &&
             !player.isCurrentMediaItemLive && !player.isCurrentMediaItemDynamic &&
             player.duration != C.TIME_UNSET && player.duration in 1..30_000L
 }

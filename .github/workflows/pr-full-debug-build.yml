@@ -244,6 +244,7 @@ jobs:
           fi
           ./gradlew --stop
       - name: Exercise Media3 and MPV on Android 16
+        id: playback-tests
         if: env.ARM64_FULL == 'true' && inputs.verify_playback
         continue-on-error: ${{ env.ARM64_INTERNAL == 'true' }}
         timeout-minutes: 15
@@ -336,6 +337,7 @@ jobs:
             -Pnuvio.android.performanceTest=true \
             -Dorg.gradle.jvmargs='-Xmx7g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx4g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$log"; then
+            grep -E 'Error: |^e: ' "$log" | head -8 | cut -c1-350 | sed 's/^/::error title=Android compilation::/' || true
             awk '/^\* What went wrong:/{show=1; next} /^\* (Try|Exception is):/{show=0} (show && NF || /Missing class|OutOfMemoryError|ERROR: R8:|Type .* is defined multiple times/) && lines++ < 25' "$log" \
               > "$RUNNER_TEMP/optimized-build-errors.txt"
             while IFS= read -r line; do
@@ -518,6 +520,12 @@ jobs:
           path: ${{ runner.temp }}/arm64-http-settings/*.png
           name: arm64-http-settings-evidence
           if-no-files-found: ignore
+
+      - name: Require instrumented playback checks after collecting independent ARM64 evidence
+        if: ${{ !cancelled() && steps.playback-tests.outcome == 'failure' }}
+        run: |
+          echo '::error title=Playback validation::One or more local playback checks failed.'
+          exit 1
 
       - name: Upload optimized Full APK in ZIP
         id: upload-optimized

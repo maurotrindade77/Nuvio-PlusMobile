@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import android.net.Uri
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
 import io.mockk.every
 import io.mockk.mockk
@@ -33,6 +34,39 @@ class Media3LiveRecoveryTest {
         every { player.duration } answers { duration }
         every { player.playbackState } answers { state }
         every { player.isPlaying } answers { playing }
+    }
+
+    @Test
+    fun localEndpointsDoNotDependOnPublicNetworkValidation() {
+        for (host in listOf("192.168.0.2", "10.2.3.4", "172.31.255.7", "[fd00::2]", "nas.local", "localhost")) {
+            assertTrue(isLanPlaybackSource("http://$host/media"))
+        }
+        for (host in listOf("192.169.0.2", "172.32.0.1", "localhost.invalid", "example.com")) {
+            assertFalse(isLanPlaybackSource("https://$host/media"))
+        }
+    }
+
+    @Test
+    fun movingWindowCountsAsProgressOnlyWhenRenderingAndRearmsARecovery() {
+        val recovery = Media3LiveRecovery()
+        val timeline = mockk<Timeline>()
+        var start = 100_000L
+        every { player.currentTimeline } returns timeline
+        every { player.currentMediaItemIndex } returns 0
+        every { timeline.windowCount } returns 1
+        every { timeline.getWindow(0, any()) } answers {
+            secondArg<Timeline.Window>().also { it.windowStartTimeMs = start }
+        }
+        position = 500L
+        recovery.observe(player)
+        assertTrue(recovery.reconnect(player))
+        playing = false
+        repeat(18) { start += 1_000L; recovery.observe(player) }
+        assertFalse(recovery.reconnect(player))
+        playing = true
+        repeat(18) { start += 1_000L; recovery.observe(player) }
+        assertTrue(recovery.reconnect(player))
+        verify(exactly = 2) { player.prepare() }
     }
 
     @Test

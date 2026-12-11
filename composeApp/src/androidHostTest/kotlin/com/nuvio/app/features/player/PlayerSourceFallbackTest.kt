@@ -1,6 +1,21 @@
 package com.nuvio.app.features.player
 
 import android.app.Application
+import androidx.media3.common.Player
+import com.nuvio.app.features.addons.AddonManifest
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.AddonResource
+import com.nuvio.app.features.addons.AddonsUiState
+import com.nuvio.app.features.addons.ManagedAddon
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import android.content.Context
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.streams.StreamAutoPlayMode
@@ -47,6 +62,68 @@ class PlayerSourceFallbackTest {
     fun cleanup() {
         scope.cancel()
         WatchProgressRepository.clearLocalState()
+    }
+
+    @Test
+    fun liveReplacementUsesOnlyThePlayingAddonAndRejectsAnotherClipDuringCooldown() = runBlocking {
+        MockWebServer().use { addon ->
+            val url = addon.url("/manifest.json").toString()
+            val id = "addon:local:$url"
+            val manifest = AddonManifest(
+                "local", "Test", "Fixture", "1", resources = listOf(AddonResource("stream", listOf("movie"))),
+                types = listOf("movie"), transportUrl = url,
+            )
+            val fresh = addon.url("/new.m3u8").toString()
+            addon.enqueue(MockResponse().setBody("""{"streams":[{"name":"Failed","url":"$fresh"}]}"""))
+            val player = mockk<Player>(relaxed = true)
+            var live = true
+            var ended = false
+            every { player.isCurrentMediaItemLive } answers { live }
+            every { player.isCurrentMediaItemDynamic } answers { live }
+            every { player.isPlaying } answers { !ended }
+            every { player.playbackState } answers { if (ended) Player.STATE_ENDED else Player.STATE_READY }
+            every { player.duration } answers { if (live) 120_000L else 20_000L }
+            every { player.currentPosition } answers { if (live) 78_000L else 20_000L }
+            val runtime = runtime().apply {
+                activeProviderAddonId = id
+                activeStream = activeStream?.copy(addonId = id)
+                playerSettingsUiState = playerSettingsUiState.copy(streamReuseLastLinkEnabled = false)
+            }
+            val original = runtime.activePlaybackKey
+            val vod = VodPlaybackContinuity()
+            fun interrupt(): Boolean {
+                val recovery = Media3LiveRecovery()
+                live = true
+                ended = false
+                recovery.observe(player)
+                live = false
+                val raw = PlayerPlaybackSnapshot(isPlaying = true, positionMs = 19_000L, durationMs = 20_000L)
+                val substitute = recovery.snapshot(player, raw, vod)
+                assertEquals(78_000L, substitute.positionMs)
+                assertFalse(substitute.sourceInterrupted)
+                ended = true
+                val end = recovery.snapshot(player, raw.copy(isEnded = true, isPlaying = false), vod)
+                assertTrue(end.liveInterrupted)
+                assertFalse(end.isEnded)
+                assertTrue(runtime.updatePlaybackSnapshot(end))
+                return runtime.tryRefreshExpiredLinkAfterError("interrupted", interruptedContent = true)
+            }
+            mockkObject(AddonRepository)
+            try {
+                every { AddonRepository.uiState } returns MutableStateFlow(AddonsUiState(listOf(ManagedAddon(url, manifest))))
+                assertTrue(interrupt())
+                withTimeout(10_000) { runtime.credentialRefreshJob!!.join() }
+                assertEquals(1, addon.requestCount)
+                assertEquals("/stream/movie/tt2026.json", addon.takeRequest().path)
+                assertEquals(fresh, runtime.activeSourceUrl)
+                assertFalse(runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isEnded = true), original))
+                assertTrue(runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLive = true, isPlaying = true)))
+                assertFalse(interrupt())
+                assertEquals(1, addon.requestCount)
+            } finally {
+                unmockkObject(AddonRepository)
+            }
+        }
     }
 
     @Test

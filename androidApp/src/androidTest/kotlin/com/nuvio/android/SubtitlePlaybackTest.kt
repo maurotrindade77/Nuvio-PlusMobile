@@ -22,6 +22,7 @@ import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SubtitleAppearance
 import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.streams.StreamSubtitle
@@ -49,7 +50,18 @@ class SubtitlePlaybackTest {
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun exoPlayerStylesAndClearsTimedCaptions() = exercise(AndroidPlaybackEngine.ExoPlayer)
-    @Test fun libmpvStylesAndClearsTimedCaptions() = exercise(AndroidPlaybackEngine.Libmpv)
+    @Test fun libmpvStylesAndClearsTimedCaptions() {
+        // Match MpvSurfaceTest on the software-rendered CI device. A stalled hardware
+        // decoder can report the seek target without ever rendering its first frame.
+        PlayerSettingsRepository.ensureLoaded()
+        val hardware = PlayerSettingsRepository.uiState.value.androidLibmpvHardwareDecodingEnabled
+        try {
+            PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(false)
+            exercise(AndroidPlaybackEngine.Libmpv)
+        } finally {
+            PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(hardware)
+        }
+    }
 
     private var diagnostic: () -> String = { "" }
 
@@ -73,7 +85,7 @@ class SubtitlePlaybackTest {
             diagnostic = {
                 compose.runOnIdle {
                     val selected = controller?.getSubtitleTracks()?.filter { it.isSelected }?.map { it.formatBadge }
-                    "engine=$engine positionMs=${snapshot.positionMs} playing=${snapshot.isPlaying} selected=$selected"
+                    "engine=$engine positionMs=${snapshot.positionMs} playing=${snapshot.isPlaying} loading=${snapshot.isLoading} failed=${error != null} selected=$selected"
                 }
             }
             val style = SubtitleStyleState(

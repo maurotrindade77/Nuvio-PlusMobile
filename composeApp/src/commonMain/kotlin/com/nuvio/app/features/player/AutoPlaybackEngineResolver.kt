@@ -1,9 +1,12 @@
 package com.nuvio.app.features.player
 
-/**
- * Mirrors NuvioTV's `resolveAutoInternalPlayerEngine()`: anime goes to libmpv, everything else to
- * ExoPlayer, HDR/Dolby Vision takes precedence over anime.
- */
+// The Full distribution delegates these network transports to the bundled native reader.
+internal val nativeMediaSchemes = setOf(
+    "rtsps", "rtmp", "rtmps", "rtmpe", "rtmpt", "rtmpte", "rtmpts", "rtp", "srtp",
+    "udp", "tcp", "srt", "rist", "mmsh", "mmst",
+)
+
+/** Route by transport first. For local files retain NuvioTV's HDR and anime preferences. */
 internal fun resolveAutoPlaybackEngine(
     playbackEngineSetting: AndroidPlaybackEngine,
     videoId: String?,
@@ -19,9 +22,9 @@ internal fun resolveAutoPlaybackEngine(
 
     // Only Media3 can authorize and revoke individual HTTP hops and scope credentials.
     // The bundled native reader cannot do that for redirects or nested resources.
-    if (sourceUrl?.startsWith("https://", true) == true || sourceUrl?.startsWith("http://", true) == true ||
-        sourceUrl?.startsWith("content:", true) == true
-    ) return AndroidPlaybackEngine.ExoPlayer
+    val scheme = sourceUrl?.substringBefore(':')?.lowercase()
+    if (scheme in nativeMediaSchemes) return AndroidPlaybackEngine.Libmpv
+    if (scheme in setOf("http", "https", "content", "rtsp")) return AndroidPlaybackEngine.ExoPlayer
 
     val streamMetadataText = buildString {
         streamFilename?.let { appendLine(it) }

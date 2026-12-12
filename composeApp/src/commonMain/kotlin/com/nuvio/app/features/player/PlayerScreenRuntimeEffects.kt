@@ -1012,7 +1012,7 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
 
         if (!stillCurrent()) return@launch
         val url = replacement?.playableDirectUrl
-        if (replacement != null && url != null && credentialRenewal.accepts(url)) {
+        if (replacement != null && url != null && validReplacementTarget(url) && credentialRenewal.accepts(url)) {
             recordPlaybackSourceAction(PlaybackSourceAction.RecoverSource)
             playReplacementSource(replacement, url, currentVideoId)
         } else if (interruptedContent) {

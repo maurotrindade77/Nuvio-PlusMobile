@@ -63,6 +63,7 @@ internal val PlayerScreenRuntime.activePlaybackIdentity: String
 internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
     get() = PlaybackKey(
         sourceIdentity = activePlaybackIdentity,
+        sourceRevision = sourceRevision,
         videoId = activeVideoId,
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
@@ -72,6 +73,7 @@ internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
 internal val PlayerScreenRuntime.sourcePlaybackKey: PlaybackKey
     get() = PlaybackKey(
         sourceIdentity = activePlaybackIdentity,
+        sourceRevision = sourceRevision,
         videoId = activeVideoId,
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
@@ -495,6 +497,11 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
+internal fun PlayerScreenRuntime.canOpenNatively() =
+    !activeSourceUrl.startsWith("content:", true) && activeSourceHeaders.keys.all {
+        it.lowercase() in setOf("user-agent", "accept", "accept-language", "accept-encoding", "icy-metadata")
+    }
+
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
     flushWatchProgress()
@@ -529,9 +536,6 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     formatFailure: Boolean = false,
 ): Boolean {
     if (!playerSettingsUiState.autoSwitchPlaybackEngineOnError && !(formatFailure && resolvedAutoEngine != null)) return false
-    if (formatFailure && (activeSourceUrl.startsWith("content:", true) ||
-            activeSourceHeaders.keys.any { it.lowercase() !in setOf("user-agent", "accept", "accept-language") })
-    ) return false
     if (engineFailoverDisarmed) return false
     val sourceIdentity = activePlaybackIdentity
     if (engineFailoverSourceIdentity == sourceIdentity) return false
@@ -546,6 +550,7 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
         AndroidPlaybackEngine.Libmpv
     }
 
+    if (target == AndroidPlaybackEngine.Libmpv && !canOpenNatively()) return false
     engineFailoverTriggered = true
     engineFailoverSourceIdentity = sourceIdentity
     flushWatchProgress()

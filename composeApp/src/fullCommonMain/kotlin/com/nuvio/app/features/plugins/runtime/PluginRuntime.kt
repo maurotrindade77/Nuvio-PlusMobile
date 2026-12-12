@@ -8,6 +8,8 @@ import com.nuvio.app.features.plugins.runtime.host.HostApiRegistry
 import com.nuvio.app.features.plugins.runtime.host.HostFunctions
 import com.nuvio.app.features.plugins.runtime.js.JsBindings
 import com.nuvio.app.features.plugins.runtime.js.JsRuntime
+import com.nuvio.app.features.player.PlaybackHttpPolicy
+import com.nuvio.app.features.player.PlaybackSourceRequest
 import com.nuvio.app.features.plugins.runtime.network.FetchBridge
 import com.nuvio.app.features.plugins.runtime.network.UrlBridge
 import com.nuvio.app.features.plugins.runtime.wasm.WasmBridge
@@ -152,7 +154,7 @@ internal object PluginRuntime {
                     onResult = { deferred.complete(it) },
                 ),
             )
-            addModule(FetchBridge())
+            addModule(FetchBridge(PlaybackSourceRequest(PlaybackHttpPolicy.state.value)))
             addModule(UrlBridge())
             addModule(CryptoBridge())
             addModule(WasmBridge())

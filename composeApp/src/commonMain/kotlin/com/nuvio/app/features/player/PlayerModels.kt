@@ -292,6 +292,7 @@ internal data class PlaybackKey(
     val seasonNumber: Int?,
     val episodeNumber: Int?,
     val playbackEngine: AndroidPlaybackEngine? = null,
+    val sourceRevision: Long = 0,
 )
 
 data class PlayerPlaybackSnapshot(

@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.media3.datasource.DataSpec
 import com.nuvio.app.core.auth.findCause
+import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -49,6 +51,29 @@ class PlaybackHttpCompatibilityTest {
         assertEquals(AndroidPlaybackEngine.ExoPlayer, resolve(AndroidPlaybackEngine.Auto, "https://media.test/file"))
         assertEquals(AndroidPlaybackEngine.Libmpv, resolve(AndroidPlaybackEngine.Auto, "file:///movie.mkv"))
         assertNull(resolve(AndroidPlaybackEngine.Libmpv, "https://media.test/file"))
+    }
+
+    @Test
+    fun sourcePluginDropsCredentialsAndBodyOnRedirectAndRejectsStalePolicies() = runBlocking {
+        MockWebServer().use { origin ->
+            MockWebServer().use { cdn ->
+                origin.enqueue(MockResponse().setResponseCode(303).addHeader("Location", cdn.url("/path")))
+                cdn.enqueue(MockResponse().setBody("resolved"))
+                val policy = PlaybackHttpPolicy.state.value
+                suspend fun resolve(config: PlaybackHttpConfiguration) = withContext(PlaybackSourceRequest(config)) {
+                    httpRequestRaw("POST", origin.url("/scraper").toString(), mapOf(
+                        "Cookie" to "synthetic", "Authorization" to "synthetic", "X-Provider" to "synthetic",
+                    ), "payload")
+                }
+                assertEquals("resolved", resolve(policy).body)
+                val request = requireNotNull(cdn.takeRequest(3, TimeUnit.SECONDS))
+                assertEquals("GET", request.method)
+                assertEquals(0L, request.bodySize)
+                for (key in listOf("Authorization", "Cookie", "X-Provider")) assertNull(request.getHeader(key))
+                assertFailsWith<IOException> { resolve(policy.copy(revision = policy.revision + 1)) }
+                assertEquals(1, origin.requestCount)
+            }
+        }
     }
 
     @Test

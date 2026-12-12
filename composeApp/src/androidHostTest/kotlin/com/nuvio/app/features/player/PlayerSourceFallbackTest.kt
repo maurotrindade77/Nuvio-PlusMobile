@@ -236,6 +236,30 @@ class PlayerSourceFallbackTest {
         assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
     }
 
+    @Test
+    fun returningToAnEarlierUrlRejectsItsDelayedSnapshotAndPreservesPause() {
+        val player = runtime()
+        player.initialLoadCompleted = true
+        player.shouldPlay = false
+        val first = player.activePlaybackKey
+        val paused = PlayerPlaybackSnapshot(positionMs = 14440, durationMs = 90000, isLoading = false)
+        player.updatePlaybackSnapshot(paused)
+        for (invalid in listOf("https:///bad", "file:///data/private", "content://other/1", "https://bad host/path")) {
+            player.playReplacementSource(candidates.first(), invalid, "tt2026")
+            assertEquals(first, player.activePlaybackKey)
+        }
+        for (url in listOf("http://example.com/a.m3u8", "https://example.com/b.mpd",
+            "https://example.com/c.mp4", failedUrl, failedUrl)) {
+            player.playReplacementSource(candidates.first().copy(url = url), url, "tt2026")
+            assertEquals(url, player.activeSourceUrl)
+            assertFalse(player.shouldPlay)
+            assertEquals(14440L, player.activeInitialPositionMs)
+            assertFalse(player.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 0), first))
+            assertTrue(player.updatePlaybackSnapshot(paused))
+        }
+        assertTrue(validReplacementTarget("rtsp://user:pass@media.example:8554/track"))
+    }
+
     private fun settings() = PlayerSettingsUiState(
         streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM,
         streamAutoPlayFallbackOnFailure = true,

@@ -25,6 +25,7 @@ private val log = Logger.withTag("PlayerSourceFallback")
  * pending resume position is kept, otherwise playback continues from the current position.
  */
 internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: String, videoId: String) {
+    if (!validReplacementTarget(url)) return
     if (playerSettingsUiState.streamReuseLastLinkEnabled) {
         saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     }
@@ -38,6 +39,7 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
     // A newer engine session has already replaced it; otherwise the source it played is left.
     UsenetPlayback.release(activeSourceUrl)
     externalSubtitles = stream.externalSubtitles
+    sourceRevision++
     activeSourceUrl = url
     activeSourceAudioUrl = null
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
@@ -178,7 +180,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     }
                 }
                 val url = playable?.playableDirectUrl
-                if (playable == null || url.isNullOrBlank() || url == failedUrl) {
+                if (playable == null || url.isNullOrBlank() || !validReplacementTarget(url) || url == failedUrl) {
                     log.d { "Fallback source from ${next.addonName} has no playable link, trying the next one" }
                     continue
                 }

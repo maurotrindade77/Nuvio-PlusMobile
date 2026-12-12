@@ -446,7 +446,12 @@ private fun ExoPlayerSurface(
     }
 
     fun ExoPlayer.setPlaybackMediaItem(videoMediaItem: MediaItem, startPositionMs: Long? = null) {
-        if (!sourceAudioUrl.isNullOrBlank()) {
+        if (sourceUrl.startsWith("rtsp://", true) && isLoopbackPlaybackSource(sourceUrl) && sourceAudioUrl.isNullOrBlank()) {
+            // Loopback relays expose a single control socket. Keep remote RTSP's UDP/TCP negotiation.
+            val source = androidx.media3.exoplayer.rtsp.RtspMediaSource.Factory()
+                .setForceUseRtpTcp(true).createMediaSource(videoMediaItem)
+            setMediaSource(AudioDelayMediaSource(source, audioDelayUs::get))
+        } else if (!sourceAudioUrl.isNullOrBlank()) {
             // Keep libass parsing for addon ASS subtitles, like sources the player builds itself.
             val mediaSourceFactory = getAssMediaSourceFactoryCompat()
                 ?: DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)

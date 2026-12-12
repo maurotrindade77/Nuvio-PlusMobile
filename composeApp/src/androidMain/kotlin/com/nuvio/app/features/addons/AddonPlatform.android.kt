@@ -12,6 +12,7 @@ import com.nuvio.app.features.player.MediaTransportException
 import com.nuvio.app.features.player.PlaybackHttpConfiguration
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.player.PlaybackHttpScope
+import com.nuvio.app.features.player.PlaybackSourceRequest
 import com.nuvio.app.features.player.PlayerPlaybackNetworking
 import com.nuvio.app.features.player.label
 import kotlinx.coroutines.Dispatchers
@@ -319,7 +320,11 @@ actual suspend fun httpRequestRaw(
             builder.method(normalizedMethod, null)
         }.build()
 
-        val client = if (followRedirects) {
+        val policy = coroutineContext[PlaybackSourceRequest]?.policy
+        val scope = policy?.let { PlaybackHttpScope(it, temporaryConsentAllowed = false) }
+        val client = if (scope != null && followRedirects) {
+            PlayerPlaybackNetworking.addonStreamsClient(scope)
+        } else if (followRedirects) {
             AddonHttpClientProvider.get()
         } else {
             AddonHttpClientProvider.get().newBuilder()
@@ -328,8 +333,15 @@ actual suspend fun httpRequestRaw(
                 .build()
         }
 
+        val revocation = scope?.let { active ->
+            launch {
+                PlaybackHttpPolicy.state.first { it != policy }
+                active.close()
+            }
+        }
         try {
-            client.newCall(request).awaitResponse { response ->
+            scope?.ensureCurrent()
+            val responseValue = client.newCall(request).awaitResponse { response ->
                 val contentType = response.body?.contentType()
                 val readResult = response.body?.byteStream()?.use { stream ->
                     readAtMostBytes(stream, maxResponseBodyBytes.coerceAtLeast(0))
@@ -350,8 +362,13 @@ actual suspend fun httpRequestRaw(
                     },
                 )
             }
+            scope?.ensureCurrent()
+            responseValue
         } catch (error: IOException) {
             throw error.localizedDnsFailure()
+        } finally {
+            revocation?.cancel()
+            scope?.close()
         }
     }
 

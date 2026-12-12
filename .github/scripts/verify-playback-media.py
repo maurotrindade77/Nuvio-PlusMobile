@@ -6,6 +6,7 @@ import os
 import re
 import runpy
 import ssl
+import subprocess
 import threading
 import time
 from urllib.parse import urlsplit
@@ -241,7 +242,7 @@ def exercise(scenario):
         assert any(line.startswith("PASS") for line in messages), "format sequence"
         assert counts["generic"] and counts["stable"] >= 2, "missing variable responses"
         return f"formats: {messages[-1]} stable={counts['stable']} staleHead={counts['head-stale']}"
-    if scenario in ("routes", "live", "history", "filters"):
+    if scenario in ("routes", "live", "history", "filters", "rtsp", "native"):
         if scenario == "live":
             assert counts["liveA.m3u8"] and counts["liveB.m3u8"], "both attempts required"
         assert any(line.startswith("PASS") for line in messages), "live diagnostics"
@@ -280,7 +281,8 @@ if __name__ == "__main__":
     downloads = f"/data/user/0/{package}/files/downloads"
     uid = int(adb("shell", "stat", "-c", "%u", f"/data/user/0/{package}"))
     adb("shell", "mkdir", "-p", downloads)
-    adb("push", str(fixture / "vod.mp4"), downloads + "/vod.mp4")
+    for clip in ("vod.mp4", "fixture.nut"):
+        adb("push", str(fixture / clip), downloads + "/" + clip)
     adb("shell", f"chown -R {uid}:{uid} {downloads} && restorecon -R {downloads}")
     failures = []
     evidence = []
@@ -292,9 +294,36 @@ if __name__ == "__main__":
             # Only this activity's fixed event labels and counters are suitable for CI.
             reason = str(exc) if isinstance(exc, (AssertionError, RuntimeError)) else type(exc).__name__
             print(f"::error title=ARM64 {scenario}::{reason} {dict(counts)} {events()[-2:]}", flush=True)
+    try:
+        print("::notice title=Native playback::" + exercise("native"), flush=True)
+    except Exception as exc:
+        print(f"::warning title=Native playback pending::{type(exc).__name__} {events()[-2:]}", flush=True)
+    if (fixture / "mediamtx").is_file():
+        try:
+            adb("reverse", "tcp:18554", "tcp:18554")
+            server = subprocess.Popen([str(fixture / "mediamtx"), str(Path(__file__).with_name("rtsp-fixture.yml").resolve())],
+                                      cwd=fixture, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(1)
+                url = "rtsp://127.0.0.1:18554/fixture"
+                publisher = subprocess.Popen(["ffmpeg", "-loglevel", "quiet", "-re", "-stream_loop", "-1",
+                    "-i", str(fixture / "vod.mp4"), "-c", "copy", "-f", "rtsp", "-rtsp_transport", "tcp", url])
+                try:
+                    time.sleep(2)
+                    assert server.poll() is None and publisher.poll() is None
+                    assert subprocess.run(["ffprobe", "-v", "quiet", "-rtsp_transport", "tcp", url], timeout=10).returncode != 0
+                    print("::notice title=RTSP playback::" + exercise("rtsp"), flush=True)
+                finally:
+                    publisher.terminate()
+                    publisher.wait(timeout=10)
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+        except Exception as exc:
+            print(f"::warning title=RTSP pending::{type(exc).__name__} {events()[-1:]}", flush=True)
     adb("shell", "am", "force-stop", package)
     # The runner limits how many notices are surfaced per step.
-    for i in range(0, len(evidence), 2):
-        print("::notice title=ARM64 player::" + " | ".join(evidence[i:i + 2]), flush=True)
+    for i in range(0, len(evidence), 3):
+        print("::notice title=ARM64 player::" + " | ".join(evidence[i:i + 3]), flush=True)
     if failures:
         raise SystemExit("Playback checks failed: " + ", ".join(failures))

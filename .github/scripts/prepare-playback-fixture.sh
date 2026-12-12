@@ -37,7 +37,9 @@ ffmpeg -loglevel error -y -f lavfi -i color=c=blue:size=320x180:rate=24 \
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 \
     -f lavfi -i sine=frequency=440:sample_rate=48000 -t 40 -c:v libx264 -preset ultrafast \
     -pix_fmt yuv420p -g 48 -sc_threshold 0 -c:a aac -movflags +faststart vod.mp4
+ffmpeg -loglevel error -y -i vod.mp4 -c copy -f nut fixture.nut
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f matroska vod.mkv
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f mpegts vod.ts
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f dash -seg_duration 2 vod.mpd
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f hls -hls_time 2 -hls_list_size 0 vod.m3u8
+python3 "$GITHUB_WORKSPACE/.github/scripts/prepare-variant-transitions.py" "$fixture"

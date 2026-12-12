@@ -61,6 +61,8 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onDismissNextEpisode: () -> Unit,
     errorMessage: String?,
     onDismissError: () -> Unit,
+    switchTarget: AndroidPlaybackEngine? = null,
+    onSwitchEngine: () -> Unit = {},
 ) {
     AnimatedVisibility(
         visible = playerControlsLocked && lockedOverlayVisible,
@@ -149,6 +151,8 @@ internal fun BoxScope.PlayerPlaybackOverlays(
         ErrorModal(
             message = errorMessage,
             onDismiss = onDismissError,
+            switchTarget = switchTarget,
+            onSwitchEngine = onSwitchEngine,
         )
     }
 }

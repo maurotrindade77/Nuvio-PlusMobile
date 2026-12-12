@@ -272,7 +272,11 @@ internal class MediaRedirects : Interceptor {
             }
             if (request.url.isHttps && !target.isHttps) request.authorizeDowngrade(MediaTransportFailure.InsecureRedirect)
             if (hop == MAX_REDIRECTS) throw MediaTransportException(MediaTransportFailure.RedirectLimit)
-            if (request.method != "GET" && request.method != "HEAD") {
+            // Scraper form submissions may point to a GET. Never replay a body at a redirect.
+            if (request.method == "POST" && response.code in 301..303) {
+                request = request.newBuilder().get().removeHeader("Content-Type")
+                    .removeHeader("Content-Encoding").build()
+            } else if (request.method != "GET" && request.method != "HEAD") {
                 throw MediaTransportException(MediaTransportFailure.UnsupportedMethod)
             }
             val scoped = if (request.url.sameMediaOrigin(target)) request else request.publicHeadersOnly()

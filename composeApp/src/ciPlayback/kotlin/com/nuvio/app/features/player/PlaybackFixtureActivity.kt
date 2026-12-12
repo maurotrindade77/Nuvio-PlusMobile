@@ -41,7 +41,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
-            "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
@@ -54,6 +54,32 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
+            if (scenario == "native") {
+                NativeFixture()
+                return@setContent
+            }
+            if (scenario == "rtsp") {
+                NuvioTheme {
+                    PlatformPlayerSurface(
+                        sourceUrl = "rtsp://fixture:placeholder@127.0.0.1:18554/fixture",
+                        modifier = Modifier.fillMaxSize(), playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                        onControllerReady = { controller = it }, onSnapshot = { snapshot = it },
+                        onError = { if (it != null) failed = true },
+                    )
+                }
+                LaunchedEffect(Unit) {
+                    repeat(120) {
+                        delay(250)
+                        if (failed) return@LaunchedEffect report("FAIL RTSP opening")
+                        val events = PlaybackAttemptTrace.recent().firstOrNull()?.samples.orEmpty().map { it.event }
+                        if (snapshot.isPlaying && snapshot.positionMs >= 1500L && PlaybackTraceEvent.FIRST_FRAME in events &&
+                            PlaybackTraceEvent.AUDIO_ADVANCES in events && controller?.getAudioTracks()?.any { it.isSelected } == true
+                        ) return@LaunchedEffect report("PASS authenticated RTSP/TCP video audio position=${snapshot.positionMs}")
+                    }
+                    report("FAIL RTSP timeout")
+                }
+                return@setContent
+            }
             if (scenario == "formats") {
                 FormatFixture(root)
                 return@setContent
@@ -165,6 +191,64 @@ class PlaybackFixtureActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun fixtureRuntime(url: String): PlayerScreenRuntime {
+        val scope = rememberCoroutineScope()
+        return remember(url) {
+            PlayerScreenRuntime(PlayerScreenArgs(
+                profileId = ProfileRepository.activeProfileId, title = "Fixture", sourceUrl = url,
+                sourceAudioUrl = null, sourceHeaders = emptyMap(), sourceResponseHeaders = emptyMap(),
+                streamType = null, providerName = "Test", streamTitle = "Fixture", streamSubtitle = null,
+                initialBingeGroup = null, pauseDescription = null, onBack = {}, onOpenInExternalPlayer = null,
+                onOpenExternalUrl = null, modifier = Modifier, logo = null, poster = null, background = null,
+                seasonNumber = null, episodeNumber = null, episodeTitle = null, episodeThumbnail = null,
+                contentType = "movie", videoId = "fixture-vod", parentMetaId = "fixture-vod",
+                parentMetaType = "movie", providerAddonId = "fixture", torrentInfoHash = null, torrentFileIdx = null,
+                torrentFilename = null, torrentTrackers = emptyList(), initialPositionMs = 0,
+                initialProgressFraction = null, stream = null, sourceAutoSelected = false,
+            )).also {
+                it.scope = scope
+                it.playerSettingsUiState = PlayerSettingsUiState(streamReuseLastLinkEnabled = false)
+            }
+        }
+    }
+
+    @Composable
+    private fun NativeFixture() {
+        val url = android.net.Uri.fromFile(java.io.File(filesDir, "downloads/fixture.nut")).toString()
+        val runtime = fixtureRuntime(url)
+        val auto = resolveAutoPlaybackEngine(AndroidPlaybackEngine.Auto, null, null, null, null, null,
+            emptyList(), null, url)
+        val engine = runtime.playbackEngineOverride ?: auto
+        LaunchedEffect(Unit) {
+            repeat(108) {
+                delay(250)
+                if (failed) return@LaunchedEffect report("FAIL native engine=${runtime.playerController?.playbackEngine}")
+                if (runtime.playerController?.playbackEngine == AndroidPlaybackEngine.Libmpv && snapshot.isPlaying &&
+                    snapshot.videoWidth > 0 && snapshot.positionMs >= 2000 &&
+                    runtime.playerController?.getAudioTracks()?.any { it.isSelected } == true
+                ) return@LaunchedEffect report("PASS Auto Media3 to MPV position=${snapshot.positionMs} width=${snapshot.videoWidth} audioSelected=true")
+            }
+            report("FAIL native timeout engine=${runtime.playerController?.playbackEngine} position=${snapshot.positionMs}")
+        }
+        key(engine) {
+            NuvioTheme {
+                PlatformPlayerSurface(
+                    sourceUrl = url, modifier = Modifier.fillMaxSize(), playbackEngine = engine,
+                    onControllerReady = { runtime.playerController = it },
+                    onSnapshot = { snapshot = it },
+                    onError = { error ->
+                        if (error != null && engine == (runtime.playbackEngineOverride ?: auto)) {
+                            val incorrectFormat = runtime.playerController?.failedOnMediaFormat == true
+                            if (!incorrectFormat || !runtime.maybeFailoverPlaybackEngine(auto, formatFailure = true)) failed = true
+                            else report("Media3 format error, switching to MPV")
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    @Composable
     private fun FormatFixture(root: String) {
         val clear = "http://127.0.0.1:18080"
         val files = remember {
@@ -173,6 +257,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             listOf("$root/vod.m3u8", "$root/vod.mpd", "$clear/vod.mp4", "$root/generic", "$root/vod.m3u8",
                 "$root/vod.mp4", local.toString(), "$clear/vod.ts", "$root/stable", "$root/stable")
         }
+        val runtime = fixtureRuntime(files.first())
         var index by remember { mutableIntStateOf(0) }
         var resume by remember { mutableLongStateOf(0L) }
         val times = remember { mutableListOf<Long>() }
@@ -183,14 +268,35 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 if (failed) return@LaunchedEffect report("FAIL formats step=$index")
                 val frame = snapshot
                 val events = PlaybackAttemptTrace.recent().firstOrNull()?.samples.orEmpty().map { it.event }
-                if (frame.isPlaying && frame.positionMs >= resume + 1200 && frame.videoWidth > 0 &&
+                val target = when (index) {
+                    0 -> 2600L // beyond the HLS discontinuity at 2s
+                    1 -> maxOf(resume + 1200, 5400L) // beyond the second DASH period at 4s
+                    else -> resume + 1200
+                }
+                if (frame.isPlaying && frame.positionMs >= target && frame.videoWidth > 0 &&
                     PlaybackTraceEvent.FIRST_FRAME in events && PlaybackTraceEvent.AUDIO_ADVANCES in events &&
                     controller?.getAudioTracks()?.any { it.isSelected } == true
                 ) {
                     times += android.os.SystemClock.elapsedRealtime() - start
                     report("format=$index position=${frame.positionMs} elapsed=${times.last()}")
                     if (index == files.lastIndex) return@LaunchedEffect report("PASS formats position=${frame.positionMs} elapsedMs=$times")
-                    resume = frame.positionMs
+                    val next = files[index + 1]
+                    // Local grants are provided by FileProvider, never by a remote add-on.
+                    if (next.startsWith("content:")) {
+                        resume = frame.positionMs
+                    } else {
+                        val previous = runtime.activePlaybackKey
+                        runtime.initialLoadCompleted = true
+                        runtime.updatePlaybackSnapshot(frame)
+                        val stream = StreamItem(name = "Fixture", url = next, addonName = "Test",
+                            addonId = "fixture", streamType = if (index + 1 >= 8) "hls" else null)
+                        runtime.playReplacementSource(stream, "https:///invalid", "fixture-vod")
+                        if (runtime.activePlaybackKey != previous) return@LaunchedEffect report("FAIL invalid replacement")
+                        runtime.playReplacementSource(stream, next, "fixture-vod")
+                        if (runtime.activeSourceUrl != next || runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(), previous))
+                            return@LaunchedEffect report("FAIL stale snapshot")
+                        resume = runtime.activeInitialPositionMs
+                    }
                     snapshot = PlayerPlaybackSnapshot()
                     controller = null
                     index++
@@ -201,13 +307,14 @@ class PlaybackFixtureActivity : ComponentActivity() {
         }
         val step = index
         key(step) {
-            val url = files[step]
+            val local = files[step].startsWith("content:")
+            val url = if (local) files[step] else runtime.activeSourceUrl
             val engine = resolveAutoPlaybackEngine(AndroidPlaybackEngine.Auto, "mal:1", null, null, null, null,
                 emptyList(), null, url)
             NuvioTheme {
                 PlatformPlayerSurface(
                     sourceUrl = url,
-                    streamType = if (step >= 8) "hls" else null,
+                    streamType = if (local) null else runtime.activeStreamType,
                     initialPositionMs = resume, initialPositionRequestKey = "vod-$step",
                     playbackEngine = engine, modifier = Modifier.fillMaxSize(),
                     onControllerReady = { if (index == step) controller = it },

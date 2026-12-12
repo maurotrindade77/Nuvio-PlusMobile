@@ -299,7 +299,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                 message != tlsError && message != insecureTransportError && message !in httpTransportErrors && message != liveWindowError &&
                                 message != retryAfterError && message != drmError && message != mediaResourceError &&
                                 playbackHttpStatus(message) !in setOf(401, 403, 429)
+                            engineAlternative = null
                             if (sourceFailure) {
+                                val current = playerController?.playbackEngine
+                                if (current == AndroidPlaybackEngine.Libmpv ||
+                                    (playerController?.failedOnMediaFormat == true && canOpenNatively())
+                                ) engineAlternative = current?.switchTarget
                                 if (playerController?.failedOnMediaFormat == true && resolvedAutoEngine != null &&
                                     maybeFailoverPlaybackEngine(resolvedAutoEngine, formatFailure = true)
                                 ) return@PlatformPlayerSurface
@@ -307,7 +312,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                     tryNextUsenetReleaseAfterError(message) ||
                                     tryFallbackToNextSourceAfterError(message) ||
                                     // Engine failover runs after the engine's decoder and MIME retries.
-                                    maybeFailoverPlaybackEngine(resolvedAutoEngine)
+                                    (resolvedAutoEngine != null && maybeFailoverPlaybackEngine(resolvedAutoEngine))
                                 ) return@PlatformPlayerSurface
                             }
                             errorMessage = message
@@ -654,6 +659,12 @@ private fun BoxScope.RenderPlaybackOverlays(
             showNextEpisodeCard = false
         },
         errorMessage = errorMessage,
+            switchTarget = engineAlternative?.takeIf { it == playerController?.playbackEngine?.switchTarget },
+            onSwitchEngine = {
+                errorMessage = null
+                engineAlternative = null
+                switchPlaybackEngine()
+            },
             onDismissError = {
                 flushWatchProgress()
                 args.onBack()

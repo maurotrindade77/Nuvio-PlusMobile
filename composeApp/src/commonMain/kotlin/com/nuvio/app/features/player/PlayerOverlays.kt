@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.nuvioTypeScale
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.player_engine_switch_title
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
@@ -282,6 +283,8 @@ internal fun PauseMetadataOverlay(
 @Composable
 internal fun ErrorModal(
     message: String,
+    switchTarget: AndroidPlaybackEngine?,
+    onSwitchEngine: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Box(
@@ -311,6 +314,11 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (switchTarget != null) {
+                androidx.compose.material3.TextButton(onClick = onSwitchEngine) {
+                    Text(stringResource(Res.string.player_engine_switch_title, switchTarget.label), color = Color.White)
+                }
+            }
             Surface(
                 modifier = Modifier
                     .padding(top = 4.dp)

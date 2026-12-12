@@ -47,8 +47,8 @@ class SubtitlePlaybackTest {
         val output = PlayerSettingsRepository.uiState.value.androidLibmpvVideoOutput
         try {
             PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(false)
-            // The emulator uses a software GPU. Keep gpu-next covered by MpvSurfaceTest.
-            PlayerSettingsRepository.setAndroidLibmpvVideoOutput(AndroidLibmpvVideoOutput.Gpu)
+            // Match the production default and the renderer used by MpvSurfaceTest.
+            PlayerSettingsRepository.setAndroidLibmpvVideoOutput(AndroidLibmpvVideoOutput.GpuNext)
             exercise(AndroidPlaybackEngine.Libmpv)
         } finally {
             PlayerSettingsRepository.setAndroidLibmpvVideoOutput(output)

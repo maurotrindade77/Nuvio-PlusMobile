@@ -21,6 +21,7 @@ import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
+import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -337,6 +338,18 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     applyEpisodeStreamMetadata(stream, episode, resume)
 }
 
+// Downloads and content grants enter separately. A remote selection cannot open local resources.
+internal fun validReplacementTarget(url: String): Boolean {
+    val scheme = url.substringBefore("://", "").lowercase()
+    if (scheme !in nativeMediaSchemes && scheme !in setOf("http", "https", "rtsp")) return false
+    val authority = url.substringAfter("://").takeWhile { it !in "/?#" }
+    if (authority.isBlank() || authority.any { it.isWhitespace() || it == '\\' }) return false
+    return runCatching {
+        val target = Url(url)
+        target.host.isNotBlank() && (scheme !in setOf("https", "http") || target.user == null)
+    }.getOrDefault(false)
+}
+
 internal fun PlayerScreenRuntime.switchToSource(
     stream: StreamItem,
     saveForReuse: Boolean = true,
@@ -375,7 +388,12 @@ internal fun PlayerScreenRuntime.switchToSource(
     if (openExternalSourceUrl(stream)) return
     val url = stream.playableDirectUrl ?: return
     val sourceIdentityKey = stream.playerSourceIdentityKey()
-    if (url == activeSourceUrl) {
+    if (!validReplacementTarget(url)) return
+    if (url == activeSourceUrl && activeStreamType == stream.streamType &&
+        activeSourceHeaders == sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request) &&
+        activeSourceResponseHeaders == sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response) &&
+        externalSubtitles == stream.externalSubtitles
+    ) {
         activeSourceIdentityKey = sourceIdentityKey ?: activeSourceIdentityKey
         return
     }
@@ -391,6 +409,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     externalSubtitles = stream.externalSubtitles
     credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
+    sourceRevision++
     activeSourceUrl = url
     activeSourceAudioUrl = null
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
@@ -470,6 +489,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     }
     if (openExternalSourceUrl(stream)) return
     val url = stream.playableDirectUrl ?: return
+    if (!validReplacementTarget(url)) return
     resetEpisodePanelAndNextEpisodeState()
     flushWatchProgress()
     stopActiveP2pStream()
@@ -483,6 +503,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     externalSubtitles = stream.externalSubtitles
     credentialRenewal.reset()
     recordPlaybackSourceAction(PlaybackSourceAction.ConfirmSource)
+    sourceRevision++
     activeSourceUrl = url
     restartSourceFallback(url, autoSelection)
     activeSourceAudioUrl = null

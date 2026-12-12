@@ -4,6 +4,9 @@ import co.touchlab.kermit.Logger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.features.player.PlaybackSourceRequest
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import com.nuvio.app.features.plugins.runtime.host.HostModule
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -16,7 +19,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 private const val MAX_FETCH_HEADER_VALUE_CHARS = 8 * 1024
 private const val FETCH_TRUNCATION_SUFFIX = "\n...[truncated]"
 
-internal class FetchBridge : HostModule {
+internal class FetchBridge(private val playback: PlaybackSourceRequest? = null) : HostModule {
     private val log = Logger.withTag("PluginRuntime")
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -33,7 +36,7 @@ internal class FetchBridge : HostModule {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
-                log.e(t) { "Fetch bridge error for $method $url" }
+                log.e { "Plugin fetch failed (${t::class.simpleName})" }
                 JsonObject(
                     mapOf(
                         "ok" to JsonPrimitive(false),
@@ -62,14 +65,16 @@ internal class FetchBridge : HostModule {
             headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         }
 
-        val response = httpRequestRaw(
-            method = method,
-            url = url,
-            headers = headers,
-            body = if (bodyKind == "text") body else "",
-            followRedirects = followRedirects,
-            bodyBytes = decodeBinaryBody(bodyKind, body),
-        )
+        val response = withContext(playback ?: EmptyCoroutineContext) {
+            httpRequestRaw(
+                method = method,
+                url = url,
+                headers = headers,
+                body = if (bodyKind == "text") body else "",
+                followRedirects = followRedirects,
+                bodyBytes = decodeBinaryBody(bodyKind, body),
+            )
+        }
 
         val responseHeaders = response.headers.mapKeys { (key, _) -> key.lowercase() }
             .mapValues { (_, value) -> truncateString(value, MAX_FETCH_HEADER_VALUE_CHARS) }

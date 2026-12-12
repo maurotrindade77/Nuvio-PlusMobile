@@ -1,0 +1,23 @@
+# Synthetic credentials on loopback only. The publisher and the reader are isolated.
+logLevel: warn
+rtspAddress: 127.0.0.1:18554
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+authInternalUsers:
+  - user: any
+    ips: [127.0.0.1]
+    permissions:
+      - action: publish
+        path: fixture
+  - user: fixture
+    pass: placeholder
+    ips: [127.0.0.1]
+    permissions:
+      - action: read
+        path: fixture
+paths:
+  fixture:
+moq: false

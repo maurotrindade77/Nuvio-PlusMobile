@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** Installed only for the source resolver's native fetch, never the settings runtime. */
+internal class PlaybackSourceRequest(val policy: PlaybackHttpConfiguration) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<PlaybackSourceRequest>
+}
+
 internal enum class PlaybackHttpMode { Block, Ask, AlwaysAllow }
 
 internal data class PlaybackHttpConfiguration(

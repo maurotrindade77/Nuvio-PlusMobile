@@ -92,7 +92,7 @@ private fun InputStream.readHeaderBytes(): ByteArray {
     return buffer.copyOf(offset)
 }
 
-private fun mimeTypeFromHeader(header: ByteArray): String? = when {
+internal fun mimeTypeFromHeader(header: ByteArray): String? = when {
     header.startsWithBytes(EBML_HEADER) -> MimeTypes.VIDEO_MATROSKA
     header.matchesBytesAt(4, MP4_FTYP_HEADER) -> MimeTypes.VIDEO_MP4
     header.size > MPEG_TS_PACKET_OFFSET &&
@@ -202,7 +202,7 @@ internal fun normalizeMimeType(contentType: String?): String? {
     }
 }
 
-private fun inferMimeTypeFromPath(path: String?): String? {
+internal fun inferMimeTypeFromPath(path: String?): String? {
     val normalized = path
         ?.trim()
         ?.lowercase(Locale.US)

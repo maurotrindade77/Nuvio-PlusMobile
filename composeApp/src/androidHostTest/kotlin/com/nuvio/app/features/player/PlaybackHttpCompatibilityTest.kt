@@ -31,6 +31,27 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class PlaybackHttpCompatibilityTest {
     @Test
+    fun personalDefaultIsImmediateAndExplicitChoiceSurvivesFailedWrite() = runBlocking {
+        val preference = PlaybackHttpPreference()
+        preference.initialize(null, PlaybackHttpMode.AlwaysAllow) { true }
+        assertEquals(PlaybackHttpMode.AlwaysAllow, preference.state.value.mode)
+        for (mode in listOf(PlaybackHttpMode.Ask, PlaybackHttpMode.Block)) {
+            preference.initialize(mode.name, PlaybackHttpMode.AlwaysAllow) { false }
+            assertFalse(preference.save(PlaybackHttpMode.AlwaysAllow))
+            assertEquals(mode, preference.state.value.mode)
+        }
+    }
+
+    @Test
+    fun autoRoutesRemoteMediaThroughScopedTransportAndRespectsExplicitMpv() {
+        fun resolve(engine: AndroidPlaybackEngine, uri: String) =
+            resolveAutoPlaybackEngine(engine, "mal:8", null, null, null, null, emptyList(), null, uri)
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, resolve(AndroidPlaybackEngine.Auto, "https://media.test/file"))
+        assertEquals(AndroidPlaybackEngine.Libmpv, resolve(AndroidPlaybackEngine.Auto, "file:///movie.mkv"))
+        assertNull(resolve(AndroidPlaybackEngine.Libmpv, "https://media.test/file"))
+    }
+
+    @Test
     fun mpvGlobalHeadersCannotCarryCredentialsBetweenOriginsOrIntoSubtitles() {
         val safe = mapOf("User-Agent" to "Fixture", "Accept" to "video/*")
         val secrets = mapOf(

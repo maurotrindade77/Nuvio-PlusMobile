@@ -76,6 +76,13 @@ internal object VodCache {
         return DataSource.Factory { BufferedReadDataSource(cached.createDataSource()) }
     }
 
+    fun invalidate(url: String) {
+        synchronized(lock) {
+            runCatching { sharedCache?.removeResource(url) }
+                .onFailure { Log.w(TAG, "Could not evict the previous VOD representation") }
+        }
+    }
+
     fun evictCachedSession() {
         pendingEviction?.cancel()
         pendingEviction = maintenanceScope.launch {

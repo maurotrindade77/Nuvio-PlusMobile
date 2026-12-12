@@ -28,11 +28,44 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def do_HEAD(self):
+        if urlsplit(self.path).path == "/stable":
+            counts["head-stale"] += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            self.end_headers()
+        else:
+            self.send_error(405)
+
     def do_GET(self):
         tls = isinstance(self.connection, ssl.SSLSocket)
         url = urlsplit(self.path)
         name = url.path.lstrip("/")
         global live_start
+        secure = "https://localhost:18443/"
+        clear = "http://127.0.0.1:18080/"
+        # Return to the same origin via different URLs, never repeat a URL in a request.
+        for item, final in (("chain.m3u8", "secure.m3u8"), ("child", "media.ts")):
+            hops = {item: (301, clear + item + "-c"), item + "-c": (302, secure + item + "-b"),
+                    item + "-b": (303, clear + item + "-e"), item + "-e": (307, item + "-relative"),
+                    item + "-relative": (308, secure + final)}
+            if name in hops:
+                code, target = hops[name]
+                counts[name] += 1
+                if name == "chain.m3u8" and all(self.headers.get(h) for h in private):
+                    counts["privateOrigin"] += 1
+                if name != item and (url.query or any(self.headers.get(h) for h in private)):
+                    counts["leak"] += 1
+                self.send_response(code)
+                self.send_header("Location", target)
+                self.end_headers()
+                return
+        if name == "stable":
+            counts["stable"] += 1
+            name = "vod.m3u8" if counts["stable"] == 1 else "vod.mp4"
+        if name == "generic":
+            counts["generic"] += 1
+            name = "vod.mkv"
         if name in ("liveA.m3u8", "liveB.m3u8") or re.fullmatch(r"live[0-9]{1,2}\.ts", name):
             if live_start is None:
                 live_start = time.monotonic()
@@ -71,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if name.startswith("unselected-"):
             counts["unexpected-selection"] += 1
-        if name not in {"preview.mp4", "stream.json", "initial.m3u8", "secure.m3u8", "master.m3u8",
+        vod = bool(re.fullmatch(r"vod(?:[0-9]+)?\.(?:mp4|mkv|ts|m3u8|mpd)|(?:init|chunk)-stream[0-9-]+\.m4s", name))
+        if not vod and name not in {"preview.mp4", "stream.json", "initial.m3u8", "secure.m3u8", "master.m3u8",
                         "media.m3u8", "audio.m3u8", "audio.ts", "media.key", "media.ts", "captions.srt"}:
             self.send_error(404)
             return
@@ -80,23 +114,32 @@ class Handler(BaseHTTPRequestHandler):
             counts["leak"] += 1
         if tls and name in {"initial.m3u8", "secure.m3u8"} and all(self.headers.get(h) for h in private):
             counts["privateOrigin"] += 1
-        if tls and name not in ("secure.m3u8", "preview.mp4"):
+        if tls and not vod and name not in ("secure.m3u8", "preview.mp4"):
             target = "master.m3u8" if name == "initial.m3u8" else name
             self.send_response(307)
             self.send_header("Location", "http://127.0.0.1:18080/" + target)
             self.end_headers()
             return
         kind = "application/vnd.apple.mpegurl"
-        if name == "stream.json":
+        if vod:
+            data = (fixture / name).read_bytes()
+            kind = {"vod.mp4": "video/mp4", "vod.mpd": "application/dash+xml",
+                    "vod.m3u8": kind}.get(name, "application/octet-stream")
+            if url.path == "/stable":
+                kind = "application/vnd.apple.mpegurl"
+        elif name == "stream.json":
             data, kind = b'{"streams":[]}', "application/json"
         elif name.endswith(".m3u8"):
             if name in ("media.m3u8", "audio.m3u8"):
                 data = (fixture / name).read_bytes()
                 if counts["tls:secure.m3u8"]:
                     for path in (b"media.key", b"media.ts", b"audio.ts"):
-                        data = data.replace(path, b"https://localhost:18443/" + path)
+                        resource = b"child" if counts["chain.m3u8"] and path == b"media.ts" else path
+                        data = data.replace(path, b"https://localhost:18443/" + resource)
             else:
                 data = late_master if name == "secure.m3u8" else master
+                if counts["chain.m3u8"]:
+                    data = data.replace(b"audio.m3u8", b"http://127.0.0.1:18080/audio.m3u8")
         elif name == "captions.srt":
             data = b"1\n00:00:00,100 --> 00:00:20,000\nTest caption\n\n"
             kind = "application/x-subrip"
@@ -193,6 +236,11 @@ def exercise(scenario):
         if any(line.startswith(("PASS", "FAIL")) for line in messages):
             break
         time.sleep(1)
+    if scenario == "formats":
+        print(f"::notice title=Format progression::{[line for line in messages if line.startswith('format=')]}")
+        assert any(line.startswith("PASS") for line in messages), "format sequence"
+        assert counts["generic"] and counts["stable"] >= 2, "missing variable responses"
+        return f"formats: {messages[-1]} stable={counts['stable']} staleHead={counts['head-stale']}"
     if scenario in ("routes", "live", "history", "filters"):
         if scenario == "live":
             assert counts["liveA.m3u8"] and counts["liveB.m3u8"], "both attempts required"
@@ -204,7 +252,7 @@ def exercise(scenario):
         return f"Coil: {messages[-1]} {dict(counts)}"
     assert not counts["leak"], "origin isolation"
     assert counts["tls:stream.json"], "missing stream lookup"
-    assert bool(counts["http:stream.json"]) == (scenario in ("always", "late", "revoke")), "stream policy"
+    assert bool(counts["http:stream.json"]) == (scenario in ("always", "late", "revoke", "chain")), "stream policy"
     assert counts["privateOrigin"], "missing origin headers"
     if scenario in ("block", "cancel"):
         assert not any(name.startswith("http:") for name in counts), "unauthorized HTTP"
@@ -212,6 +260,10 @@ def exercise(scenario):
         for name in ("media.m3u8", "media.ts", "media.key", "captions.srt"):
             assert counts["http:" + name], "missing " + name
         assert counts["range206"] >= 2, "insufficient range requests"
+        if scenario == "chain":
+            assert counts["chain.m3u8-relative"] and counts["child-relative"] >= 2 and counts["http:audio.m3u8"]
+            assert any(line.startswith("PASS") for line in messages), "chain player signals"
+            return f"chain: {messages[-1]} initial={counts['chain.m3u8']} child={counts['child-relative']} direct HTTP audio={counts['http:audio.m3u8']} leaks=0"
         if scenario == "late":
             for path in ("media.m3u8", "audio.m3u8", "media.key", "audio.ts", "media.ts"):
                 assert counts["tls:" + path] and counts["http:" + path], "missing redirect for " + path
@@ -225,9 +277,14 @@ if __name__ == "__main__":
     adb("wait-for-device")
     for port in ("tcp:18080", "tcp:18443"):
         adb("reverse", port, port)
+    downloads = f"/data/user/0/{package}/files/downloads"
+    uid = int(adb("shell", "stat", "-c", "%u", f"/data/user/0/{package}"))
+    adb("shell", "mkdir", "-p", downloads)
+    adb("push", str(fixture / "vod.mp4"), downloads + "/vod.mp4")
+    adb("shell", f"chown -R {uid}:{uid} {downloads} && restorecon -R {downloads}")
     failures = []
     evidence = []
-    for scenario in ("always", "late", "block", "cancel", "accept", "revoke", "coil", "routes", "live", "history", "filters"):
+    for scenario in ("always", "late", "chain", "formats", "block", "cancel", "accept", "revoke", "coil", "routes", "live", "history", "filters"):
         try:
             evidence.append(exercise(scenario))
         except Exception as exc:

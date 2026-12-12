@@ -256,7 +256,10 @@ internal class MediaRedirects : Interceptor {
                 unsafe.forEach { removeHeader(it) }
             }.build()
         }
+        val visited = mutableSetOf<HttpUrl>()
         repeat(MAX_REDIRECTS + 1) { hop ->
+            val key = request.url.newBuilder().fragment(null).build()
+            if (!visited.add(key)) throw MediaTransportException(MediaTransportFailure.RedirectLimit)
             request.tag(PlaybackHttpScope::class.java)?.ensureCurrent()
             val response = chain.proceed(request)
             if (response.code !in redirectCodes) return response

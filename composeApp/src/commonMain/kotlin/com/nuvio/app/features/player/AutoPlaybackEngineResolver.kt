@@ -13,8 +13,15 @@ internal fun resolveAutoPlaybackEngine(
     contentTitle: String?,
     genres: List<String>,
     country: String?,
+    sourceUrl: String? = null,
 ): AndroidPlaybackEngine? {
     if (playbackEngineSetting != AndroidPlaybackEngine.Auto) return null
+
+    // Only Media3 can authorize and revoke individual HTTP hops and scope credentials.
+    // The bundled native reader cannot do that for redirects or nested resources.
+    if (sourceUrl?.startsWith("https://", true) == true || sourceUrl?.startsWith("http://", true) == true ||
+        sourceUrl?.startsWith("content:", true) == true
+    ) return AndroidPlaybackEngine.ExoPlayer
 
     val streamMetadataText = buildString {
         streamFilename?.let { appendLine(it) }

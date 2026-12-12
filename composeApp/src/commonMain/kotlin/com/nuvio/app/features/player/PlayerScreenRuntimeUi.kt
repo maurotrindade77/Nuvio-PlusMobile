@@ -233,6 +233,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 contentTitle = title,
                 genres = playerMeta?.genres.orEmpty(),
                 country = playerMeta?.country,
+                sourceUrl = playerSurfaceSourceUrl,
             )
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
@@ -299,6 +300,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                 message != retryAfterError && message != drmError && message != mediaResourceError &&
                                 playbackHttpStatus(message) !in setOf(401, 403, 429)
                             if (sourceFailure) {
+                                if (playerController?.failedOnMediaFormat == true && resolvedAutoEngine != null &&
+                                    maybeFailoverPlaybackEngine(resolvedAutoEngine, formatFailure = true)
+                                ) return@PlatformPlayerSurface
                                 if (tryRefreshExpiredLinkAfterError(message) ||
                                     tryNextUsenetReleaseAfterError(message) ||
                                     tryFallbackToNextSourceAfterError(message) ||

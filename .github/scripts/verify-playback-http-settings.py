@@ -2,6 +2,7 @@
 """Exercise and capture the HTTP mode picker on the optimized ARM64 APK."""
 
 from pathlib import Path
+import os
 import json
 import re
 import subprocess
@@ -11,7 +12,7 @@ from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
 
-PACKAGE = 'com.nuvio.plus.performance'
+PACKAGE = 'com.nuvio.plus.performance' + ('.teste' if os.getenv('SIDE_BY_SIDE') == 'true' else '')
 TITLE = 'Playback HTTP compatibility'
 ALWAYS = 'Always allow'
 MODES = {'Block', 'Ask each time', ALWAYS}
@@ -117,10 +118,20 @@ def main(output):
     output.mkdir(parents=True, exist_ok=True)
     seed_guest()
     nodes = open_playback()
-    assert has(nodes, 'Ask each time'), 'The initial mode must ask each playback'
+    assert has(nodes, ALWAYS), 'Expected Always allow on a fresh installation'
+    capture(output, 'http-default.png')
     tap(nodes, TITLE)
     nodes = wait_for('three HTTP modes', lambda page: all(has(page, mode) for mode in MODES))
     capture(output, 'http-modes.png')
+    for choice in ('Block', 'Ask each time'):
+        tap(nodes, choice)
+        wait_for(choice, lambda page: has(page, TITLE) and has(page, choice) and not has(page, ALWAYS))
+        adb('shell', 'am', 'force-stop', PACKAGE)
+        launch()
+        nodes = open_playback()
+        assert has(nodes, choice), 'Explicit mode lost on restart'
+        tap(nodes, TITLE)
+        nodes = wait_for('mode selection', lambda page: all(has(page, mode) for mode in MODES))
     tap(nodes, ALWAYS)
     nodes = wait_for('cleartext confirmation', lambda page:
         any('HTTP media traffic is unencrypted' in label for node in page for label in labels(node)))
@@ -132,7 +143,7 @@ def main(output):
     nodes = open_playback()
     assert has(nodes, ALWAYS), 'Always allow did not survive the force stop'
     capture(output, 'http-always-after-restart.png')
-    print('::notice title=ARM64 playback HTTP settings::All three modes visible, warning confirmed, and Always allow persisted after restart.')
+    print('::notice title=ARM64 playback HTTP settings::Always allow active before selection. Block, Ask, and Always each survived restart. Warning confirmed.')
 
 
 if __name__ == '__main__':

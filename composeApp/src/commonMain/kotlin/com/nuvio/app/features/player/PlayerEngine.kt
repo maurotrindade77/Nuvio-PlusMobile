@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
+    val failedOnMediaFormat: Boolean get() = false
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)

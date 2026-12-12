@@ -64,6 +64,8 @@ require(!arm64PerformanceApk || (
 )) {
     "The ARM64 performance APK requires the Full distribution and the dedicated performance application ID."
 }
+val sideBySide = providers.gradleProperty("nuvio.android.sideBySide").orNull == "true"
+require(!sideBySide || arm64PerformanceApk) { "The separate test edition requires optimized Full ARM64" }
 val referenceCertificate = providers.gradleProperty("nuvio.android.performanceReferenceCertificate").orNull
 val useReferenceSigning = arm64PerformanceApk && referenceCertificate != null &&
     releaseKeystore?.isFile == true && releaseStorePassword != null &&
@@ -190,7 +192,14 @@ android {
         }
     }
 
-    if (providers.gradleProperty("nuvio.ci.playback").orNull == "true") {
+    if (sideBySide) {
+        // The emulator explicitly enables this private component. No fixture CA or overrides
+        // to network security are bundled in the downloadable package.
+        sourceSets.getByName("benchmark") {
+            manifest.srcFile("src/sideBySide/AndroidManifest.xml")
+            res.setSrcDirs(listOf("src/sideBySide/res"))
+        }
+    } else if (providers.gradleProperty("nuvio.ci.playback").orNull == "true") {
         require(arm64PerformanceApk && System.getenv("ARM64_INTERNAL") == "true")
         sourceSets.getByName("benchmark") {
             manifest.srcFile("src/ciPlayback/AndroidManifest.xml")
@@ -210,7 +219,11 @@ androidComponents {
         variant.applicationId.set("com.nuviodebug.com")
     }
     onVariants(selector().withBuildType("benchmark")) { variant ->
-        variant.applicationId.set(if (separatePerformancePackage) "com.nuvio.plus.performance" else "com.nuviodebug.com")
+        variant.applicationId.set(when {
+            sideBySide -> "com.nuvio.plus.performance.teste"
+            separatePerformancePackage -> "com.nuvio.plus.performance"
+            else -> "com.nuviodebug.com"
+        })
     }
     onVariants { variant ->
         val buildType = variant.buildType.orEmpty()

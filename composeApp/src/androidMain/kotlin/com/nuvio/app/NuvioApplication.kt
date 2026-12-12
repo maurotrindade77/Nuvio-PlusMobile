@@ -18,6 +18,7 @@ import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.network.withAppDns
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import com.nuvio.app.features.player.LivePlaybackTrace
+import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
 import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
@@ -39,7 +40,12 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         AppDns.initialize(base)
         LivePlaybackTrace.initialize(base)
         val playbackHttp = base.getSharedPreferences("playback_http", Context.MODE_PRIVATE)
-        PlaybackHttpPolicy.initialize(playbackHttp.getString("mode", null)) { mode ->
+        // attachBaseContext runs before the first player or stream lookup. A saved choice wins.
+        val defaultMode = when (base.packageName) {
+            "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste" -> PlaybackHttpMode.AlwaysAllow
+            else -> PlaybackHttpMode.Ask
+        }
+        PlaybackHttpPolicy.initialize(playbackHttp.getString("mode", null), defaultMode) { mode ->
             playbackHttp.edit().putString("mode", mode).commit()
         }
         if (AppDns.activeCloudflare) {

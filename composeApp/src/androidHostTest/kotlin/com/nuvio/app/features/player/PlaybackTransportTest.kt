@@ -118,9 +118,35 @@ class PlaybackTransportTest {
     }
 
     @Test
+    fun loopIgnoresFragmentsButNotPaths() {
+        MockWebServer().use { server ->
+            server.enqueue(redirect("/next"))
+            server.enqueue(redirect("/start#again"))
+            assertFailsWith<MediaTransportException> { request(server, "/start").close() }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun getBodyOverridesStaleHeadAndGetAndReroutesTheSameUrl() = runBlocking {
+        MockWebServer().use { server ->
+            for (status in listOf(200, 405, 501)) {
+                server.enqueue(MockResponse().setResponseCode(status).addHeader("Content-Type", "video/mp4"))
+                server.enqueue(redirect("/manifest"))
+                server.enqueue(MockResponse().addHeader("Content-Type", "video/mp4").setBody("<MPD type='static'/>"))
+                assertEquals(MimeTypes.APPLICATION_MPD, probeMimeType(server.url("/same").toString(), emptyMap()))
+                server.enqueue(MockResponse().addHeader("Content-Type", "application/dash+xml"))
+                server.enqueue(MockResponse().setResponseCode(206).addHeader("Content-Type", "application/dash+xml")
+                    .setBody(okio.Buffer().write(byteArrayOf(0,0,0,24)).writeUtf8("ftypisom")))
+                assertEquals(MimeTypes.VIDEO_MP4, probeMimeType(server.url("/same").toString(), emptyMap()))
+            }
+        }
+    }
+
+    @Test
     fun redirectBudgetIsBounded() {
         MockWebServer().use { server ->
-            repeat(10) { server.enqueue(redirect("/another")) }
+            repeat(10) { server.enqueue(redirect("/another/$it")) }
             assertFailsWith<MediaTransportException> { request(server, "/start").close() }
             assertEquals(9, server.requestCount)
         }

@@ -28,14 +28,21 @@ internal object ManifestPrefix {
             val count = input.read(prefix, read, minOf(1024, prefix.size - read))
             if (count <= 0) break
             read += count
-            if ((0 until read).any { prefix[it] == 0.toByte() }) return null
+            // Sniff binary containers too, including fragmented EBML, ftyp and TS headers.
+            if ((0 until read).any { prefix[it] == 0.toByte() } ||
+                prefix[0] == 0x1a.toByte() || prefix[0] == 0x47.toByte()
+            ) {
+                mimeTypeFromHeader(prefix.copyOf(read))?.let { return it }
+                if (read >= 189) return null
+                continue
+            }
             val text = prefix.decodeToString(endIndex = read).removePrefix("\uFEFF")
             if (isDash(text)) return MimeTypes.APPLICATION_MPD
             if (text.lineSequence().firstOrNull()?.trimEnd() == "#EXTM3U" && hlsTag.containsMatchIn(text)) {
                 return MimeTypes.APPLICATION_M3U8
             }
         }
-        return null
+        return mimeTypeFromHeader(prefix.copyOf(read))
     }
 
     private fun isDash(text: String): Boolean {
@@ -57,6 +64,7 @@ internal suspend fun probeMimeType(
 ): String? {
     val target = url.toHttpUrlOrNull() ?: return null
     val client = PlayerPlaybackNetworking.probeClient(httpScope)
+    var headMime: String? = null
     for (method in listOf("HEAD", "GET")) {
         val call = client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, method))
         val mime = try {
@@ -65,15 +73,17 @@ internal suspend fun probeMimeType(
             if (error.hasPlaybackTlsFailure() || error is MediaTransportException) throw error
             null
         }
-        if (mime != null) return mime
+        if (method == "HEAD") headMime = mime else return mime ?: headMime
     }
-    return null
+    return headMime
 }
 
 private suspend fun Call.probeManifest(inspectBody: Boolean): String? = readPlaybackResponse {
     if (!it.isSuccessful) null
-    else normalizeMimeType(it.header("Content-Type"))
-        ?: if (inspectBody) ManifestPrefix.read(it.body.byteStream()) else null
+    else if (!inspectBody) normalizeMimeType(it.header("Content-Type"))
+    else ManifestPrefix.read(it.body.byteStream())
+        ?: normalizeMimeType(it.header("Content-Type"))
+        ?: inferMimeTypeFromPath(it.request.url.encodedPath)
 }
 
 internal suspend fun <T> Call.readPlaybackResponse(read: (Response) -> T): T =

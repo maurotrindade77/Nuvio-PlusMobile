@@ -18,9 +18,9 @@ internal class PlaybackHttpPreference {
     val state = effective.asStateFlow()
     private var write: (String) -> Boolean = { false }
 
-    fun initialize(saved: String?, persist: (String) -> Boolean) {
+    fun initialize(saved: String?, defaultMode: PlaybackHttpMode = PlaybackHttpMode.Ask, persist: (String) -> Boolean) {
         write = persist
-        val mode = PlaybackHttpMode.entries.firstOrNull { it.name == saved } ?: PlaybackHttpMode.Ask
+        val mode = PlaybackHttpMode.entries.firstOrNull { it.name == saved } ?: defaultMode
         if (mode != effective.value.mode) setMode(mode)
     }
 

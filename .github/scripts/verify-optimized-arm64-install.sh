@@ -47,7 +47,24 @@ printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' \
 adb shell "chown $uid:$uid '$marker' '$dns' && chmod 600 '$marker' '$dns' && restorecon -R '$data'"
 
 apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
-if [[ "$test_mode" == internal ]]; then
+if [[ "$test_mode" == side ]]; then
+    original=$package
+    package=com.nuvio.plus.performance.teste
+    adb install --no-streaming "$apk"
+    launch
+    test_uid=$(adb shell stat -c %u "/data/user/0/$package" | tr -d '\r')
+    [[ "$test_uid" =~ ^[0-9]+$ && "$test_uid" != "$uid" ]] || fail 'Shared UID'
+    adb shell test ! -e "/data/user/0/$package/files/.nuvio-replacement-fixture" || fail 'Shared files'
+    adb shell am force-stop "$package"
+    package=$original
+    launch
+    [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'Private marker changed'
+    adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'DNS preference changed'
+    adb shell am force-stop "$original"
+    package=com.nuvio.plus.performance.teste
+    adb shell pm enable "$package/com.nuvio.app.features.player.PlaybackFixtureActivity"
+    echo "::notice title=ARM64 coexistence::Both launchers opened with distinct UIDs ($uid / $test_uid). Original 6b862ff1 reopened with private marker and Cloudflare preference intact."
+elif [[ "$test_mode" == internal ]]; then
     if result=$(adb install --no-streaming -r "$apk" 2>&1); then
         fail 'Android unexpectedly accepted the temporary signing key for an existing 6b862ff1 installation.'
     fi
@@ -73,7 +90,9 @@ installed_path=$(adb shell pm path "$package" | tr -d '\r')
 [[ "$installed_path" == package:/*/base.apk ]] || fail 'The installed APK could not be located.'
 verified=$(adb shell sha256sum "${installed_path#package:}" | cut -d' ' -f1)
 [[ "$verified" == "$apk_digest" ]] || fail 'The installed APK does not match the candidate.'
-if [[ "$test_mode" == internal ]]; then
+if [[ "$test_mode" == side ]]; then
+    echo "::notice title=ARM64 side by side::Installed test APK SHA-256: $verified"
+elif [[ "$test_mode" == internal ]]; then
     echo "::notice title=ARM64 internal clean install::The current revision opened on Android 16. Installed APK SHA-256: $verified"
 else
     echo "::notice title=ARM64 replacement 6b862ff1::adb install -r preserved the private marker and Cloudflare DNS preference after relaunch. Installed APK SHA-256: $verified"

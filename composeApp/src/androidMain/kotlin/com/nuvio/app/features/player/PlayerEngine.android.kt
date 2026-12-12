@@ -467,6 +467,7 @@ private fun ExoPlayerSurface(
     }
 
     val exoPlayer = remember(
+        effectiveMimeType,
         httpScope,
         sourceUrl,
         sourceAudioUrl,
@@ -981,15 +982,21 @@ private fun ExoPlayerSurface(
                     return
                 }
 
-                val isSourceError = error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                val isSourceError = error.errorCode in setOf(
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+                ) ||
                         error.cause?.toString()?.contains("UnrecognizedInputFormatException") == true
 
-                if (isSourceError && !stallSession.probeAttempted) {
+                if (isSourceError && !exoPlayer.isCurrentMediaItemLive && !stallSession.probeAttempted) {
                     stallSession.markMimeProbe()
                     val failedAttempt = playbackDiagnostics.attempt
                     mimeProbeJob = coroutineScope.launch {
                         val probe = runCatching { probeMimeType(sourceUrl, sanitizedSourceHeaders, httpScope) }
-                        if (playbackDiagnostics.attempt != failedAttempt ||
+                        if (!httpScope.isCurrent || playbackDiagnostics.attempt != failedAttempt ||
                             exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString() != sourceUrl
                         ) return@launch
                         when (val failure = probe.exceptionOrNull()) {
@@ -1013,6 +1020,9 @@ private fun ExoPlayerSurface(
                         val probedMime = probe.getOrNull()
                         if (probedMime != null && probedMime != resolvedMediaItem.localConfiguration?.mimeType) {
                             fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                            // Never reuse spans from an older representation under this URL.
+                            withContext(Dispatchers.IO) { VodCache.invalidate(sourceUrl) }
+                            if (!httpScope.isCurrent || playbackDiagnostics.attempt != failedAttempt) return@launch
                             preserveAudioSelectionForReload("MIME retry")
                             playbackDiagnostics.trace.record(PlaybackTraceEvent.MIME_RETRY)
                             Log.d(TAG, "Playback failed with source error. Probed MIME type: $probedMime. Retrying...")
@@ -1338,6 +1348,14 @@ private fun ExoPlayerSurface(
         onControllerReady(
             autoSyncCoordinator.wrap(object : PlayerEngineController { // AutoSync hook
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
+                override val failedOnMediaFormat: Boolean
+                    get() = exoPlayer.playerError?.let { error ->
+                        error.isDecoderFailure() || error.errorCode in setOf(
+                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                        )
+                    } == true
 
                 private val audioTrackCache = AudioTrackCache()
 
@@ -2423,8 +2441,9 @@ private class NuvioLibmpvView(
 
     fun attachStartupSubtitles() {
         executeMpv {
-            currentExternalSubtitles.forEachIndexed { index, subtitle ->
-                val flag = if (index == 0) "auto" else "cached"
+            currentExternalSubtitles.forEach { subtitle ->
+                // "cached" can select the last added track, overriding the initial choice.
+                val flag = "auto"
                 mpv.command("sub-add", subtitle.url.toMpvSource(), flag, subtitle.name ?: subtitle.language, subtitle.language)
             }
         }

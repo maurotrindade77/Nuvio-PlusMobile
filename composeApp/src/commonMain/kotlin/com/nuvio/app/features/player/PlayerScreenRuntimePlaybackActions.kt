@@ -526,8 +526,12 @@ internal fun PlayerScreenRuntime.switchPlaybackEngine() {
  */
 internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     resolvedAutoEngine: AndroidPlaybackEngine?,
+    formatFailure: Boolean = false,
 ): Boolean {
-    if (!playerSettingsUiState.autoSwitchPlaybackEngineOnError) return false
+    if (!playerSettingsUiState.autoSwitchPlaybackEngineOnError && !(formatFailure && resolvedAutoEngine != null)) return false
+    if (formatFailure && (activeSourceUrl.startsWith("content:", true) ||
+            activeSourceHeaders.keys.any { it.lowercase() !in setOf("user-agent", "accept", "accept-language") })
+    ) return false
     if (engineFailoverDisarmed) return false
     val sourceIdentity = activePlaybackIdentity
     if (engineFailoverSourceIdentity == sourceIdentity) return false

@@ -28,7 +28,7 @@ import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.delay
 
-/** Only compiled into the throwaway internal APK. Requests cannot be configured by the caller. */
+/** Private CI entry point. Disabled in the separate trial, absent in the original edition. */
 class PlaybackFixtureActivity : ComponentActivity() {
     private var controller: PlayerEngineController? = null
     private var snapshot = PlayerPlaybackSnapshot()
@@ -36,17 +36,28 @@ class PlaybackFixtureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (packageName.endsWith(".teste") && !android.os.Build.MODEL.contains("sdk", ignoreCase = true) &&
+            !android.os.Build.HARDWARE.startsWith("ranchu")
+        ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
-            "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
         }
         val root = "https://localhost:18443"
         val expectBlock = scenario == "block" || scenario == "cancel"
-        val path = if (scenario == "late") "secure" else "initial"
+        val path = when (scenario) {
+            "chain" -> "chain"
+            "late" -> "secure"
+            else -> "initial"
+        }
         setContent {
+            if (scenario == "formats") {
+                FormatFixture(root)
+                return@setContent
+            }
             if (scenario == "filters") {
                 NuvioTheme { FiltersFixture(root) }
                 return@setContent
@@ -148,6 +159,60 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     onControllerReady = { controller = it },
                     onSnapshot = { snapshot = it },
                     onError = { if (it != null) failed = true },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun FormatFixture(root: String) {
+        val clear = "http://127.0.0.1:18080"
+        val files = remember {
+            val clip = java.io.File(filesDir, "downloads/vod.mp4")
+            val local = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", clip)
+            listOf("$root/vod.m3u8", "$root/vod.mpd", "$clear/vod.mp4", "$root/generic", "$root/vod.m3u8",
+                "$root/vod.mp4", local.toString(), "$clear/vod.ts", "$root/stable", "$root/stable")
+        }
+        var index by remember { mutableIntStateOf(0) }
+        var resume by remember { mutableLongStateOf(0L) }
+        val times = remember { mutableListOf<Long>() }
+        LaunchedEffect(index) {
+            val start = android.os.SystemClock.elapsedRealtime()
+            repeat(88) {
+                delay(250)
+                if (failed) return@LaunchedEffect report("FAIL formats step=$index")
+                val frame = snapshot
+                val events = PlaybackAttemptTrace.recent().firstOrNull()?.samples.orEmpty().map { it.event }
+                if (frame.isPlaying && frame.positionMs >= resume + 1200 && frame.videoWidth > 0 &&
+                    PlaybackTraceEvent.FIRST_FRAME in events && PlaybackTraceEvent.AUDIO_ADVANCES in events &&
+                    controller?.getAudioTracks()?.any { it.isSelected } == true
+                ) {
+                    times += android.os.SystemClock.elapsedRealtime() - start
+                    report("format=$index position=${frame.positionMs} elapsed=${times.last()}")
+                    if (index == files.lastIndex) return@LaunchedEffect report("PASS formats position=${frame.positionMs} elapsedMs=$times")
+                    resume = frame.positionMs
+                    snapshot = PlayerPlaybackSnapshot()
+                    controller = null
+                    index++
+                    return@LaunchedEffect
+                }
+            }
+            report("FAIL format timeout step=$index position=${snapshot.positionMs}")
+        }
+        val step = index
+        key(step) {
+            val url = files[step]
+            val engine = resolveAutoPlaybackEngine(AndroidPlaybackEngine.Auto, "mal:1", null, null, null, null,
+                emptyList(), null, url)
+            NuvioTheme {
+                PlatformPlayerSurface(
+                    sourceUrl = url,
+                    streamType = if (step >= 8) "hls" else null,
+                    initialPositionMs = resume, initialPositionRequestKey = "vod-$step",
+                    playbackEngine = engine, modifier = Modifier.fillMaxSize(),
+                    onControllerReady = { if (index == step) controller = it },
+                    onSnapshot = { if (index == step) snapshot = it },
+                    onError = { if (index == step && it != null) failed = true },
                 )
             }
         }

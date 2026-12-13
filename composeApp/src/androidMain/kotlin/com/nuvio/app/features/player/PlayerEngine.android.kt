@@ -663,6 +663,22 @@ private fun ExoPlayerSurface(
 
     val liveChannel = LocalLivePlaybackChannel.current
     val liveTrace = remember(exoPlayer, liveChannel) { LivePlaybackTrace.Handle(liveChannel) }
+    val loads = remember(exoPlayer) { LiveLoadTracker() }
+    val manifestActions = LocalLiveManifestActions.current
+    val manifest = manifestActions?.session ?: remember(exoPlayer) { LiveManifestSession() }
+    val waitingForRenewal = remember(exoPlayer) { mutableStateOf(false) }
+    val endedRepair = remember(exoPlayer) { mutableStateOf(false) }
+    fun currentSession() = httpScope.isCurrent && (liveChannel == null ||
+        liveChannel.profileId == com.nuvio.app.features.profiles.ProfileRepository.activeProfileId)
+
+    fun manifestFailure(renew: Boolean) {
+        if (!currentSession() || waitingForRenewal.value || endedRepair.value) return
+        waitingForRenewal.value = renew
+        endedRepair.value = !renew
+        if (manifestActions != null) manifestActions.failure(renew)
+        else latestOnError.value(runBlocking { getString(Res.string.player_error_live_interrupted) })
+    }
+
     DisposableEffect(liveTrace) { onDispose { liveTrace.detach() } }
 
     fun dispatchExoPlayerSnapshot() {
@@ -680,7 +696,16 @@ private fun ExoPlayerSurface(
             buffering = snapshot.isLoading,
             ended = exoPlayer.playbackState == Player.STATE_ENDED,
             videoFrames = exoPlayer.videoDecoderCounters?.renderedOutputBufferCount,
+            audioBuffers = exoPlayer.audioDecoderCounters?.renderedOutputBufferCount,
         )
+        val live = exoPlayer.isCurrentMediaItemLive && exoPlayer.isCurrentMediaItemDynamic
+        loads.observe(live, exoPlayer.playbackState == Player.STATE_READY)
+        if (live && loads.established && !waitingForRenewal.value && !endedRepair.value &&
+            manifest.observe(liveRecovery.positionOnTimeline(exoPlayer), exoPlayer.isPlaying,
+                !exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_READY)
+        ) {
+            liveTrace.event(LiveTraceEvent.ManifestReady, detail = manifest.elapsedMs.toInt())
+        }
         stallSession.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLive)
         latestOnSnapshot.value(snapshot)
         nowPlayingController.syncPlayback(snapshot)
@@ -711,6 +736,7 @@ private fun ExoPlayerSurface(
         val startPositionOverride = fallbackStartPositionMs ?: resumeAfterPolicyChange
         val requestedStartPositionMs = stallSession.prepareStartPositionMs(startPositionOverride)
         resumeAfterPolicyChange = null
+        loads.beginAttempt()
         liveTrace.prepare()
         playbackDiagnostics.trace.start("Media3")
         playbackDiagnostics.attempt += 1
@@ -790,6 +816,38 @@ private fun ExoPlayerSurface(
         )
     }
 
+    fun repairManifest(status: Int) {
+        if (!currentSession() || waitingForRenewal.value || endedRepair.value) return
+        // Rebuild from the channel entry and keep attached subtitles. The adaptive
+        // data source bypasses the VOD cache. Media3 chooses the current live edge.
+        when (manifest.next()) {
+            LiveManifestSession.Step.Reload -> {
+                val entry = exoPlayer.currentMediaItem ?: resolvedMediaItem
+                liveTrace.event(LiveTraceEvent.ManifestReload, code = status)
+                preserveAudioSelectionForReload("Live recovery")
+                pendingRecoverySubtitle.clear()
+                exoPlayer.captureSelectedTrack(C.TRACK_TYPE_TEXT)?.let { pendingRecoverySubtitle.add(it) }
+                liveRecovery.resetWatchdog()
+                loads.beginAttempt()
+                liveTrace.prepare()
+                playbackDiagnostics.attempt++
+                playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
+                recordExoEvent(PlaybackTraceEvent.RECOVERY)
+                latestOnError.value(null)
+                exoPlayer.setPlaybackMediaItem(entry)
+                exoPlayer.prepare()
+            }
+            LiveManifestSession.Step.Renew -> {
+                liveTrace.event(LiveTraceEvent.ManifestRenew, code = status)
+                manifestFailure(true)
+            }
+            LiveManifestSession.Step.Stop -> {
+                liveTrace.event(LiveTraceEvent.ManifestLimit)
+                manifestFailure(false)
+            }
+        }
+    }
+
     fun reopenStalledSource(reason: String) {
         recordExoEvent(PlaybackTraceEvent.RECOVERY)
         liveTrace.event(LiveTraceEvent.Recovery)
@@ -837,7 +895,7 @@ private fun ExoPlayerSurface(
     DisposableEffect(exoPlayer) {
         var mimeProbeJob: Job? = null
         var networkRepairJob: Job? = null
-        var missingLiveSegment: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException? = null
+        var failureJob: Job? = null
         PlayerPictureInPictureManager.registerPausePlaybackCallback {
             exoPlayer.pause()
         }
@@ -879,7 +937,26 @@ private fun ExoPlayerSurface(
 
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (!httpScope.isCurrent) return
+                if (!currentSession() || waitingForRenewal.value || endedRepair.value) return
+                val http = error.findInvalidResponseCodeException()
+                if (http != null && (http.responseCode == 404 || http.responseCode == 410)) {
+                    // Analytics may be delivered just after onPlayerError. Let the player finish
+                    // transitioning to IDLE before replacing its source. One job per attempt.
+                    if (failureJob?.isActive == true) return
+                    val attempt = playbackDiagnostics.attempt
+                    failureJob = coroutineScope.launch {
+                        delay(if (loads.match(http, SystemClock.elapsedRealtime()) == null) 150L else 1L)
+                        if (currentSession() && attempt == playbackDiagnostics.attempt &&
+                            exoPlayer.playerError != null && !waitingForRenewal.value && !endedRepair.value
+                        ) processError(error)
+                    }
+                } else {
+                    failureJob?.cancel()
+                    processError(error)
+                }
+            }
+
+            private fun processError(error: PlaybackException) {
                 syncPlayerViewKeepScreenOn()
                 liveTrace.event(LiveTraceEvent.Error, code = error.errorCode)
                 error.findCause<MediaTransportException>()?.let { failure ->
@@ -911,7 +988,18 @@ private fun ExoPlayerSurface(
                     showTransportFailure(Res.string.player_error_drm_terminal)
                     return
                 }
-                val segmentMissing = httpError != null && httpError === missingLiveSegment
+                val failedResource = httpError?.let { loads.match(it, SystemClock.elapsedRealtime()) }
+                if (failedResource == LiveResource.Manifest && (loads.established || manifest.active) &&
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                ) {
+                    if (retryAfter.remainingMs() > 0L) {
+                        showTransportFailure(Res.string.player_error_retry_after)
+                        return
+                    }
+                    repairManifest(httpError.responseCode)
+                    return
+                }
+                val segmentMissing = failedResource == LiveResource.Segment && httpError?.responseCode == 404
                 when (liveRecovery.onFailure(exoPlayer, error, segmentMissing)) {
                     Media3LiveRecovery.Result.Reopened -> {
                         playbackDiagnostics.trace.record(PlaybackTraceEvent.RECOVERY)
@@ -926,7 +1014,8 @@ private fun ExoPlayerSurface(
                     Media3LiveRecovery.Result.NotApplicable -> Unit
                 }
                 if (httpError != null && (httpError.responseCode == 404 || httpError.responseCode == 410) &&
-                    httpError.dataSpec.uri.toString() != sourceUrl
+                    (failedResource == LiveResource.Subtitle || failedResource == LiveResource.Key ||
+                        failedResource == LiveResource.Audio || httpError.dataSpec.uri.toString() != sourceUrl)
                 ) {
                     showTransportFailure(Res.string.player_error_media_resource)
                     return
@@ -1109,6 +1198,7 @@ private fun ExoPlayerSurface(
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     liveRecovery.onSeek()
+                    manifest.resetProgress()
                     vodContinuity.onSeek()
                     stallSession.onSeek()
                     recordExoEvent(PlaybackTraceEvent.SEEK)
@@ -1117,6 +1207,7 @@ private fun ExoPlayerSurface(
 
             override fun onRenderedFirstFrame() {
                 recordExoEvent(PlaybackTraceEvent.FIRST_FRAME)
+                loads.rendered()
                 liveTrace.event(LiveTraceEvent.FirstFrame)
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
@@ -1222,11 +1313,24 @@ private fun ExoPlayerSurface(
         }
         exoPlayer.addListener(listener)
         val usenetStartupListener = object : AnalyticsListener {
+            override fun onLoadStarted(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) = loads.started(loadEventInfo.loadTaskId)
+
+            override fun onLoadCompleted(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) = loads.completed(loadEventInfo.loadTaskId)
+
             override fun onLoadCanceled(
                 eventTime: AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
                 mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
             ) {
+                loads.canceled(loadEventInfo.loadTaskId)
                 liveTrace.event(LiveTraceEvent.LoadCanceled, detail = mediaLoadData.dataType)
             }
 
@@ -1242,14 +1346,13 @@ private fun ExoPlayerSurface(
                     handlePlaybackHttpFailure(transportError, ::retryAfterHttpConsent)
                 }
                 val httpError = error.findCause<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                val resource = loads.failed(loadEventInfo, mediaLoadData, error)
+                if (wasCanceled) loads.canceled(loadEventInfo.loadTaskId)
                 liveTrace.event(
-                    LiveTraceEvent.LoadError,
-                    detail = mediaLoadData.dataType,
-                    code = httpError?.responseCode,
+                    LiveTraceEvent.LoadError, detail = mediaLoadData.dataType, code = httpError?.responseCode,
+                    resource = resource, beforeFrame = !loads.firstFrame,
+                    aheadMs = exoPlayer.totalBufferedDuration.coerceAtLeast(0L),
                 )
-                if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA && httpError?.responseCode == 404) {
-                    missingLiveSegment = httpError
-                }
             }
 
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
@@ -1280,6 +1383,7 @@ private fun ExoPlayerSurface(
         onDispose {
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             PlayerPictureInPictureManager.registerTogglePlaybackCallback(null)
+            failureJob?.cancel()
             mimeProbeJob?.cancel()
             networkRepairJob?.cancel()
             exoPlayer.removeListener(listener)
@@ -1663,12 +1767,24 @@ private fun ExoPlayerSurface(
                 stallSession.resetStallTimer()
                 liveRecovery.resetWatchdog()
             }
-            val recoveryAllowed = httpScope.isCurrent && pendingHttpConsent == null &&
+            if (manifest.active && manifest.remainingMs == 0L && currentSession() &&
+                !waitingForRenewal.value && !endedRepair.value && exoPlayer.playerError == null
+            ) {
+                liveTrace.event(LiveTraceEvent.ManifestTimeout)
+                manifestFailure(false)
+                exoPlayer.stop()
+            }
+            val recoveryAllowed = !manifest.active && !endedRepair.value && httpScope.isCurrent && pendingHttpConsent == null &&
                 exoPlayer.playWhenReady && !exoPlayer.isPlayingAd && exoPlayer.playerError == null &&
                 exoPlayer.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                 (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING) &&
                 retryAfter.remainingMs() == 0L
-            if (exoPlayer.isCurrentMediaItemLive && liveRecovery.monitor(
+            val stalledMpd = if (recoveryAllowed && effectiveMimeType == MimeTypes.APPLICATION_MPD &&
+                exoPlayer.playbackState == Player.STATE_BUFFERING && sourceAudioUrl.isNullOrBlank()
+            ) loads.stalledMpd(SystemClock.elapsedRealtime(), exoPlayer.totalBufferedDuration) else null
+            if (stalledMpd != null) {
+                repairManifest(stalledMpd)
+            } else if (exoPlayer.isCurrentMediaItemLive && liveRecovery.monitor(
                     exoPlayer, SystemClock.elapsedRealtime(), recoveryAllowed && (networkAvailable || !monitorRemoteVod),
                 )
             ) {

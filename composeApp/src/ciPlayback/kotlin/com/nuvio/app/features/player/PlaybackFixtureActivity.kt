@@ -36,11 +36,12 @@ class PlaybackFixtureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (packageName.endsWith(".teste") && !android.os.Build.MODEL.contains("sdk", ignoreCase = true) &&
+        if (packageName.endsWith(".teste166") && !android.os.Build.MODEL.contains("sdk", ignoreCase = true) &&
             !android.os.Build.HARDWARE.startsWith("ranchu")
         ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
+            "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
             "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
@@ -54,6 +55,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
+            if (scenario != null && scenario.startsWith("manifest")) {
+                ManifestFixture(root, scenario)
+                return@setContent
+            }
             if (scenario == "native") {
                 NativeFixture()
                 return@setContent
@@ -422,6 +427,75 @@ class PlaybackFixtureActivity : ComponentActivity() {
                         onError = { if (it != null) report("FAIL live playback") },
                     )
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun ManifestFixture(root: String, scenario: String) {
+        val channel = remember { LivePlaybackChannel(ProfileRepository.activeProfileId) }
+        val dash = scenario == "manifestDash"
+        val short = scenario == "manifestBrief"
+        val permanent = scenario == "manifestDown"
+        val recoveries = if (scenario == "manifestTwice") 2 else 1
+        LaunchedEffect(Unit) {
+            val previous = LivePlaybackTrace.latest()?.session
+            val proof = mutableMapOf<Int, String>()
+            repeat(1040) { tick ->
+                delay(250)
+                val trace = LivePlaybackTrace.latest() ?: return@repeat
+                if (trace.session == previous) return@repeat
+                val errors = trace.incidents.filter { it.resource == LiveResource.Manifest && it.code in listOf(404, 410) }
+                val ready = trace.incidents.filter { it.kind == LiveTraceEvent.ManifestReady }
+                val reloads = trace.incidents.count { it.kind == LiveTraceEvent.ManifestReload }
+                val starts = trace.incidents.count { it.kind == LiveTraceEvent.FirstFrame }
+                val audio = trace.incidents.count { it.kind == LiveTraceEvent.AudioAdvance }
+                val summary = "attempts=${trace.attempts} errors=${errors.size} reloads=$reloads ready=${ready.map { it.detail }} frames=$starts audio=$audio"
+                if (tick % 32 == 0) report("monitor $summary")
+                if (failed) {
+                    val bounded = permanent && reloads == 1 && errors.size >= 2 &&
+                        trace.incidents.any { it.kind == LiveTraceEvent.ManifestRenew }
+                    return@LaunchedEffect report(if (bounded) "PASS bounded $summary" else "FAIL terminal $summary")
+                }
+                if (short && errors.size == 1 && reloads == 0 && snapshot.isPlaying &&
+                    trace.samples.last().offsetMs >= errors.last().offsetMs + 5000 && audio > 0 && starts > 0
+                ) return@LaunchedEffect report("PASS transient $summary")
+                for (event in ready) {
+                    if (event.attempt in proof) continue
+                    val samples = trace.samples.filter { it.attempt == event.attempt && it.offsetMs >= event.offsetMs && it.playing }
+                    val first = samples.firstOrNull() ?: continue
+                    val last = samples.last()
+                    val elapsed = last.offsetMs - first.offsetMs
+                    val video = (last.videoFrames ?: 0) - (first.videoFrames ?: continue)
+                    val sound = (last.audioBuffers ?: 0) - (first.audioBuffers ?: continue)
+                    if (elapsed >= 60_000 && video > 500 && sound > 500 &&
+                        samples.zipWithNext().all { (x, y) ->
+                            y.offsetMs - x.offsetMs < 8000 &&
+                                (y.videoFrames ?: 0) > (x.videoFrames ?: 0) && (y.audioBuffers ?: 0) > (x.audioBuffers ?: 0)
+                        }
+                    ) {
+                        proof[event.attempt] = "ms=$elapsed video=$video audio=$sound"
+                        report("progress ${proof[event.attempt]}")
+                    }
+                }
+                if (proof.size == recoveries && starts >= recoveries + 1 && audio >= recoveries + 1 &&
+                    errors.isNotEmpty() && reloads == recoveries && snapshot.isPlaying
+                ) return@LaunchedEffect report("PASS $summary $proof")
+            }
+            report("FAIL recovery timeout")
+        }
+        NuvioTheme {
+            CompositionLocalProvider(LocalLivePlaybackChannel provides channel) {
+                PlatformPlayerSurface(
+                    sourceUrl = if (dash) "$root/entry.mpd?sig=entry" else "$root/liveA.m3u8?sig=entry",
+                    sourceHeaders = mapOf("X-Provider" to "fixture"),
+                    streamType = if (dash) "dash" else "hls",
+                    playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                    modifier = Modifier.fillMaxSize(),
+                    onControllerReady = { controller = it },
+                    onSnapshot = { snapshot = it },
+                    onError = { if (it != null) failed = true },
+                )
             }
         }
     }

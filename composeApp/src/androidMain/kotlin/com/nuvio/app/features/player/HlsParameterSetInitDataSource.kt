@@ -47,7 +47,7 @@ internal class HlsParameterSetInitDataSource(
         val rewritten = resultWithin(CHECK_TIMEOUT_MS) {
             HlsParameterSetInit.withParameterSetInit(body.toString(Charsets.UTF_8), baseUri, ::fetchSegmentHead)
         }
-        if (rewritten != null) Log.i(TAG, "Added an SPS/PPS init segment to $baseUri")
+        if (rewritten != null) Log.i(TAG, "Added an SPS/PPS init segment")
         val served = rewritten?.toByteArray(Charsets.UTF_8) ?: body
         playlist = served
         return served.size.toLong()
@@ -93,7 +93,7 @@ internal class HlsParameterSetInitDataSource(
             }
             head.toByteArray()
         } catch (e: java.io.IOException) {
-            Log.w(TAG, "Could not read the start of $uri", e)
+            Log.w(TAG, "Could not read segment header")
             null
         } finally {
             runCatching { source.close() }

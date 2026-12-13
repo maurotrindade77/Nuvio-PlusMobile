@@ -123,6 +123,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     LaunchedEffect(activePlaybackKey, activeSourceUrl, activeSourceAudioUrl, activeSourceHeaders, activeSourceResponseHeaders) {
         errorMessage = null
+        manifestErrorKey = null
+        if (renewedManifest?.first != activePlaybackKey) renewedManifest = null
         playerController = null
         playerControllerSourceUrl = null
         playbackSnapshot = PlayerPlaybackSnapshot()
@@ -170,7 +172,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         // falling back to the next source. It has an effect only where that fallback applies.
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
         delay(startupTimeoutSeconds * 1_000L)
-        if (!initialLoadCompleted && errorMessage == null) {
+        if (!initialLoadCompleted && errorMessage == null && renewedManifest?.second?.active != true) {
             tryFallbackToNextSourceAfterError(
                 getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
             )
@@ -938,7 +940,9 @@ internal fun playbackHttpStatus(message: String?): Int? =
 internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
     message: String?,
     interruptedContent: Boolean = false,
+    manifest: LiveManifestSession? = null,
 ): Boolean {
+    if (manifest != null && (manifest.remainingMs == 0L || activeSourceAudioUrl != null)) return false
     if (ServerStreams.isServerSourceId(activeProviderAddonId)) {
         return !interruptedContent && retryServerSourceAfterError(message)
     }
@@ -979,7 +983,7 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
 
     credentialRefreshJob = scope.launch {
         val replacement = try {
-            withTimeoutOrNull(15_000L) {
+            withTimeoutOrNull(minOf(15_000L, manifest?.remainingMs ?: Long.MAX_VALUE)) {
                 val streams = PlayerStreamsRepository.renewAddonSource(type, currentVideoId, expectedProviderAddonId)
                 if (!stillCurrent()) return@withTimeoutOrNull null
                 val candidate = findCredentialRefreshCandidate(
@@ -1012,10 +1016,23 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(
 
         if (!stillCurrent()) return@launch
         val url = replacement?.playableDirectUrl
-        if (replacement != null && url != null && validReplacementTarget(url) && credentialRenewal.accepts(url)) {
+        if (replacement != null && url != null && validReplacementTarget(url) && credentialRenewal.accepts(url) &&
+            manifest?.remainingMs != 0L
+        ) {
+            if (manifest != null) rememberCurrentTrackPreferenceForEngineSwitch(AndroidPlaybackEngine.ExoPlayer)
             recordPlaybackSourceAction(PlaybackSourceAction.RecoverSource)
             playReplacementSource(replacement, url, currentVideoId)
+            if (manifest != null) {
+                activeInitialPositionMs = 0L
+                activeInitialProgressFraction = null
+                renewedManifest = activePlaybackKey to manifest
+                pendingEngineSwitchTrackPreference = pendingEngineSwitchTrackPreference?.copy(sourceIdentity = activePlaybackIdentity)
+            }
         } else if (interruptedContent) {
+            if (manifest != null) {
+                recordPlaybackSourceAction(PlaybackSourceAction.ManifestUnavailable)
+                manifestErrorKey = activePlaybackKey
+            }
             errorMessage = message
         } else {
             showErrorUnlessSourceFallback(message)

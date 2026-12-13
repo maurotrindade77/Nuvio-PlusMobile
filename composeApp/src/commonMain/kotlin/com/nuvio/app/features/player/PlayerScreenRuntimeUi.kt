@@ -243,7 +243,24 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         DisposableEffect(liveChannel) { onDispose { finishLivePlaybackChannel(liveChannel) } }
         if (playerSurfaceSourceUrl != null) {
-            CompositionLocalProvider(LocalLivePlaybackChannel provides liveChannel) {
+            val actions = remember(profileId, playbackKey, liveInterruptedError) {
+                val session = renewedManifest?.takeIf { it.first == playbackKey }?.second ?: LiveManifestSession()
+                LiveManifestActions(session) { renew ->
+                    if (playbackKey == activePlaybackKey && liveChannel.profileId == profileId) {
+                        engineAlternative = null
+                        if (!renew || !tryRefreshExpiredLinkAfterError(
+                                liveInterruptedError, interruptedContent = true, manifest = session,
+                            )
+                        ) {
+                            if (renew) recordPlaybackSourceAction(PlaybackSourceAction.ManifestUnavailable)
+                            manifestErrorKey = playbackKey
+                            errorMessage = liveInterruptedError
+                            controlsVisible = !playerControlsLocked
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalLivePlaybackChannel provides liveChannel, LocalLiveManifestActions provides actions) {
                 key(profileId, playbackKey) {
                     val active = remember { mutableStateOf(true) }
                     DisposableEffect(Unit) {
@@ -261,7 +278,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
                         initialPositionRequestKey = initialPositionRequestKey,
                         resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
-                        playbackEngine = playbackEngineOverride ?: resolvedAutoEngine,
+                        playbackEngine = if (renewedManifest?.first == playbackKey) AndroidPlaybackEngine.ExoPlayer
+                            else playbackEngineOverride ?: resolvedAutoEngine,
                         onInitialPositionHandled = { key, handled ->
                             if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
                                 initialSeekApplied = handled
@@ -665,6 +683,16 @@ private fun BoxScope.RenderPlaybackOverlays(
                 engineAlternative = null
                 switchPlaybackEngine()
             },
+            onRetryLive = if (manifestErrorKey == activePlaybackKey) ({
+                errorMessage = null
+                manifestErrorKey = null
+                activeInitialPositionMs = 0L
+                activeInitialProgressFraction = null
+                sourceRevision++
+            }) else null,
+            onChangeLiveSource = if (manifestErrorKey == activePlaybackKey && activeVideoId != null) ({
+                openSourcesPanel()
+            }) else null,
             onDismissError = {
                 flushWatchProgress()
                 args.onBack()

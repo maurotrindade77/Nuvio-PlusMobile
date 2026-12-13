@@ -58,11 +58,16 @@ internal class Media3LiveRecovery {
             eligible && player.isCurrentMediaItemLive && player.isCurrentMediaItemDynamic,
         ) && reopenWindow(player)
 
-    private fun positionOnTimeline(player: Player): Long {
+    fun positionOnTimeline(player: Player): Long {
         val timeline = player.currentTimeline
         val index = player.currentMediaItemIndex
         val started = if (index in 0 until timeline.windowCount) timeline.getWindow(index, window).windowStartTimeMs else C.TIME_UNSET
-        return if (started == C.TIME_UNSET) player.currentPosition else started + player.currentPosition
+        val origin = when {
+            started != C.TIME_UNSET -> started
+            index in 0 until timeline.windowCount -> window.positionInFirstPeriodMs
+            else -> 0L
+        }
+        return origin + player.currentPosition
     }
 
     private fun reopenWindow(player: Player): Boolean {

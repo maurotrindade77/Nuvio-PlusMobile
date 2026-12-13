@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.nuvioTypeScale
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
+import nuvio.composeapp.generated.resources.live_change_source
 import nuvio.composeapp.generated.resources.player_engine_switch_title
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
@@ -285,6 +287,8 @@ internal fun ErrorModal(
     message: String,
     switchTarget: AndroidPlaybackEngine?,
     onSwitchEngine: () -> Unit,
+    onRetryLive: (() -> Unit)? = null,
+    onChangeLiveSource: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     Box(
@@ -314,6 +318,18 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (onRetryLive != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.material3.TextButton(onClick = onRetryLive) {
+                        Text(stringResource(Res.string.action_retry), color = Color.White)
+                    }
+                    if (onChangeLiveSource != null) {
+                        androidx.compose.material3.TextButton(onClick = onChangeLiveSource) {
+                            Text(stringResource(Res.string.live_change_source), color = Color.White)
+                        }
+                    }
+                }
+            }
             if (switchTarget != null) {
                 androidx.compose.material3.TextButton(onClick = onSwitchEngine) {
                     Text(stringResource(Res.string.player_engine_switch_title, switchTarget.label), color = Color.White)

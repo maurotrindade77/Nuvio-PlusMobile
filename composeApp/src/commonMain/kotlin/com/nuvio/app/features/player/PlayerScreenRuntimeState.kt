@@ -229,6 +229,8 @@ internal class PlayerScreenRuntime(
     var nextEpisodePreloadTriggered by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
+    var renewedManifest: Pair<PlaybackKey, LiveManifestSession>? = null
+    var manifestErrorKey by mutableStateOf<PlaybackKey?>(null)
     val credentialRenewal = PlaybackLinkRenewal()
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)
     /** URL opened from the reuse-last-link cache; it is refreshed after a playback error even without a token. */

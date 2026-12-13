@@ -19,6 +19,7 @@ import kotlinx.serialization.json.Json
 internal enum class LiveTraceEvent {
     Attempt, Startup, Playing, Pause, Rebuffer, Idle, Ended, FirstFrame, LoadError, LoadCanceled, Error, Tracks,
     AudioAdvance, AudioUnderrun, ReloadSources, ConfirmSource, Recovery, Closed,
+    ManifestReload, ManifestRenew, ManifestLimit, ManifestTimeout, ManifestReady, ManifestUnavailable,
 }
 
 @Serializable
@@ -30,6 +31,9 @@ internal data class LiveTraceIncident(
     val detail: Int? = null,
     val code: Int? = null,
     val closedBy: LiveTraceEvent? = null,
+    val resource: LiveResource? = null,
+    val beforeFrame: Boolean? = null,
+    val aheadMs: Long? = null,
 )
 
 @Serializable
@@ -42,6 +46,7 @@ internal data class LiveTraceSample(
     val videoFrames: Int?,
     val videoFramesDelta: Int?,
     val sinceAudioAdvanceMs: Long?,
+    val audioBuffers: Int? = null,
 )
 
 @Serializable
@@ -85,6 +90,7 @@ internal object LivePlaybackTrace {
         var firstFrame = false
         var lastAudioAdvance: Long? = null
         var lastSample = Long.MIN_VALUE
+        var recoverySamplingUntil = 0L
         var previousFrames: Int? = null
         val incidents = ArrayDeque<LiveTraceIncident>()
         val samples = ArrayDeque<LiveTraceSample>()
@@ -153,6 +159,7 @@ internal object LivePlaybackTrace {
             buffering: Boolean,
             ended: Boolean,
             videoFrames: Int?,
+            audioBuffers: Int? = null,
         ) = synchronized(LivePlaybackTrace) {
             val channel = channel ?: return@synchronized
             // A stale callback may arrive after a profile change or disposal.
@@ -176,13 +183,14 @@ internal object LivePlaybackTrace {
             }
             var changed = phase != session.phase
             session.transition(phase, now)
-            if (session.lastSample == Long.MIN_VALUE || now - session.lastSample >= SAMPLE_INTERVAL_MS) {
+            val interval = if (now < session.recoverySamplingUntil) 5_000L else SAMPLE_INTERVAL_MS
+            if (session.lastSample == Long.MIN_VALUE || now - session.lastSample >= interval) {
                 if (session.samples.size == MAX_SAMPLES) session.samples.removeFirst()
                 val previous = session.previousFrames
                 val delta = if (videoFrames != null && previous != null) (videoFrames - previous).coerceAtLeast(0) else null
                 session.samples.addLast(LiveTraceSample(
                     session.ordinal, now - session.started, position, ahead, playing, videoFrames,
-                    delta, session.lastAudioAdvance?.let { now - it },
+                    delta, session.lastAudioAdvance?.let { now - it }, audioBuffers,
                 ))
                 session.previousFrames = videoFrames
                 session.lastSample = now
@@ -191,7 +199,10 @@ internal object LivePlaybackTrace {
             if (changed) session.persist()
         }
 
-        fun event(kind: LiveTraceEvent, detail: Int? = null, code: Int? = null) = synchronized(LivePlaybackTrace) {
+        fun event(
+            kind: LiveTraceEvent, detail: Int? = null, code: Int? = null, resource: LiveResource? = null,
+            beforeFrame: Boolean? = null, aheadMs: Long? = null,
+        ) = synchronized(LivePlaybackTrace) {
             val session = current ?: return@synchronized
             if (disposed || session.owner !== this || profile != profileKey()) return@synchronized
             val now = SystemClock.elapsedRealtime()
@@ -199,8 +210,13 @@ internal object LivePlaybackTrace {
                 if (session.firstFrame) return@synchronized
                 session.firstFrame = true
             }
+            if (kind == LiveTraceEvent.ManifestReady) {
+                session.lastSample = Long.MIN_VALUE
+                session.recoverySamplingUntil = now + 80_000L
+            }
             if (kind == LiveTraceEvent.AudioAdvance) session.lastAudioAdvance = now
-            session.record(kind, now, detail, code)
+            session.add(LiveTraceIncident(session.ordinal, kind, now - session.started, detail = detail, code = code,
+                resource = resource, beforeFrame = beforeFrame, aheadMs = aheadMs))
             session.persist()
         }
 

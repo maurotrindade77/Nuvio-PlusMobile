@@ -61,6 +61,8 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onDismissNextEpisode: () -> Unit,
     errorMessage: String?,
     onDismissError: () -> Unit,
+    onRetryLive: (() -> Unit)? = null,
+    onChangeLiveSource: (() -> Unit)? = null,
     switchTarget: AndroidPlaybackEngine? = null,
     onSwitchEngine: () -> Unit = {},
 ) {
@@ -151,6 +153,8 @@ internal fun BoxScope.PlayerPlaybackOverlays(
         ErrorModal(
             message = errorMessage,
             onDismiss = onDismissError,
+            onRetryLive = onRetryLive,
+            onChangeLiveSource = onChangeLiveSource,
             switchTarget = switchTarget,
             onSwitchEngine = onSwitchEngine,
         )

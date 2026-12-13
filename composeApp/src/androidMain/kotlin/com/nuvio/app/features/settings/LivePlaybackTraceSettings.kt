@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.player.LivePlaybackTrace
+import com.nuvio.app.features.player.LiveResource
 import com.nuvio.app.features.player.LiveTraceEvent
 import com.nuvio.app.features.player.LiveTraceReport
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -58,13 +59,20 @@ internal fun LivePlaybackTraceSettings(isTablet: Boolean) {
                         items(current.incidents) { incident ->
                             Text(stringResource(
                                 Res.string.live_trace_incident,
-                                incident.attempt, incident.offsetMs, stringResource(incident.kind.label()),
+                                incident.attempt, incident.offsetMs,
+                                if (incident.kind == LiveTraceEvent.ManifestReady) stringResource(incident.kind.label(), incident.detail ?: 0)
+                                else stringResource(incident.kind.label()),
                             ))
                             incident.durationMs?.let { duration ->
                                 val closedBy = incident.closedBy?.let { stringResource(it.label()) }.orEmpty()
                                 Text(stringResource(Res.string.live_trace_duration, duration, closedBy))
                             }
-                            if (incident.detail != null || incident.code != null) {
+                            if (incident.resource != null) {
+                                val phase = if (incident.beforeFrame == true) Res.string.live_before_frame else Res.string.live_after_frame
+                                Text(stringResource(incident.resource.label()) + " · " + stringResource(phase))
+                                incident.aheadMs?.let { Text(stringResource(Res.string.live_buffer_left, it)) }
+                                incident.code?.let { Text("HTTP $it") }
+                            } else if (incident.kind != LiveTraceEvent.ManifestReady && (incident.detail != null || incident.code != null)) {
                                 val unavailable = stringResource(Res.string.live_trace_unavailable)
                                 Text(stringResource(
                                     Res.string.live_trace_detail,
@@ -74,6 +82,7 @@ internal fun LivePlaybackTraceSettings(isTablet: Boolean) {
                             }
                         }
                         items(current.samples) { sample ->
+                            sample.audioBuffers?.let { Text(stringResource(Res.string.live_audio_buffers, it)) }
                             val unavailable = stringResource(Res.string.live_trace_unavailable)
                             Text(stringResource(
                                 Res.string.live_trace_sample,
@@ -116,4 +125,19 @@ private fun LiveTraceEvent.label() = when (this) {
     LiveTraceEvent.ConfirmSource -> Res.string.playback_trace_source_confirmed
     LiveTraceEvent.Recovery -> Res.string.playback_trace_recovery
     LiveTraceEvent.Closed -> Res.string.live_trace_closed
+    LiveTraceEvent.ManifestReload -> Res.string.live_event_manifestreload
+    LiveTraceEvent.ManifestRenew -> Res.string.live_event_manifestrenew
+    LiveTraceEvent.ManifestLimit -> Res.string.live_event_manifestlimit
+    LiveTraceEvent.ManifestTimeout -> Res.string.live_event_manifesttimeout
+    LiveTraceEvent.ManifestReady -> Res.string.live_event_manifestready
+    LiveTraceEvent.ManifestUnavailable -> Res.string.live_event_manifestunavailable
+}
+
+private fun LiveResource.label() = when (this) {
+    LiveResource.Manifest -> Res.string.live_kind_manifest
+    LiveResource.Key -> Res.string.live_kind_key
+    LiveResource.Subtitle -> Res.string.live_kind_subtitle
+    LiveResource.Segment -> Res.string.live_kind_segment
+    LiveResource.Audio -> Res.string.live_kind_audio
+    LiveResource.Other -> Res.string.live_kind_other
 }

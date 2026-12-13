@@ -127,6 +127,46 @@ class PlayerSourceFallbackTest {
     }
 
     @Test
+    fun manifestRenewalRetainsPauseAndIgnoresADelayedResponseAfterChannelChange() = runBlocking {
+        MockWebServer().use { addon ->
+            val url = addon.url("/manifest.json").toString()
+            val id = "addon:local:$url"
+            val manifest = AddonManifest(
+                "local", "Test", "Fixture", "1", resources = listOf(AddonResource("stream", listOf("movie"))),
+                types = listOf("movie"), transportUrl = url,
+            )
+            mockkObject(AddonRepository)
+            try {
+                every { AddonRepository.uiState } returns MutableStateFlow(AddonsUiState(listOf(ManagedAddon(url, manifest))))
+                for (changed in listOf(false, true)) {
+                    val fresh = addon.url("/new-$changed.m3u8").toString()
+                    addon.enqueue(MockResponse().setBody("""{"streams":[{"name":"Failed","url":"$fresh"}]}""")
+                        .setBodyDelay(400, java.util.concurrent.TimeUnit.MILLISECONDS))
+                    val runtime = runtime().apply {
+                        activeProviderAddonId = id
+                        shouldPlay = false
+                        activeStream = activeStream?.copy(addonId = id)
+                        playerSettingsUiState = playerSettingsUiState.copy(streamReuseLastLinkEnabled = false)
+                    }
+                    val session = LiveManifestSession()
+                    session.next()
+                    session.next()
+                    assertTrue(runtime.tryRefreshExpiredLinkAfterError("live", true, session))
+                    assertTrue(runtime.tryRefreshExpiredLinkAfterError("live", true, session))
+                    if (changed) runtime.sourceRevision++
+                    withTimeout(10_000) { runtime.credentialRefreshJob!!.join() }
+                    assertEquals(if (changed) failedUrl else fresh, runtime.activeSourceUrl)
+                    assertEquals(!changed, runtime.renewedManifest?.second === session)
+                    assertFalse(runtime.shouldPlay)
+                }
+                assertEquals(2, addon.requestCount)
+            } finally {
+                unmockkObject(AddonRepository)
+            }
+        }
+    }
+
+    @Test
     fun nextCandidateIsTheFirstMatchNotTriedYet() {
         val tried = setOfNotNull(candidates[0].playerSourceIdentityKey())
 

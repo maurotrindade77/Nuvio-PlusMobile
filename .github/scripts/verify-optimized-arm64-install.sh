@@ -49,7 +49,7 @@ adb shell "chown $uid:$uid '$marker' '$dns' && chmod 600 '$marker' '$dns' && res
 apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
 if [[ "$test_mode" == side ]]; then
     original=$package
-    package=com.nuvio.plus.performance.teste
+    package=com.nuvio.plus.performance.teste166
     adb install --no-streaming "$apk"
     launch
     test_uid=$(adb shell stat -c %u "/data/user/0/$package" | tr -d '\r')
@@ -61,7 +61,7 @@ if [[ "$test_mode" == side ]]; then
     [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'Private marker changed'
     adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'DNS preference changed'
     adb shell am force-stop "$original"
-    package=com.nuvio.plus.performance.teste
+    package=com.nuvio.plus.performance.teste166
     adb shell pm enable "$package/com.nuvio.app.features.player.PlaybackFixtureActivity"
     echo "::notice title=ARM64 coexistence::Both launchers opened with distinct UIDs ($uid / $test_uid). Original 6b862ff1 reopened with private marker and Cloudflare preference intact."
 elif [[ "$test_mode" == internal ]]; then

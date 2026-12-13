@@ -220,7 +220,7 @@ androidComponents {
     }
     onVariants(selector().withBuildType("benchmark")) { variant ->
         variant.applicationId.set(when {
-            sideBySide -> "com.nuvio.plus.performance.teste"
+            sideBySide -> "com.nuvio.plus.performance.teste166"
             separatePerformancePackage -> "com.nuvio.plus.performance"
             else -> "com.nuviodebug.com"
         })

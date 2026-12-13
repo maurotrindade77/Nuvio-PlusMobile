@@ -42,8 +42,8 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally && !inputs.update_installed) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '165'
-      ARM64_VERSION_NAME: 1.1.0-beta.7
+      ARM64_VERSION_CODE: '166'
+      ARM64_VERSION_NAME: 1.1.0-beta.8
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -80,6 +80,16 @@ jobs:
           run-id: 48812336607
           artifact-ids: 16538122436
           path: ${{ runner.temp }}/installed-reference
+
+      - name: Retrieve signed beta.7 for live regression
+        if: env.SIDE_BY_SIDE == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48907350645
+          artifact-ids: 16588457900
+          path: ${{ runner.temp }}/beta7
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -383,7 +393,7 @@ jobs:
           badging=$("$tools/aapt" dump badging "$apk")
           expected=com.nuvio.plus.performance
           if [[ "$SIDE_BY_SIDE" == true ]]; then
-            expected+=.teste
+            expected+=.teste166
             grep -F "application-label:'Nuvio Plus Mobile Teste'" <<< "$badging"
             ! grep -q fixture_ca "$RUNNER_TEMP/optimized-apk-entries.txt" || exit 1
           fi
@@ -510,6 +520,7 @@ jobs:
             if [ "$ARM64_INTERNAL" = true ] || [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/prepare-test-emulator-tls.sh; fi
             if [ "$PLAYBACK_FIXTURE" = true ]; then python3 .github/scripts/verify-playback-media.py; fi
+            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-live-manifest.py; fi
             if [ "$ARM64_FULL" = true ] && [ "$ARM64_INTERNAL" != true ] && [ "$SIDE_BY_SIDE" != true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 

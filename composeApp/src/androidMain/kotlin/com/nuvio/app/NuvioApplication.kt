@@ -42,7 +42,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         val playbackHttp = base.getSharedPreferences("playback_http", Context.MODE_PRIVATE)
         // attachBaseContext runs before the first player or stream lookup. A saved choice wins.
         val defaultMode = when (base.packageName) {
-            "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste" -> PlaybackHttpMode.AlwaysAllow
+            "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste",
+            "com.nuvio.plus.performance.teste166" -> PlaybackHttpMode.AlwaysAllow
             else -> PlaybackHttpMode.Ask
         }
         PlaybackHttpPolicy.initialize(playbackHttp.getString("mode", null), defaultMode) { mode ->

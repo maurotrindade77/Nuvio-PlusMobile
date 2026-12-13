@@ -126,12 +126,14 @@ internal actual fun recordPlaybackSourceAction(action: PlaybackSourceAction) {
     val event = when (action) {
         PlaybackSourceAction.ReloadList -> PlaybackTraceEvent.RELOAD_SOURCES
         PlaybackSourceAction.ConfirmSource -> PlaybackTraceEvent.SOURCE_CONFIRMED
+        PlaybackSourceAction.ManifestUnavailable -> PlaybackTraceEvent.ERROR
         PlaybackSourceAction.RecoverSource -> PlaybackTraceEvent.RECOVERY
     }
     PlaybackAttemptTrace.userAction(event)
     LivePlaybackTrace.userAction(when (action) {
         PlaybackSourceAction.ReloadList -> LiveTraceEvent.ReloadSources
         PlaybackSourceAction.ConfirmSource -> LiveTraceEvent.ConfirmSource
+        PlaybackSourceAction.ManifestUnavailable -> LiveTraceEvent.ManifestUnavailable
         PlaybackSourceAction.RecoverSource -> LiveTraceEvent.Recovery
     })
 }

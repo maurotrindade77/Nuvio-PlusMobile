@@ -2663,4 +2663,21 @@
     <string name="live_trace_audio_underrun">Áudio sem dados no buffer</string>
     <string name="live_trace_closed">Encerrado</string>
     <string name="player_error_vod_interrupted">A reprodução terminou inesperadamente em um clipe substituto.</string>
+    <string name="live_event_manifestreload">Reabrindo a entrada do canal</string>
+    <string name="live_event_manifestrenew">Consultando o mesmo canal no add-on</string>
+    <string name="live_event_manifestlimit">Limite de recuperação atingido</string>
+    <string name="live_event_manifesttimeout">Prazo de recuperação esgotado</string>
+    <string name="live_event_manifestready">Transmissão pronta após %1$d ms</string>
+    <string name="live_event_manifestunavailable">Sem fonte equivalente disponível</string>
+    <string name="live_kind_manifest">Manifesto</string>
+    <string name="live_kind_key">Chave de criptografia</string>
+    <string name="live_kind_subtitle">Legenda</string>
+    <string name="live_kind_segment">Segmento</string>
+    <string name="live_kind_audio">Áudio</string>
+    <string name="live_kind_other">Outro recurso</string>
+    <string name="live_change_source">Trocar fonte</string>
+    <string name="live_before_frame">Antes do primeiro quadro</string>
+    <string name="live_after_frame">Durante a transmissão</string>
+    <string name="live_buffer_left">Buffer de %1$d ms</string>
+    <string name="live_audio_buffers">Buffers de áudio reproduzidos · %1$d</string>
 </resources>

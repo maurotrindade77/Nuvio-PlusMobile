@@ -2688,4 +2688,21 @@
     <string name="live_trace_audio_underrun">Audio underrun</string>
     <string name="live_trace_closed">Closed</string>
     <string name="player_error_vod_interrupted">Playback unexpectedly ended in a short replacement clip.</string>
+    <string name="live_event_manifestreload">Reopening live entry</string>
+    <string name="live_event_manifestrenew">Requesting the same channel from the add-on</string>
+    <string name="live_event_manifestlimit">Recovery limit reached</string>
+    <string name="live_event_manifesttimeout">Recovery timed out</string>
+    <string name="live_event_manifestready">Live ready after %1$d ms</string>
+    <string name="live_event_manifestunavailable">No equivalent source available</string>
+    <string name="live_kind_manifest">Manifest</string>
+    <string name="live_kind_key">Encryption key</string>
+    <string name="live_kind_subtitle">Subtitle</string>
+    <string name="live_kind_segment">Segment</string>
+    <string name="live_kind_audio">Audio</string>
+    <string name="live_kind_other">Other resource</string>
+    <string name="live_change_source">Change source</string>
+    <string name="live_before_frame">Before first frame</string>
+    <string name="live_after_frame">During playback</string>
+    <string name="live_buffer_left">Buffer %1$d ms</string>
+    <string name="live_audio_buffers">Rendered audio buffers · %1$d</string>
 </resources>

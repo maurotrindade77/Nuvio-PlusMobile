@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
 
-PACKAGE = 'com.nuvio.plus.performance' + ('.teste' if os.getenv('SIDE_BY_SIDE') == 'true' else '')
+PACKAGE = 'com.nuvio.plus.performance' + ('.teste166' if os.getenv('SIDE_BY_SIDE') == 'true' else '')
 TITLE = 'Playback HTTP compatibility'
 ALWAYS = 'Always allow'
 MODES = {'Block', 'Ask each time', ALWAYS}

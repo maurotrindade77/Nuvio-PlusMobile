@@ -519,10 +519,19 @@ jobs:
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side; fi
             if [ "$ARM64_INTERNAL" = true ] || [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/prepare-test-emulator-tls.sh; fi
-            if [ "$PLAYBACK_FIXTURE" = true ]; then python3 .github/scripts/verify-playback-media.py; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-live-manifest.py; fi
+            if [ "$PLAYBACK_FIXTURE" = true ]; then python3 .github/scripts/verify-playback-media.py; fi
             if [ "$ARM64_FULL" = true ] && [ "$ARM64_INTERNAL" != true ] && [ "$SIDE_BY_SIDE" != true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
+
+      - name: Report live playback evidence separately from transport scenarios
+        if: always() && env.SIDE_BY_SIDE == 'true'
+        run: |
+          if [[ -s "$RUNNER_TEMP/live-results.txt" ]]; then
+            cat "$RUNNER_TEMP/live-results.txt"
+          else
+            echo "::warning title=Experimental APK::No live evidence available."
+          fi
 
       - name: Upload ARM64 settings screenshots
         if: ${{ !cancelled() && (env.ARM64_INTERNAL == 'true' || env.SIDE_BY_SIDE == 'true') }}

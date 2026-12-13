@@ -55,7 +55,11 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
-            if (scenario != null && scenario.startsWith("manifest")) {
+            if (scenario.startsWith("manifest")) {
+                if (PlaybackHttpPolicy.state.value.mode != PlaybackHttpMode.AlwaysAllow) {
+                    LaunchedEffect(Unit) { report("FAIL expected Always allow before live tests") }
+                    return@setContent
+                }
                 ManifestFixture(root, scenario)
                 return@setContent
             }
@@ -451,7 +455,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 val starts = trace.incidents.count { it.kind == LiveTraceEvent.FirstFrame }
                 val audio = trace.incidents.count { it.kind == LiveTraceEvent.AudioAdvance }
                 val summary = "attempts=${trace.attempts} errors=${errors.size} reloads=$reloads ready=${ready.map { it.detail }} frames=$starts audio=$audio"
-                if (tick % 32 == 0) report("monitor $summary")
+                if (tick % 32 == 0) {
+                    val sample = trace.samples.lastOrNull()
+                    report("monitor $summary attempt=${sample?.attempt} video=${sample?.videoFrames} sound=${sample?.audioBuffers}")
+                }
                 if (failed) {
                     val bounded = permanent && reloads == 1 && errors.size >= 2 &&
                         trace.incidents.any { it.kind == LiveTraceEvent.ManifestRenew }

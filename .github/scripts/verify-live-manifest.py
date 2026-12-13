@@ -122,6 +122,12 @@ class Stream:
         return send(200, mpd(age, "https://localhost:18443/channel/refresh.mpd?sig=child"), "application/dash+xml")
 
 
+def evidence(line):
+    # Actions limits the number of annotations per step. Use a dedicated summary step.
+    with (fixture.parent / "live-results.txt").open("a") as report:
+        print(line, file=report)
+
+
 def play(case):
     global stream
     stream = Stream(case)
@@ -139,6 +145,8 @@ def play(case):
         lines = tools["events"]()
         if any(x.startswith(("PASS", "FAIL")) for x in lines):
             break
+        if stream.start is not None and time.monotonic() - stream.start > 15 and not c["hop"]:
+            raise AssertionError("no redirect")
         if c["entry"] > 3 or c["requests"] > 500 or c["410"] + c["404"] > 40:
             raise AssertionError("request ceiling")
         time.sleep(1)
@@ -163,7 +171,7 @@ def play(case):
             time.sleep(5)
             assert c["requests"] == before_count, "continuing after terminal error"
         result = lines[-1]
-    print(f"::notice title=Live {case}::{result} {dict(c)}", flush=True)
+    evidence(f"::notice title=Live {case}::{result} {dict(c)}")
 
 
 if __name__ == "__main__":
@@ -178,7 +186,7 @@ if __name__ == "__main__":
         seed()
         cases.insert(0, "base")
     else:
-        print("::warning title=Live baseline::Expired or unavailable beta.7, no baseline comparison")
+        evidence("::warning title=Live baseline::Expired or unavailable beta.7, no baseline comparison")
     adb("root")
     adb("wait-for-device")
     tools["Handler"].do_GET = lambda handler: stream.serve(handler)
@@ -191,8 +199,9 @@ if __name__ == "__main__":
             play(case)
         except Exception as exc:
             failed.append(case)
-            print(f"::warning title=Live {case} pending::{type(exc).__name__} {dict(stream.counts)} {tools['events']()[-3:]}", flush=True)
+            reason = str(exc) if isinstance(exc, AssertionError) else type(exc).__name__
+            evidence(f"::warning title=Live {case} pending::{reason} {dict(stream.counts)} {tools['events']()[-3:]}")
         finally:
             adb("shell", "am", "force-stop", baseline if case == "base" else candidate)
     if failed:
-        print(f"::warning title=Experimental APK::Live proof incomplete for {failed}", flush=True)
+        evidence(f"::warning title=Experimental APK::Live proof incomplete for {failed}")

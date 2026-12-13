@@ -471,7 +471,13 @@ private fun ExoPlayerSurface(
         }
     }
 
+    // A dynamic DASH source can still deliver a fatal refresh error while the
+    // replacement is being prepared. Retire its entire loader/listener generation.
+    var dashGeneration by remember(playerSourceKey) { mutableStateOf(0) }
+    var dashPlayIntent by remember(playerSourceKey) { mutableStateOf<Boolean?>(null) }
+    val generation = dashGeneration
     val exoPlayer = remember(
+        generation,
         effectiveMimeType,
         httpScope,
         sourceUrl,
@@ -665,10 +671,10 @@ private fun ExoPlayerSurface(
     val liveTrace = remember(exoPlayer, liveChannel) { LivePlaybackTrace.Handle(liveChannel) }
     val loads = remember(exoPlayer) { LiveLoadTracker() }
     val manifestActions = LocalLiveManifestActions.current
-    val manifest = manifestActions?.session ?: remember(exoPlayer) { LiveManifestSession() }
+    val manifest = manifestActions?.session ?: remember(playerSourceKey) { LiveManifestSession() }
     val waitingForRenewal = remember(exoPlayer) { mutableStateOf(false) }
     val endedRepair = remember(exoPlayer) { mutableStateOf(false) }
-    fun currentSession() = httpScope.isCurrent && (liveChannel == null ||
+    fun currentSession() = generation == dashGeneration && httpScope.isCurrent && (liveChannel == null ||
         liveChannel.profileId == com.nuvio.app.features.profiles.ProfileRepository.activeProfileId)
 
     fun manifestFailure(renew: Boolean) {
@@ -682,7 +688,7 @@ private fun ExoPlayerSurface(
     DisposableEffect(liveTrace) { onDispose { liveTrace.detach() } }
 
     fun dispatchExoPlayerSnapshot() {
-        if (!httpScope.isCurrent) return
+        if (!currentSession()) return
         val snapshot = liveRecovery.snapshot(exoPlayer, exoPlayer.snapshot(), vodContinuity)
         httpResume.configuration = httpConfiguration
         httpResume.positionMs = snapshot.positionMs
@@ -734,7 +740,8 @@ private fun ExoPlayerSurface(
             resolvedMediaItem.buildUpon().setSubtitleConfigurations(listOf(config)).build()
         } ?: resolvedMediaItem
         val startPositionOverride = fallbackStartPositionMs ?: resumeAfterPolicyChange
-        val requestedStartPositionMs = stallSession.prepareStartPositionMs(startPositionOverride)
+        val requestedStartPositionMs = if (manifest.active && generation > 0) null
+            else stallSession.prepareStartPositionMs(startPositionOverride)
         resumeAfterPolicyChange = null
         loads.beginAttempt()
         liveTrace.prepare()
@@ -822,12 +829,21 @@ private fun ExoPlayerSurface(
         // data source bypasses the VOD cache. Media3 chooses the current live edge.
         when (manifest.next()) {
             LiveManifestSession.Step.Reload -> {
-                val entry = exoPlayer.currentMediaItem ?: resolvedMediaItem
                 liveTrace.event(LiveTraceEvent.ManifestReload, code = status)
                 preserveAudioSelectionForReload("Live recovery")
                 pendingRecoverySubtitle.clear()
                 exoPlayer.captureSelectedTrack(C.TRACK_TYPE_TEXT)?.let { pendingRecoverySubtitle.add(it) }
                 liveRecovery.resetWatchdog()
+                if (effectiveMimeType == MimeTypes.APPLICATION_MPD) {
+                    // The new player's normal prepare effect uses the original signed
+                    // MediaItem and the current subtitle configuration at the live edge.
+                    dashPlayIntent = exoPlayer.playWhenReady
+                    dashGeneration++
+                    recordExoEvent(PlaybackTraceEvent.RECOVERY)
+                    latestOnError.value(null)
+                    return
+                }
+                val entry = exoPlayer.currentMediaItem ?: resolvedMediaItem
                 loads.beginAttempt()
                 liveTrace.prepare()
                 playbackDiagnostics.attempt++
@@ -1317,6 +1333,7 @@ private fun ExoPlayerSurface(
                 eventTime: AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
                 mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                retryCount: Int,
             ) = loads.started(loadEventInfo.loadTaskId)
 
             override fun onLoadCompleted(
@@ -1341,6 +1358,7 @@ private fun ExoPlayerSurface(
                 error: java.io.IOException,
                 wasCanceled: Boolean,
             ) {
+                if (!currentSession()) return
                 val transportError = error.findCause<MediaTransportException>()
                 if (transportError?.requiresConsent == true) {
                     handlePlaybackHttpFailure(transportError, ::retryAfterHttpConsent)
@@ -1446,7 +1464,8 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, playWhenReady) {
-        exoPlayer.playWhenReady = latestPlayWhenReady.value
+        exoPlayer.playWhenReady = dashPlayIntent?.let { it && latestPlayWhenReady.value } ?: latestPlayWhenReady.value
+        dashPlayIntent = null
         syncPlayerViewKeepScreenOn()
         dispatchExoPlayerSnapshot()
     }

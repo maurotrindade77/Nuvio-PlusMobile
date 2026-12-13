@@ -454,7 +454,8 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 val reloads = trace.incidents.count { it.kind == LiveTraceEvent.ManifestReload }
                 val starts = trace.incidents.count { it.kind == LiveTraceEvent.FirstFrame }
                 val audio = trace.incidents.count { it.kind == LiveTraceEvent.AudioAdvance }
-                val summary = "attempts=${trace.attempts} errors=${errors.size} reloads=$reloads ready=${ready.map { it.detail }} frames=$starts audio=$audio"
+                val codes = trace.incidents.filter { it.kind == LiveTraceEvent.Error }.map { it.code }
+                val summary = "terminalCodes=$codes attempts=${trace.attempts} errors=${errors.size} reloads=$reloads ready=${ready.map { it.detail }} frames=$starts audio=$audio"
                 if (tick % 32 == 0) {
                     val sample = trace.samples.lastOrNull()
                     report("monitor $summary attempt=${sample?.attempt} video=${sample?.videoFrames} sound=${sample?.audioBuffers}")

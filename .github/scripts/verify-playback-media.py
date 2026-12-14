@@ -42,6 +42,28 @@ class Handler(BaseHTTPRequestHandler):
         tls = isinstance(self.connection, ssl.SSLSocket)
         url = urlsplit(self.path)
         name = url.path.lstrip("/")
+        if name in ("avc.mkv", "hevc.mkv", "main10.mkv", "eac3.mkv"):
+            path = fixture / name
+            size = path.stat().st_size
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            start, end = (int(match[1]), min(size - 1, int(match[2] or size-1))) if match else (0, size-1)
+            if start > end:
+                return self.send_error(416)
+            self.send_response(206 if match else 200)
+            if match:
+                counts["mkv206"] += 1
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Length", str(end-start+1))
+            self.send_header("Content-Type", "video/x-matroska")
+            self.end_headers()
+            try:
+                with path.open("rb") as src:
+                    src.seek(start)
+                    while src.tell() <= end:
+                        self.wfile.write(src.read(min(65536, end+1-src.tell())))
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         global live_start
         secure = "https://localhost:18443/"
         clear = "http://127.0.0.1:18080/"
@@ -231,12 +253,16 @@ def exercise(scenario):
         page = ui["wait_for"]("HTTP consent", lambda nodes: ui["has"](nodes, once))
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
-    deadline = time.monotonic() + (87 if scenario == "live" else 68)
+    deadline = time.monotonic() + (130 if "-" in scenario else 87 if scenario == "live" else 68)
     while time.monotonic() < deadline:
         messages = events()
         if any(line.startswith(("PASS", "FAIL")) for line in messages):
             break
         time.sleep(1)
+    if scenario.startswith(("file-", "range-")):
+        if scenario.startswith("range-"):
+            assert counts["mkv206"], "Range missing"
+        return messages[-1] if messages else "FAIL timeout"
     if scenario == "formats":
         print(f"::notice title=Format progression::{[line for line in messages if line.startswith('format=')]}")
         assert any(line.startswith("PASS") for line in messages), "format sequence"
@@ -284,6 +310,17 @@ if __name__ == "__main__":
     for clip in ("vod.mp4", "fixture.nut"):
         adb("push", str(fixture / clip), downloads + "/" + clip)
     adb("shell", f"chown -R {uid}:{uid} {downloads} && restorecon -R {downloads}")
+    if os.getenv("SIDE_BY_SIDE") == "true":
+        for base in ("main10", "hevc", "avc", "eac3"):
+            clip = base + ".mkv"
+            dest = downloads + "/" + clip
+            subprocess.run(["adb", "push", str(fixture/clip), dest], check=True, timeout=180)
+            adb("shell", f"chown {uid}:{uid} {dest} && restorecon {dest}")
+            for route in ("file-", "range-"):
+                result = exercise(route + base)
+                with (fixture.parent / "codec-results.txt").open("a") as out:
+                    print(result, file=out)
+            adb("shell", "rm", dest)
     failures = []
     evidence = []
     for scenario in ("always", "late", "chain", "formats", "block", "cancel", "accept", "revoke", "coil", "routes", "live", "history", "filters"):

@@ -310,6 +310,9 @@ data class PlayerPlaybackSnapshot(
     val isLive: Boolean = false,
     val liveInterrupted: Boolean = false,
     val vodInterrupted: Boolean = false,
+    val renderedFrames: Int = -1,
+    val renderedAudio: Int = -1,
+    val droppedFrames: Int = -1,
 ) {
     internal val sourceInterrupted: Boolean get() = liveInterrupted || vodInterrupted
 }

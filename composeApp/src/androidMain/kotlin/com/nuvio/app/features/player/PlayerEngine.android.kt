@@ -3197,6 +3197,9 @@ private fun ExoPlayer.snapshot(): PlayerPlaybackSnapshot {
     val isLoading = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING
     return PlayerPlaybackSnapshot(
         isLoading = isLoading,
+        renderedFrames = videoDecoderCounters?.renderedOutputBufferCount ?: -1,
+        renderedAudio = audioDecoderCounters?.renderedOutputBufferCount ?: -1,
+        droppedFrames = videoDecoderCounters?.droppedBufferCount ?: -1,
         // Tracks are known once the source is opened and its container read.
         isOpening = isLoading && currentTracks.isEmpty,
         isPlaying = isPlaying,

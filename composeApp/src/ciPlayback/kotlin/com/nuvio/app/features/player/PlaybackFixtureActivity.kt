@@ -41,6 +41,8 @@ class PlaybackFixtureActivity : ComponentActivity() {
         ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
+            "file-avc", "file-hevc", "file-main10", "file-eac3",
+            "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
             "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
@@ -61,6 +63,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     return@setContent
                 }
                 ManifestFixture(root, scenario)
+                return@setContent
+            }
+            if (scenario.startsWith("file-") || scenario.startsWith("range-")) {
+                CodecFixture(scenario)
                 return@setContent
             }
             if (scenario == "native") {
@@ -254,6 +260,55 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     },
                 )
             }
+        }
+    }
+
+    @Composable
+    private fun CodecFixture(scenario: String) {
+        val name = scenario.substringAfter('-')
+        val remote = scenario.startsWith("range")
+        val url = if (remote) "http://127.0.0.1:18080/$name.mkv"
+            else android.net.Uri.fromFile(java.io.File(filesDir, "downloads/$name.mkv")).toString()
+        LaunchedEffect(Unit) {
+            var sought = !remote
+            var start: PlayerPlaybackSnapshot? = null
+            var last: PlayerPlaybackSnapshot? = null
+            var checkpoints = 0
+            repeat(480) {
+                delay(250)
+                val frame = snapshot
+                if (failed) return@LaunchedEffect report("FAIL $scenario error at ${frame.positionMs}")
+                if (!sought && frame.positionMs > 1000 && frame.isPlaying) {
+                    controller?.seekTo(247000)
+                    sought = true
+                } else if (sought && frame.isPlaying && frame.positionMs >= 245000) {
+                    if (start == null) {
+                        if (frame.positionMs > 249000 || frame.videoWidth != 1920 || frame.videoHeight != 1080)
+                            return@LaunchedEffect report("FAIL $scenario seek=${frame.positionMs} width=${frame.videoWidth}")
+                        start = frame
+                        last = frame
+                    }
+                    val prev = last ?: return@repeat
+                    if (frame.positionMs - prev.positionMs >= 5000) {
+                        if (frame.renderedFrames <= prev.renderedFrames || frame.renderedAudio <= prev.renderedAudio)
+                            return@LaunchedEffect report("FAIL $scenario no AV advance frames=${frame.renderedFrames} audio=${frame.renderedAudio}")
+                        last = frame
+                        checkpoints++
+                        if (checkpoints >= 12) return@LaunchedEffect report(
+                            "PASS $scenario seek=${start?.positionMs} end=${frame.positionMs} frames=${frame.renderedFrames} audio=${frame.renderedAudio} dropped=${frame.droppedFrames}"
+                        )
+                    }
+                }
+            }
+            report("FAIL $scenario timeout position=${snapshot.positionMs}")
+        }
+        NuvioTheme {
+            PlatformPlayerSurface(
+                sourceUrl = url, modifier = Modifier.fillMaxSize(), playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                initialPositionMs = if (remote) null else 247000L, initialPositionRequestKey = scenario,
+                onControllerReady = { controller = it }, onSnapshot = { snapshot = it },
+                onError = { if (it != null) failed = true },
+            )
         }
     }
 

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "${RUNNER_TEMP:?}/nuvio-hls"
+cat > marker.srt <<'END'
+1
+00:00:00,500 --> 00:00:02,000
+Início
+
+2
+00:04:07,000 --> 00:04:09,000
+Retomada
+END
+for item in avc hevc main10 eac3; do
+    video=libx264
+    audio=aac
+    pix=yuv420p
+    opts=(-sc_threshold 0)
+    if [[ $item == hevc || $item == main10 ]]; then
+        video=libx265
+        opts=(-x265-params 'level-idc=5.0:keyint=48:min-keyint=48:scenecut=0:pools=2:log-level=error')
+        if [[ $item == main10 ]]; then pix=yuv420p10le; fi
+    elif [[ $item == eac3 ]]; then audio=eac3; fi
+    ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc2=s=1920x1080:r=24 \
+      -vf "drawbox=x=0:y=0:w=180:h=180:color=white:t=fill:enable='lt(mod(t,1),0.1)'" \
+      -t 4 -c:v "$video" -pix_fmt "$pix" -preset ultrafast -crf 32 -threads 2 -g 48 "${opts[@]}" cycle.mkv
+    ffmpeg -nostdin -loglevel error -y -stream_loop 138 -i cycle.mkv \
+      -f lavfi -i 'aevalsrc=0.2*sin(2*PI*440*t)*lt(mod(t\,1)\,0.1):s=48000' -i marker.srt \
+      -map 0:v -map 1:a -map 2:s -t 555 -c:v copy -c:a "$audio" -ac 2 -c:s srt -metadata:s:s:0 language=por "$item.mkv"
+    ffprobe -v error -show_streams -show_format -of json "$item.mkv" > "$item.json"
+    python3 - "$item" <<'PY'
+import sys,json
+name = sys.argv[1]
+data = json.load(open(name + '.json'))
+v,a,s=data['streams']
+assert float(data['format']['duration']) > 547
+assert (v['width'],v['height'],v['r_frame_rate']) == (1920,1080,'24/1')
+assert v['codec_name'] == ('hevc' if name in ('hevc','main10') else 'h264')
+assert v['pix_fmt'] == ('yuv420p10le' if name=='main10' else 'yuv420p')
+if name=='main10':
+    assert v['profile']=='Main 10' and v['level']==150
+assert a['codec_name']==('eac3' if name=='eac3' else 'aac') and a['channels']==2 and a['sample_rate']=='48000'
+assert s['codec_name']=='subrip'
+print(f"::notice title=Fixture {name}::{v['profile']} {v['level']} {v['pix_fmt']} {a['codec_name']} {data['format']['duration']}s")
+PY
+    sha256sum "$item.mkv"
+done

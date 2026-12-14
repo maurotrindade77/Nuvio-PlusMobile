@@ -94,10 +94,13 @@ internal object PlaybackAttemptTrace {
                    detail: String? = null, elapsedMs: Long? = null) {
             if (finished != null || (event.firstOnly && samples.any { it.event == event })) return
             if (samples.size >= MAX_EVENTS) {
-                val priority = setOf(PlaybackTraceEvent.ERROR, PlaybackTraceEvent.RECOVERY, PlaybackTraceEvent.DNS_FAILURE)
+                val priority = setOf(PlaybackTraceEvent.ERROR, PlaybackTraceEvent.RECOVERY, PlaybackTraceEvent.DNS_FAILURE, PlaybackTraceEvent.ENDED)
                 if (event !in priority) return
                 val replace = samples.indexOfFirst { !it.event.firstOnly && it.event !in priority }
-                samples.removeAt(if (replace >= 0) replace else samples.indexOfFirst { !it.event.firstOnly })
+                // Keep the first error even when every stored event is high priority.
+                val firstError = samples.indexOfFirst { it.event == PlaybackTraceEvent.ERROR }
+                val fallback = samples.indices.firstOrNull { it != firstError && !samples[it].event.firstOnly }
+                samples.removeAt(if (replace >= 0) replace else fallback ?: return)
             }
             samples += Sample(
                 event,

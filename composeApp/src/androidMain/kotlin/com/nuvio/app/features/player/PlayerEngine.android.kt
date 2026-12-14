@@ -1495,6 +1495,7 @@ private fun ExoPlayerSurface(
     LaunchedEffect(exoPlayer) {
         onControllerReady(
             autoSyncCoordinator.wrap(object : PlayerEngineController { // AutoSync hook
+                override fun recordEngineEvent(reason: String) = playbackDiagnostics.trace.detail(PlaybackTraceEvent.RECOVERY, reason)
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
                 override fun canReadContent(url: String) = context.hasPlaybackGrant(url)
                 override val failedOnMediaFormat: Boolean
@@ -2307,7 +2308,7 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         onControllerReady(
             autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController, session.transport),
+                view.controller(context, nowPlayingController, session.transport, session.trace),
                 view::replaceExternalSubtitle,
             ),
         )
@@ -2843,8 +2844,10 @@ private class NuvioLibmpvView(
         context: Context,
         nowPlayingController: AndroidPlayerNowPlayingController?,
         transport: MpvSessionTransport?,
+        trace: PlaybackTraceHandle,
     ): PlayerEngineController =
         object : PlayerEngineController {
+            override fun recordEngineEvent(reason: String) = trace.detail(PlaybackTraceEvent.RECOVERY, reason)
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
             override fun canReadContent(url: String) = context.hasPlaybackGrant(url)
             override val failedOnMediaFormat get() = formatFailure

@@ -36,6 +36,11 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     playbackKey: PlaybackKey = activePlaybackKey,
 ): Boolean {
     if (playbackKey != activePlaybackKey) return false
+    if (engineIncident.observe(playerController?.playbackEngine, snapshot,
+            shouldPlay && !engineFailoverDisarmed && !isScrubbingTimeline && scrubbingPositionMs == null &&
+                pendingSeekTarget?.second?.elapsedNow()?.let { it < PendingSeekWindow } != true,
+            incidentClock.elapsedNow().inWholeMilliseconds)
+    ) playerController?.recordEngineEvent("Recuperação rearmada após 15 s de áudio e vídeo")
     val reported = if (partyRateNudge != null) snapshot.copy(playbackSpeed = partyBaseRate()) else snapshot
     playbackSnapshot = if (reported.durationMs <= 0L && playbackSnapshotKey == playbackKey) {
         reported.copy(durationMs = playbackSnapshot.durationMs)
@@ -149,7 +154,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         engineAlternative = null
         engineFailoverTriggered = false
         engineFailoverDisarmed = false
-        engineFailoverSourceIdentity = null
+        engineIncident = EngineIncident()
         playbackEngineOverride = null
         autoFetchedAddonSubtitlesForKey = null
     }
@@ -545,7 +550,7 @@ internal fun PlayerScreenRuntime.switchPlaybackEngine() {
 /**
  * Switches to the opposite playback engine after a playback error, when the
  * "auto-switch engine on playback error" setting is enabled. Applies whichever engine is
- * selected; fires at most once per source, after the engine's own retries, and never after a
+ * selected; fires at most once per incident, after the engine's own retries, and never after a
  * manual engine switch.
  *
  * @return true when the failover was started and the caller should swallow the error.
@@ -554,10 +559,17 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     formatFailure: Boolean,
 ): Boolean {
     if (!formatFailure || !playerSettingsUiState.autoSwitchPlaybackEngineOnError || engineFailoverDisarmed) return false
-    if (engineFailoverSourceIdentity == activePlaybackIdentity) return false
-    val target = compatibleAlternative() ?: return false
+    val transfer = engineTransfer()
+    val target = transfer.target ?: run {
+        playerController?.recordEngineEvent(transfer.block?.explanation ?: "Motor indisponível")
+        return false
+    }
+    if (!engineIncident.begin(target)) {
+        playerController?.recordEngineEvent("Troca já realizada ou limite atingido")
+        return false
+    }
+    playerController?.recordEngineEvent("Recuperação para ${target.name}")
     engineFailoverTriggered = true
-    engineFailoverSourceIdentity = activePlaybackIdentity
     prepareEngineSwitch(target)
     showGestureFeedback(
         GestureFeedbackState(

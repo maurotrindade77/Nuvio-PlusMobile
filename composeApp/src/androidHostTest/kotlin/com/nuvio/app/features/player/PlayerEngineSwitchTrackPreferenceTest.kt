@@ -457,6 +457,8 @@ class PlayerEngineSwitchTrackPreferenceTest {
         runtime.switchPlaybackEngine()
         assertEquals(AndroidPlaybackEngine.Libmpv, runtime.playbackEngineOverride)
         runtime.activeSourceUrl = "https://media.example/live.m3u8"
+        assertEquals(EngineRoute.ScopedHttp, runtime.engineTransfer().route)
+        runtime.activeSourceUrl = "file:///offline/playlist.m3u8"
         assertEquals(TransferBlock.Manifest, runtime.engineTransfer().block)
     }
 

@@ -36,12 +36,12 @@ internal class EngineIncident {
             val delta = sample.positionMs - last.positionMs
             if (elapsed !in 0L..2000L || delta < 0 || delta > elapsed * sample.playbackSpeed + 250) {
                 progress = 0
+            } else if (elapsed < 500) {
+                // Audio, video and position callbacks do not arrive together.
+                return false
             } else if (audio > (last.audioPtsMs ?: last.renderedAudio.toLong()) &&
                 video > (last.estimatedFrame ?: last.renderedFrames) && delta > 0) {
                 progress += minOf(delta, elapsed)
-            } else if (elapsed < 500 && delta == 0L) {
-                // Duplicate property callbacks between regular snapshots.
-                return false
             } else {
                 progress = 0
             }

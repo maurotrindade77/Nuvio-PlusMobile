@@ -82,6 +82,8 @@ internal fun rememberNativeMediaSession(
                             withContext(Dispatchers.Main) { if (!consent.isCompleted && scope.canAsk) pending = true }
                             consent.await()
                         }
+                    }, incompatible = {
+                        trace.detail(PlaybackTraceEvent.ERROR, "MPV • manifesto incompatível • use ExoPlayer")
                     }).also { bridge = it }
                     return transport.register(target, fields, origin.takeIf { shared })
                 }

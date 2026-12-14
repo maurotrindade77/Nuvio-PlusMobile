@@ -42,6 +42,7 @@ ffmpeg -loglevel error -y -i vod.mp4 -c copy -f matroska vod.mkv
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f mpegts vod.ts
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f dash -seg_duration 2 vod.mpd
 ffmpeg -loglevel error -y -i vod.mp4 -c copy -f hls -hls_time 2 -hls_list_size 0 vod.m3u8
+cp vod.mpd single.mpd
 python3 "$GITHUB_WORKSPACE/.github/scripts/prepare-variant-transitions.py" "$fixture"
 # A long, continuous timeline for rolling playlists and dynamic MPDs.
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 \

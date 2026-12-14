@@ -16,16 +16,45 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * One capability per progressive resource. The native client supplies only a byte range.
+ * One capability per registered resource, including each playlist child. The native client supplies only a byte range.
  * Neither the upstream URL nor its credentials are visible on the listening socket.
  */
 internal class MpvSessionTransport(
     private val scope: PlaybackHttpScope,
     private val client: OkHttpClient,
     private val ask: () -> Boolean = { false },
+    private val incompatible: () -> Unit = {},
     private val allowed: (HttpUrl) -> Boolean = { remoteMedia(it.toString()) },
 ) : Closeable {
-    private val resources = ConcurrentHashMap<String, Request>()
+    private data class Resource(
+        val target: HttpUrl, val root: HttpUrl, val fields: Map<String, String>,
+        val parentSecure: Boolean, val extension: String, val rendition: Int? = null,
+    )
+    @Volatile var unsupportedManifest = false
+        private set
+    private val resources = mutableMapOf<String, Resource>()
+    private val handles = LinkedHashMap<Resource, String>(128, .75f, true)
+    private val roots = mutableSetOf<String>()
+
+    @Synchronized private fun capability(item: Resource, root: Boolean = false): String {
+        scope.ensureCurrent()
+        require(item.target.toString().length <= 8192 && allowed(item.target))
+        val path = handles.getOrPut(item) {
+            if (resources.size >= 8192) {
+                val oldest = handles.entries.first { it.value !in roots }
+                resources.remove(oldest.value)
+                handles.remove(oldest.key)
+            }
+            val name = "/" + UUID.randomUUID() + item.extension
+            resources[name] = item
+            name
+        }
+        if (root) {
+            require(roots.size < 128 || path in roots)
+            roots += path
+        }
+        return "http://127.0.0.1:${server.localPort}$path"
+    }
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val workers = ThreadPoolExecutor(0, 6, 10, TimeUnit.SECONDS, SynchronousQueue())
     private val server = ServerSocket(0, 6, InetAddress.getByName("127.0.0.1"))
@@ -56,18 +85,31 @@ internal class MpvSessionTransport(
     fun register(url: String, headers: Map<String, String>, origin: HttpUrl? = null): String {
         scope.ensureCurrent()
         val target = url.toHttpUrl()
-        require(allowed(target) && resources.size < 128)
-        val request = Request.Builder().url(target).apply {
-            origin?.let { tag(HttpUrl::class.java, it) }
-            header("User-Agent", PlayerPlaybackNetworking.DEFAULT_USER_AGENT)
-            for ((name, value) in sanitizePlaybackHeaders(headers)) {
-                if (origin == null || origin.sameMediaOrigin(target) || isPublicMediaHeader(name)) header(name, value)
-            }
-            header("Accept-Encoding", "identity")
-        }.build()
-        val path = "/" + UUID.randomUUID()
-        resources[path] = request
-        return "http://127.0.0.1:${server.localPort}$path"
+        val extension = if (requiresManifestReader(url)) ".m3u8" else ""
+        return capability(Resource(target, origin ?: target, sanitizePlaybackHeaders(headers),
+            origin?.isHttps == true, extension), root = true)
+    }
+
+    private fun requestFor(item: Resource) = Request.Builder().url(item.target).apply {
+        header("User-Agent", PlayerPlaybackNetworking.DEFAULT_USER_AGENT)
+        for ((name, value) in item.fields) {
+            if (item.root.sameMediaOrigin(item.target) || isPublicMediaHeader(name)) header(name, value)
+        }
+        header("Accept-Encoding", "identity")
+    }
+
+    private fun rewrite(item: Resource, response: okhttp3.Response, dash: Boolean): ByteArray {
+        val base = response.request.url
+        val source = response.body.source()
+        require(!source.request(1024L * 1024 + 1))
+        val text = source.readUtf8().trimStart('\uFEFF', ' ', '\r', '\n', '\t')
+        val manifest = ScopedManifest { value, ext, index ->
+            val target = requireNotNull(base.resolve(value))
+            require(target.username.isEmpty() && target.password.isEmpty())
+            capability(item.copy(target = target, extension = ".$ext", rendition = index,
+                parentSecure = item.parentSecure || base.isHttps || item.target.isHttps))
+        }
+        return (if (dash) manifest.dash(text, base, item.rendition) else manifest.hls(text)).toByteArray()
     }
 
     private fun serve(socket: Socket) {
@@ -82,8 +124,8 @@ internal class MpvSessionTransport(
         val lines = text.toString().split("\r\n")
         val parts = lines.first().split(' ')
         if (parts.size != 3 || parts[0] !in setOf("GET", "HEAD")) return
-        val resource = resources[parts[1]] ?: return
-        val request = resource.newBuilder().method(parts[0], null)
+        val resource = synchronized(this) { resources[parts[1]] } ?: return
+        val request = requestFor(resource).method(parts[0], null)
         val ranges = lines.filter { it.startsWith("Range:", true) }
         if (ranges.isNotEmpty()) {
             val range = ranges.singleOrNull()?.substringAfter(':')?.trim() ?: return
@@ -92,7 +134,7 @@ internal class MpvSessionTransport(
         }
         scope.ensureCurrent()
         fun execute(): okhttp3.Response {
-            if (resource.tag(HttpUrl::class.java)?.isHttps == true && !resource.url.isHttps)
+            if (resource.parentSecure && !resource.target.isHttps)
                 scope.authorizeDowngrade(MediaTransportFailure.InsecureResource)
             return client.newCall(request.build()).execute()
         }
@@ -112,11 +154,31 @@ internal class MpvSessionTransport(
             val output = socket.getOutputStream().buffered()
             val body = response.body
             val sendBody = response.isSuccessful && parts[0] == "GET"
-            // A mislabeled adaptive playlist must never escape the scoped HTTP client.
-            if (sendBody && (ranges.isEmpty() || ranges.first().contains("bytes=0-"))) {
-                val prefix = response.peekBody(512).string().trimStart().lowercase()
-                if (prefix.startsWith("#ext") || prefix.startsWith("<") || prefix.startsWith("[playlist]") ||
-                    prefix.startsWith("ffconcat") || prefix.startsWith("edl://")) return
+            // Inspect the actual response, including unsigned redirects and extensionless URLs.
+            if (sendBody && (response.code == 200 || ranges.isEmpty() || ranges.first().contains("bytes=0-"))) {
+                val prefix = response.peekBody(1024).string().trimStart().lowercase()
+                val dash = prefix.startsWith("<mpd") || prefix.startsWith("<?xml")
+                if (prefix.startsWith("#extm3u") || dash || prefix.startsWith("<") ||
+                    prefix.startsWith("[playlist]") || prefix.startsWith("ffconcat") || prefix.startsWith("edl://")) {
+                    val data = try {
+                        require(dash || prefix.startsWith("#extm3u"))
+                        rewrite(resource, response, dash)
+                    } catch (_: Exception) {
+                        if (scope.isCurrent && synchronized(this) { parts[1] in roots }) {
+                            unsupportedManifest = true
+                            incompatible()
+                        }
+                        output.write("HTTP/1.1 415 Unsupported Media Type\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                        output.flush()
+                        return
+                    }
+                    scope.ensureCurrent()
+                    output.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n" +
+                        "Content-Type: application/vnd.apple.mpegurl\r\nContent-Length: ${data.size}\r\n\r\n").toByteArray())
+                    output.write(data)
+                    output.flush()
+                    return
+                }
             }
             val head = buildString {
                 append("HTTP/1.1 ${response.code} Media\r\nConnection: close\r\n")
@@ -145,6 +207,6 @@ internal class MpvSessionTransport(
         scope.close()
         workers.shutdownNow()
         sockets.forEach { runCatching { it.close() } }
-        resources.clear()
+        synchronized(this) { resources.clear(); handles.clear(); roots.clear() }
     }
 }

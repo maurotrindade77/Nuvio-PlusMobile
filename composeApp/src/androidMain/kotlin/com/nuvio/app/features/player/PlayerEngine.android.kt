@@ -168,10 +168,12 @@ actual fun PlatformPlayerSurface(
         initialPositionRequestKey.orEmpty(),
     )
     val probe = LocalPlaybackProbe.current
-    val requestedEngine = if (requiresManifestReader(sourceUrl, streamType) ||
-        requiresManifestReader(sourceUrl, sourceResponseHeaders.entries.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';')) ||
-        useYoutubeChunkedPlayback
-    ) AndroidPlaybackEngine.ExoPlayer else playbackEngine ?: playerSettings.androidPlaybackEngine
+    val requestedEngine = when {
+        useYoutubeChunkedPlayback || sourceUrl.startsWith("rtsp:", true) -> AndroidPlaybackEngine.ExoPlayer
+        sourceUrl.substringBefore(':').lowercase() in nativeMediaSchemes -> AndroidPlaybackEngine.Libmpv
+        !remoteMedia(sourceUrl) && requiresManifestReader(sourceUrl, streamType) -> AndroidPlaybackEngine.ExoPlayer
+        else -> playbackEngine ?: playerSettings.androidPlaybackEngine
+    }
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
     }
@@ -2850,7 +2852,7 @@ private class NuvioLibmpvView(
             override fun recordEngineEvent(reason: String) = trace.detail(PlaybackTraceEvent.RECOVERY, reason)
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
             override fun canReadContent(url: String) = context.hasPlaybackGrant(url)
-            override val failedOnMediaFormat get() = formatFailure
+            override val failedOnMediaFormat get() = formatFailure || transport?.unsupportedManifest == true
 
             override fun play() = setPaused(false)
 

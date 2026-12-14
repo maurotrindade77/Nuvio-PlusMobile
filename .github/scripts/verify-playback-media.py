@@ -42,6 +42,17 @@ class Handler(BaseHTTPRequestHandler):
         tls = isinstance(self.connection, ssl.SSLSocket)
         url = urlsplit(self.path)
         name = url.path.lstrip("/")
+        if name == "continuous.ts":
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.end_headers()
+            try:
+                for i in range(45):
+                    self.wfile.write((fixture / f"live{i}.ts").read_bytes())
+                    time.sleep(.5)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if name == "signed" and tls:
             counts["redirect"] += 1
             self.send_response(307)
@@ -138,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if name.startswith("unselected-"):
             counts["unexpected-selection"] += 1
-        vod = bool(re.fullmatch(r"vod(?:[0-9]+)?\.(?:mp4|mkv|ts|m3u8|mpd)|(?:init|chunk)-stream[0-9-]+\.m4s", name))
+        vod = name == "single.mpd" or bool(re.fullmatch(r"vod(?:[0-9]+)?\.(?:mp4|mkv|ts|m3u8|mpd)|(?:init|chunk)-stream[0-9-]+\.m4s", name))
         if not vod and name not in {"preview.mp4", "stream.json", "initial.m3u8", "secure.m3u8", "master.m3u8",
                         "media.m3u8", "audio.m3u8", "audio.ts", "media.key", "media.ts", "captions.srt"}:
             self.send_error(404)
@@ -157,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         kind = "application/vnd.apple.mpegurl"
         if vod:
             data = (fixture / name).read_bytes()
-            kind = {"vod.mp4": "video/mp4", "vod.mpd": "application/dash+xml",
+            kind = {"vod.mp4": "video/mp4", "vod.mpd": "application/dash+xml", "single.mpd": "application/dash+xml",
                     "vod.m3u8": kind}.get(name, "application/octet-stream")
             if url.path == "/stable":
                 kind = "application/vnd.apple.mpegurl"
@@ -244,6 +255,8 @@ def exercise_filters():
 
 
 def exercise(scenario):
+    global live_start
+    live_start = None
     adb("shell", "am", "force-stop", package)
     adb("logcat", "-c")
     counts.clear()
@@ -270,12 +283,16 @@ def exercise(scenario):
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
     screen = scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
-    deadline = time.monotonic() + (460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
+    deadline = time.monotonic() + (110 if scenario.startswith("round") else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
     while time.monotonic() < deadline:
         messages = events()
         if any(line.startswith(("PASS", "FAIL")) for line in messages):
             break
         time.sleep(1)
+    if scenario.startswith("round"):
+        with (fixture.parent / "transfer-samples.txt").open("a") as report:
+            print(*messages, sep="\n", file=report)
+        return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL " + scenario + " timeout")
     if scenario.startswith("caption"):
         return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL caption timeout")
     if screen:
@@ -400,7 +417,7 @@ if __name__ == "__main__":
         subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture], check=True)
         adb("push", str(fixture / "episodes.torrent"), downloads + "/episodes.torrent")
         adb("shell", f"chown {uid}:{uid} {downloads}/episodes.torrent && restorecon {downloads}/episodes.torrent")
-        for case in ("captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+        for case in ("roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
             try:
                 result = exercise(case)
             except Exception as failure:

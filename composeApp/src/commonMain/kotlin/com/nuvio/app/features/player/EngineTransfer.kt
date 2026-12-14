@@ -18,6 +18,7 @@ internal data class EngineTransfer(
     val block: TransferBlock? = null,
 )
 
+internal val LocalRuntimeProbe = staticCompositionLocalOf<((PlayerScreenRuntime) -> Unit)?> { null }
 internal val LocalSoftwareRecovery = staticCompositionLocalOf { false }
 internal val LocalOwnedTorrent = staticCompositionLocalOf { false }
 
@@ -45,18 +46,14 @@ internal fun PlayerScreenRuntime.engineTransfer(): EngineTransfer {
     val target = current.switchTarget
     val audio = activeSourceAudioUrl
     if (!audio.isNullOrBlank() && !remoteMedia(audio) && !audio.startsWith("file:///")) return deny(TransferBlock.Local)
+    if (target == AndroidPlaybackEngine.Libmpv && requiresManifestReader(url, activeStreamType) && !remoteMedia(url))
+        return deny(TransferBlock.Manifest)
     val route = when {
         activeTorrentInfoHash != null -> if (ownsTorrentRoute()) EngineRoute.Direct else return deny(TransferBlock.Local)
         url.startsWith("file:///") || (url.startsWith("/") && !url.startsWith("//")) -> EngineRoute.Direct
         url.startsWith("content://") -> if (playerController?.canReadContent(url) == true)
             EngineRoute.Descriptor else return deny(TransferBlock.Permission)
-        remoteMedia(url) -> {
-            val type = activeSourceResponseHeaders.entries.firstOrNull { it.key.equals("content-type", true) }?.value
-            if (target == AndroidPlaybackEngine.Libmpv && (requiresManifestReader(url, activeStreamType) ||
-                    requiresManifestReader(url, type?.substringBefore(';')) || playbackSnapshot.isLive)
-            ) return deny(TransferBlock.Manifest)
-            EngineRoute.ScopedHttp
-        }
+        remoteMedia(url) -> EngineRoute.ScopedHttp
         url.startsWith("http", true) -> return deny(TransferBlock.Local)
         else -> return deny(TransferBlock.Transport)
     }

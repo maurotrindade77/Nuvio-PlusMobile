@@ -42,6 +42,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
+            "roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident",
             "captionPaused", "captionImmediate",
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
@@ -62,6 +63,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
+            if (scenario.startsWith("round")) {
+                TransferFixture(scenario)
+                return@setContent
+            }
             if (scenario == "captionPaused" || scenario == "captionImmediate") {
                 CaptionFixture(scenario == "captionPaused")
                 return@setContent
@@ -289,6 +294,59 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 }
             }
             report("FAIL caption paused=$paused first=$first position=${snapshot.positionMs} selected=$selected")
+        }
+    }
+
+    /** Exercise the production switch actions. Only the two format notifications are synthetic. */
+    @Composable
+    private fun TransferFixture(scenario: String) {
+        val incident = scenario == "roundIncident"
+        val name = when (scenario) {
+            "roundDash" -> "single.mpd"
+            "roundLive" -> "liveA.m3u8"
+            "roundProgressive" -> "continuous.ts"
+            "roundIncident" -> "vod.mp4"
+            else -> "vod.m3u8"
+        }
+        val url = "http://10.0.2.2:18080/$name"
+        val args = fixtureRuntime(url).args.copy(videoId = scenario, parentMetaId = scenario)
+        var screen by remember { mutableStateOf<PlayerScreenRuntime?>(null) }
+        CompositionLocalProvider(LocalRuntimeProbe provides { screen = it }) { NuvioTheme { PlayerScreenContent(args) } }
+        LaunchedEffect(Unit) {
+            var step = 0
+            var start: PlayerPlaybackSnapshot? = null
+            var previousEngine: AndroidPlaybackEngine? = null
+            repeat(340) {
+                delay(250)
+                val runtime = screen ?: return@repeat
+                val engine = runtime.playerController?.playbackEngine ?: return@repeat
+                val sample = runtime.playbackSnapshot
+                if (engine == previousEngine || !sample.isPlaying || sample.isLoading || sample.videoWidth <= 0) return@repeat
+                val expected = if (step == 1) AndroidPlaybackEngine.Libmpv else AndroidPlaybackEngine.ExoPlayer
+                if (engine != expected) return@LaunchedEffect report("FAIL $scenario unexpected=$engine step=$step")
+                val before = start
+                if (before == null) {
+                    start = sample
+                    return@repeat
+                }
+                val progress = sample.positionMs - before.positionMs
+                if (progress < (if (step == 1 && incident) 21000L else 3000L)) return@repeat
+                if ((sample.audioPtsMs ?: sample.renderedAudio.toLong()) <= (before.audioPtsMs ?: before.renderedAudio.toLong()) ||
+                    (sample.estimatedFrame ?: sample.renderedFrames) <= (before.estimatedFrame ?: before.renderedFrames)) return@repeat
+                report("transfer $scenario step=$step engine=$engine progress=$progress")
+                if (step == 2) return@LaunchedEffect report("PASS $scenario transitions=2 audio=true video=true injected=$incident")
+                if (incident) {
+                    if (!runtime.maybeFailoverPlaybackEngine(true) || runtime.maybeFailoverPlaybackEngine(true))
+                        return@LaunchedEffect report("FAIL $scenario rearm step=$step")
+                } else {
+                    runtime.switchPlaybackEngine()
+                    if (runtime.maybeFailoverPlaybackEngine(true)) return@LaunchedEffect report("FAIL $scenario manual")
+                }
+                previousEngine = engine
+                start = null
+                step++
+            }
+            report("FAIL $scenario timeout step=$step position=${screen?.playbackSnapshot?.positionMs}")
         }
     }
 

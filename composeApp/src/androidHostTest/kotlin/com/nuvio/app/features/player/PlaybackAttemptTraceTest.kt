@@ -72,4 +72,18 @@ class PlaybackAttemptTraceTest {
         assertTrue(!matches("""{"type":"notice"}"""))
         assertTrue(matches("""{"label":"SubMaker error"}"""))
     }
+
+    @Test fun retentionStartsWhenTheAttemptFinishesAndLateEventsCannotExtendIt() {
+        var now = 42L
+        val attempt = PlaybackAttemptTrace.Attempt("Nuvio Engine","local",0,false) { now }
+        assertTrue(!attempt.expired(900001))
+        attempt.record(PlaybackTraceEvent.ERROR)
+        attempt.finish()
+        now += 900000
+        assertTrue(!attempt.expired(now))
+        attempt.record(PlaybackTraceEvent.RESUME)
+        attempt.finish()
+        assertTrue(attempt.expired(now+1))
+        assertEquals(PlaybackTraceEvent.ERROR,attempt.summary().samples.single().event)
+    }
 }

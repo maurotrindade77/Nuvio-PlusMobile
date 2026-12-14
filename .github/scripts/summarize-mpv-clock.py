@@ -16,3 +16,11 @@ for i in range(1, len(trials), 2):
     cause = [l for l in data.splitlines() if l.startswith(("Process", "INSTRUMENTATION", "Fatal", "SIG", "#", "stage="))]
     print(f"::notice title={label}::polls={len(frames)} blocked={'dispatcher=blocked' in data} "
           f"fallback={'compat=true' in data} {flags[:3]} {cause[-8:]} {frames[-1:]}")
+
+# Each invocation owns a new surface and measures time since construction.
+from statistics import median
+for name in ("initialize", "created", "bound", "load", "loaded"):
+    times = [int(t) for t in re.findall(rf"^stage={name} elapsed=(\d+)", text, re.M)]
+    if times:
+        print(f"::notice title=MPV {name}::n={len(times)} median={median(times)} max={max(times)} ms")
+print(f"::notice title=Dispatcher::blocked={text.count('dispatcher=blocked')} fallback polls={text.count('compat=true')}")

@@ -73,4 +73,47 @@ part.m4s
         assertFails { rewrite.dash(xml.replace("<Period>", "<Period><ContentProtection/>"), base, null) }
         assertFails { rewrite.hls("#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"other\"") }
     }
+
+    @Test fun rollingDashRenditionFetchesTheNewMpdWithoutLeakingTheSignedBase() {
+        MockWebServer().use { origin ->
+            val config = PlaybackHttpConfiguration(PlaybackHttpMode.AlwaysAllow)
+            val scope = PlaybackHttpScope(config, currentConfiguration = { config })
+            val client = OkHttpClient.Builder().dispatcher(scope.dispatcher).build()
+            fun fetch(url: String) = client.newCall(Request.Builder().url(url).build()).execute().use {
+                assertEquals(200, it.code)
+                it.body.string()
+            }
+            fun enqueue(sequence: Int) {
+                origin.enqueue(MockResponse().setHeader("Content-Type","application/octet-stream").setBody("""
+                    <MPD type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" minimumUpdatePeriod="PT2S" minBufferTime="PT1S">
+                      <Period start="PT0S"><AdaptationSet contentType="video" mimeType="video/mp4">
+                        <Representation id="v" codecs="avc1.42c01f" bandwidth="200000" width="320" height="180">
+                          <SegmentTemplate timescale="1" initialization="init.mp4" media="v${'$'}Number${'$'}.m4s" startNumber="$sequence">
+                            <SegmentTimeline><S t="${sequence * 2}" d="2" r="1"/></SegmentTimeline>
+                          </SegmentTemplate>
+                        </Representation>
+                      </AdaptationSet></Period>
+                    </MPD>""".trimIndent()))
+            }
+            MpvSessionTransport(scope, client) { true }.use { transport ->
+                val root = transport.register(origin.url("/stream?ticket=private").toString(), emptyMap())
+                enqueue(15)
+                val master = fetch(root)
+                assertFalse("private" in master)
+                val rendition = master.trim().substringAfterLast('\n')
+                enqueue(15)
+                val previous = fetch(rendition)
+                enqueue(16)
+                val updated = fetch(rendition)
+                assertTrue("#EXT-X-MEDIA-SEQUENCE:15" in previous)
+                assertTrue("#EXT-X-MEDIA-SEQUENCE:16" in updated)
+                assertFalse("#EXT-X-ENDLIST" in updated)
+                assertTrue(previous.trim().substringAfterLast('\n') in updated)
+                repeat(3) { assertEquals("/stream?ticket=private",origin.takeRequest().path) }
+                origin.enqueue(MockResponse().setBody("fragment"))
+                assertEquals("fragment",fetch(updated.trim().substringAfterLast('\n')))
+                assertEquals("/v17.m4s",origin.takeRequest().path)
+            }
+        }
+    }
 }

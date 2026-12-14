@@ -59,4 +59,35 @@ class MpvSessionTransportTest {
             assertFailsWith<MediaTransportException> { transport.register("https://media.example/test", emptyMap()) }
         }
     }
+
+    @Test fun lateRenditionsReturnToOriginWithoutSharingSecretsAndStopAtRevocation() {
+        val servers = List(4) { MockWebServer() }
+        try {
+            var current = mode
+            val scope = PlaybackHttpScope(mode, currentConfiguration = { current })
+            val client = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+            fun body(url: String) = client.newCall(Request.Builder().url(url).build()).execute().use { it.body.string() }
+            val headers = mapOf("Cookie" to "private","Authorization" to "secret","X-Token" to "token")
+            MpvSessionTransport(scope,client) { true }.use { transport ->
+                val root = transport.register(servers.first().url("/stable").toString(),headers)
+                var resource = root
+                for ((step, index) in listOf(0,2,1,3,0).withIndex()) {
+                    val server = servers[index]
+                    val next = servers[listOf(2,1,3,0,1)[step]].url("/rendition$step")
+                    server.enqueue(MockResponse().setHeader("Content-Type","video/mp4").setBody(
+                        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000\n$next\n"))
+                    resource = body(resource).trim().substringAfterLast('\n')
+                    val request = server.takeRequest()
+                    for ((key,value) in headers) assertEquals(if (index == 0) value else null,request.getHeader(key))
+                }
+                servers.first().enqueue(MockResponse().setBody("binary progressive data"))
+                assertEquals("binary progressive data",body(root))
+                current = PlaybackHttpConfiguration(PlaybackHttpMode.Block)
+                assertFailsWith<IOException> { body(resource) }
+                assertEquals(1,servers[1].requestCount)
+            }
+        } finally {
+            servers.forEach { it.shutdown() }
+        }
+    }
 }

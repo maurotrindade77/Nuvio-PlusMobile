@@ -77,3 +77,27 @@ elif sys.argv[2] == "performance":
 elif sys.argv[2] == "fixtures":
     for line in read("fixture-sha256.txt"):
         notice("Media", line)
+elif sys.argv[2] == "intervals":
+    for line in read("transfer-samples.txt"):
+        if line.startswith("transfer "):
+            notice("Transfer step", line)
+    for mode in ("None", "Off", "Srt", "Ass"):
+        trials = [s for s in read("immediate-results.txt") if f"mpv{mode}" in s]
+        for k in ("first", "delta"):
+            data = [int(x) for t in trials for x in re.findall(rf" {k}=(\d+)", t)]
+            if data:
+                notice(mode + " " + k, f"n={len(data)} min={min(data)} median={statistics.median(data)} max={max(data)} ms")
+    groups = {}
+    for line in read("recovery-samples.txt"):
+        if line.startswith("sample ") and "engine=Libmpv " in line:
+            groups.setdefault(line.split()[1], []).append({k:int(v) for k,v in re.findall(r"(\w+)=(-?\d+)(?: |$)", line)})
+    for route, samples in sorted(groups.items()):
+        active = [s for s in samples if 245000 <= s.get("position",0) <= 551999 and "audio" in s and "video" in s]
+        if not active:
+            continue
+        delta = [abs(s["audio"] - s["position"]) for s in active]
+        buf = [s["buffer"] for s in active if "buffer" in s]
+        notice(route + " timeline", f"n={len(active)} med/max abs(audio-position)={statistics.median(delta)}/{max(delta)} ms buffer min/med={min(buf) if buf else None}/{statistics.median(buf) if buf else None} ms")
+        if len(active) > 60:
+            points = [min(active, key=lambda s: abs(s["position"]-p)) for p in range(247000,547001,60000)]
+            notice(route + " drops", [(s["position"],s.get("dropped"),s["t"]) for s in points])

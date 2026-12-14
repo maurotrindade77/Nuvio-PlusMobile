@@ -1,6 +1,8 @@
 """Summarize fixed counters from an earlier ARM64 job without fitting them into its annotation limit."""
 from pathlib import Path
 import re
+import json
+import math
 import statistics
 import sys
 
@@ -18,16 +20,37 @@ def notice(title, value):
 
 
 if sys.argv[2] == "results":
-    for line in read("integrated-results.txt"):
+    for line in read("integrated-results.txt") + read("transfer-samples.txt"):
+        if line.startswith(("PASS","FAIL","DIRECT")):
+            notice("Production",line)
+    for line in read("recovery-samples.txt"):
+        if line.startswith("origin "):
+            notice("Original error",line)
+    for name in ("None","Off","Srt","Ass"):
+        rows = [line for line in read("immediate-results.txt") if "mpv"+name in line]
+        failed = [line for line in rows if " PASS " not in line]
+        long = [line for line in rows if "Long" in line]
+        notice(name, f"n={len(rows)} failed={len(failed)} {failed[:2]} sustained={long}")
+    for line in read("startup-results.txt") + read("codec-reference-results.txt"):
+        notice("Timing or control",line)
+elif sys.argv[2] == "transport":
+    for line in read("transport-results.txt"):
+        notice("Transport", line)
+    for line in read("codec-results.txt"):
         notice("Production", line)
 elif sys.argv[2] == "samples":
     samples = read("recovery-samples.txt")
-    for route in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+    for route in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierTorrent", "tierEac3", "tierRedirect"):
         rows = [dict(re.findall(r"(\w+)=([^ ]+)", s)) for s in samples if s.startswith("sample " + route + " ")]
         mpv = [r for r in rows if r.get("engine") == "Libmpv"]
         if mpv:
             notice(route, f"{len(mpv)} MPV samples, first {mpv[0]}, last {mpv[-1]}")
             gap = max([int(b["t"]) - int(a["t"]) for a,b in zip(mpv, mpv[1:])] or [0])
+            displays = [r.split() for r in read("display-samples.txt") if r.startswith(route+" ")]
+            frames = {r[2] for r in displays if int(r[4]) - int(r[3]) > 40}
+            window = [r for r in mpv if 247000 <= int(r["position"]) <= 551500]
+            if window:
+                notice(route + " display", f"distinct central images={len(frames)}/{len(displays)}, window={window[0]['position']}..{window[-1]['position']} drops={window[0]['dropped']}..{window[-1]['dropped']}")
             notice(route + " counters", f"max interval {gap} ms, software {sum(r.get('software') == 'true' for r in mpv)} samples, elapsed {int(mpv[-1]['t']) - int(mpv[0]['t'])} ms")
     torrent = [line for line in samples if line.startswith("p2p ")]
     notice("Engine", f"{len(torrent)} samples, first {torrent[:2]}, last {torrent[-2:]}")
@@ -38,6 +61,12 @@ elif sys.argv[2] == "controls":
         if "avc" in line or "eac3" in line or "file-" not in line and "range-" not in line:
             notice("Control", line)
 elif sys.argv[2] == "performance":
+    records = [json.loads(line) for line in read("startup.jsonl")]
+    for key in ("ms","firstFrame","firstAudio","cpu"):
+        for group in sorted({(r["revision"][:8],r["mode"]) for r in records}):
+            data = sorted(r[key] for r in records if (r["revision"][:8],r["mode"]) == group and r.get(key) is not None)
+            if data:
+                notice(key, f"{group} count={len(data)} median={statistics.median(data)} p95={data[math.ceil(len(data)*.95)-1]} max={max(data)}")
     values = [line.split() for line in read("startup-samples.txt")]
     for group in sorted({(r[0],r[2]) for r in values}):
         runs = [r for r in values if (r[0],r[2]) == group]

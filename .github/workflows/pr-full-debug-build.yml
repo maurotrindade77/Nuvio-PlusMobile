@@ -73,6 +73,9 @@ jobs:
       - name: Read ARM64 performance
         if: inputs.review_arm64
         run: python3 .github/scripts/summarize-arm64.py "$RUNNER_TEMP/measurements" performance
+      - name: Read transport and decoder evidence
+        if: inputs.review_arm64
+        run: python3 .github/scripts/summarize-arm64.py "$RUNNER_TEMP/measurements" transport
       - name: Read ARM64 fixtures
         if: inputs.review_arm64
         run: python3 .github/scripts/summarize-arm64.py "$RUNNER_TEMP/measurements" fixtures

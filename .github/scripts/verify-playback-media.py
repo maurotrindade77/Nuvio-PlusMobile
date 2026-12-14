@@ -298,6 +298,11 @@ def exercise(scenario):
     return f"{scenario}: {messages[-1]} {dict(counts)}"
 
 
+def note(title, text, severity="notice"):
+    with (fixture.parent / "transport-results.txt").open("a") as report:
+        print(f"::{severity} title={title}::{text}", file=report)
+
+
 if __name__ == "__main__":
     serve()
     adb("root")
@@ -332,7 +337,7 @@ if __name__ == "__main__":
             reason = str(exc) if isinstance(exc, (AssertionError, RuntimeError)) else type(exc).__name__
             print(f"::error title=ARM64 {scenario}::{reason} {dict(counts)} {events()[-2:]}", flush=True)
     try:
-        print("::notice title=Native playback::" + exercise("native"), flush=True)
+        note("Native playback", exercise("native"))
     except Exception as exc:
         print(f"::warning title=Native playback pending::{type(exc).__name__} {events()[-2:]}", flush=True)
     if os.getenv("SIDE_BY_SIDE") == "true":
@@ -347,7 +352,7 @@ if __name__ == "__main__":
             ui["tap"](nodes, "ExoPlayer")
             ui["wait_for"]("fixed player", lambda rows: ui["has"](rows, "ExoPlayer") and not ui["has"](rows, "libmpv"))
             time.sleep(.5)
-            print("::notice title=Fixed engine UI::" + exercise("screenFixed"), flush=True)
+            note("Fixed engine UI", exercise("screenFixed"))
         except Exception as exc:
             print(f"::warning title=Fixed engine UI pending::{type(exc).__name__} {events()[-2:]}", flush=True)
     if (fixture / "mediamtx").is_file():
@@ -364,7 +369,7 @@ if __name__ == "__main__":
                     time.sleep(2)
                     assert server.poll() is None and publisher.poll() is None
                     assert subprocess.run(["ffprobe", "-v", "quiet", "-rtsp_transport", "tcp", url], timeout=10).returncode != 0
-                    print("::notice title=RTSP playback::" + exercise("rtsp"), flush=True)
+                    note("RTSP playback", exercise("rtsp"))
                 finally:
                     publisher.terminate()
                     publisher.wait(timeout=10)
@@ -376,6 +381,6 @@ if __name__ == "__main__":
     adb("shell", "am", "force-stop", package)
     # The runner limits how many notices are surfaced per step.
     for i in range(0, len(evidence), 3):
-        print("::notice title=ARM64 player::" + " | ".join(evidence[i:i + 3]), flush=True)
+        note("ARM64 player", " | ".join(evidence[i:i + 3]))
     if failures:
         raise SystemExit("Playback checks failed: " + ", ".join(failures))

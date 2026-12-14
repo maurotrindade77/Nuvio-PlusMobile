@@ -554,10 +554,15 @@ jobs:
             if [ "$ARM64_FULL" = true ] && [ "$ARM64_INTERNAL" != true ] && [ "$SIDE_BY_SIDE" != true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"; fi
             if [ "$ARM64_FULL" != true ]; then bash .github/scripts/verify-optimized-full-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/previous-optimized/nuvio-mobile-full-optimized.apk"; fi
 
+      - name: Report Android transport and engine results
+        if: always() && env.PLAYBACK_FIXTURE == 'true'
+        run: |
+          if [[ -s "$RUNNER_TEMP/transport-results.txt" ]]; then cat "$RUNNER_TEMP/transport-results.txt"; fi
+          if [[ -s "$RUNNER_TEMP/startup-results.txt" ]]; then cat "$RUNNER_TEMP/startup-results.txt"; fi
+
       - name: Report signed codec trials
         if: always() && env.SIDE_BY_SIDE == 'true'
         run: |
-          if [[ -s "$RUNNER_TEMP/startup-results.txt" ]]; then cat "$RUNNER_TEMP/startup-results.txt"; fi
           if [[ -s "$RUNNER_TEMP/codec-results.txt" ]]; then
             sed -e 's/^FAIL/::warning title=Media3 codec::FAIL/' -e 's/^PASS/::notice title=Media3 codec::PASS/' "$RUNNER_TEMP/codec-results.txt"
           fi

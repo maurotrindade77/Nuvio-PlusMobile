@@ -16,6 +16,7 @@ echo "::notice title=Environment::API $(adb shell getprop ro.build.version.sdk) 
 for round in 1 2 3; do
 for cell in original none:true none:false off:true off:false srt:true srt:false ass:true ass:false srt:true:hw srt:true:gpu; do
   IFS=: read -r variant paused option <<< "$cell"
+  paused=${paused:-true}
   hardware=false
   gpu=GpuNext
   if [[ $option == hw ]]; then hardware=true; fi
@@ -32,7 +33,9 @@ for cell in original none:true none:false off:true off:false srt:true srt:false 
   echo "$round $cell $result" >> "$RUNNER_TEMP/matrix-results"
   {
     echo "$round $cell $result"
-    adb logcat -d -v raw -s MpvTrial:I '*:S' | grep -E '^(compat=|position=|dispatcher=)' || true
+    adb logcat -d -v raw -s MpvTrial:I '*:S' | grep -E '^(compat=|position=|dispatcher=|stage=)' || true
+    adb logcat -d -b crash -v raw | grep -oE 'Fatal signal [0-9]+|SIG(SEGV|ABRT|BUS|ILL)|#[0-9]+ pc [0-9a-f]+ +[^ ]+\.so' | sed -E 's, +[^ ]*/([^ /]+\.so), \1,g' | head -10 || true
+    grep -oE 'Process crashed|Process died|INSTRUMENTATION_(FAILED|CODE): [-0-9]+|[[:alnum:]]+Exception' "$raw" | head -4 || true
     grep -oE '([[:alnum:]]+Exception|[[:alnum:]]+Error|SubtitlePlaybackTest.kt:[0-9]+)' "$raw" | head -8 || true
   } >> "$RUNNER_TEMP/mpv-samples.txt"
 done

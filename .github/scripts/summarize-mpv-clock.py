@@ -11,5 +11,6 @@ for i in range(1, len(trials), 2):
         continue
     frames = [line for line in data.splitlines() if line.startswith("compat=")]
     flags = [line for line in data.splitlines() if line.startswith("SubtitlePlaybackTest.kt:")]
+    cause = [l for l in data.splitlines() if l.startswith(("Process", "INSTRUMENTATION", "Fatal", "SIG", "#", "stage="))]
     print(f"::notice title={label}::polls={len(frames)} blocked={'dispatcher=blocked' in data} "
-          f"fallback={'compat=true' in data} {flags[:3]} {frames[-1:]}")
+          f"fallback={'compat=true' in data} {flags[:3]} {cause[-8:]} {frames[-1:]}")

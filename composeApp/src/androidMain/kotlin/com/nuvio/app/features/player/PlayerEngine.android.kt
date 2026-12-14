@@ -2126,7 +2126,14 @@ private fun LibmpvPlayerSurface(
                         playbackDiagnostics.trace.record(milestone)
                         if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
                             view.onFileLoaded()
-                            view.attachStartupSubtitles()
+                            // An audio-only source may never render a video frame.
+                            val attempt = view.startupAttemptId()
+                            coroutineScope.launch {
+                                delay(1500L)
+                                view.attachStartupSubtitles(attempt)
+                            }
+                        } else {
+                            view.attachStartupSubtitles(view.startupAttemptId())
                         }
                         coroutineScope.launch(Dispatchers.Main.immediate) {
                             latestOnError.value(null)
@@ -2635,8 +2642,12 @@ private class NuvioLibmpvView(
         fileLoaded = true
     }
 
-    fun attachStartupSubtitles() {
+    private var attachedFor = -1
+    fun attachStartupSubtitles(attempt: Int) {
         executeMpv {
+            if (attempt != startupAttempt.get() || !fileLoaded || attachedFor == attempt) return@executeMpv
+            attachedFor = attempt
+            if (Log.isLoggable("MpvTrial", Log.DEBUG)) Log.i("MpvTrial", "stage=attach")
             currentExternalSubtitles.forEach { subtitle ->
                 // "cached" can select the last added track, overriding the initial choice.
                 val flag = "auto"
@@ -2889,7 +2900,11 @@ private class NuvioLibmpvView(
                     executeMpv { mpv.setPropertyString("sid", "no") }
                 } else {
                     latestSubtitleTracks.getOrNull(index)?.let { track ->
-                        executeMpv { mpv.setPropertyString("sid", track.id.toString()) }
+                        executeMpv {
+                            if (Log.isLoggable("MpvTrial", Log.DEBUG)) Log.i("MpvTrial", "stage=select")
+                            if (mpv.getPropertyInt("sid") != track.id) mpv.setPropertyString("sid", track.id.toString())
+                            if (Log.isLoggable("MpvTrial", Log.DEBUG)) Log.i("MpvTrial", "stage=selected")
+                        }
                     }
                 }
             }

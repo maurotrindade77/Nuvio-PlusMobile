@@ -8,6 +8,10 @@ on:
     branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness, android-dns-network-recovery, android-optimized-full-no-updater]
   workflow_dispatch:
     inputs:
+      native_only:
+        description: Run only the instrumented native player checks without publishing a package
+        type: boolean
+        default: false
       clock_run:
         description: Review the sanitized MPV measurements of an earlier run without rebuilding
         type: string
@@ -30,7 +34,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-full-debug-build-${{ inputs.clock_run || github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-${{ inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +52,7 @@ jobs:
       - run: python3 .github/scripts/summarize-mpv-clock.py "$RUNNER_TEMP/clock/mpv-samples.txt"
 
   full-debug-build:
-    if: inputs.clock_run == ''
+    if: inputs.clock_run == '' && !inputs.native_only
     name: Build ${{ matrix.distribution }} ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) && 'optimized' || 'debug' }} APK
     runs-on: ubuntu-latest
     strategy:
@@ -699,7 +703,7 @@ jobs:
 
   local-playback:
     name: Check MPV and Media3 separately on Android 16
-    if: inputs.clock_run == '' && github.ref_name == 'android-dns-network-recovery' && (github.event_name == 'push' || inputs.verify_playback)
+    if: inputs.clock_run == '' && github.ref_name == 'android-dns-network-recovery' && (github.event_name == 'push' || inputs.verify_playback || inputs.native_only)
     runs-on: ubuntu-latest
     env:
       OPTIMIZED_FULL: 'true'
@@ -782,6 +786,13 @@ jobs:
           if [[ -s "$RUNNER_TEMP/matrix-results" ]]; then
             cd "$RUNNER_TEMP"
             python3 "$GITHUB_WORKSPACE/.github/scripts/review-playback.py" mpv
+          fi
+
+      - name: Report blocked dispatch and clock details
+        if: always()
+        run: |
+          if test -s "$RUNNER_TEMP/mpv-samples.txt"; then
+            python3 .github/scripts/summarize-mpv-clock.py "$RUNNER_TEMP/mpv-samples.txt"
           fi
 
       - name: Keep all MPV clock attempts

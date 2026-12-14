@@ -42,7 +42,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
-            "roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident",
+            "roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "roundLate",
             "mpvNone", "mpvOff", "mpvSrt", "mpvAss", "mpvNoneLong", "mpvOffLong", "mpvSrtLong", "mpvAssLong",
             "captionPaused", "captionImmediate",
             "file-avc", "file-hevc", "file-main10", "file-eac3",
@@ -381,11 +381,13 @@ class PlaybackFixtureActivity : ComponentActivity() {
     /** Exercise the production switch actions. Only the two format notifications are synthetic. */
     @Composable
     private fun TransferFixture(scenario: String) {
-        val incident = scenario == "roundIncident"
+        val late = scenario == "roundLate"
+        val incident = late || scenario == "roundIncident"
         val name = when (scenario) {
             "roundDash" -> "single.mpd"
             "roundLive" -> "liveA.m3u8"
             "roundProgressive" -> "continuous.ts"
+            "roundLate" -> "avc.mkv"
             "roundIncident" -> "vod.mp4"
             else -> "vod.m3u8"
         }
@@ -397,26 +399,46 @@ class PlaybackFixtureActivity : ComponentActivity() {
             var step = 0
             var start: PlayerPlaybackSnapshot? = null
             var previousEngine: AndroidPlaybackEngine? = null
-            repeat(340) {
-                delay(250)
+            var returnPoint = 0L
+            repeat(if (late) 1800 else 340) {
+                delay(if (late && step == 0) 10L else 250L)
                 val runtime = screen ?: return@repeat
                 val engine = runtime.playerController?.playbackEngine ?: return@repeat
                 val sample = runtime.playbackSnapshot
+                if (late && step == 0) {
+                    if (engine != AndroidPlaybackEngine.ExoPlayer || sample.renderedFrames > 0 || sample.isPlaying)
+                        return@LaunchedEffect report("FAIL $scenario first frame already rendered")
+                    if (!runtime.maybeFailoverPlaybackEngine(true) || runtime.maybeFailoverPlaybackEngine(true))
+                        return@LaunchedEffect report("FAIL $scenario first intervention")
+                    report("transfer $scenario step=0 engine=$engine before-frame buffers=${sample.renderedFrames}")
+                    previousEngine = engine
+                    step++
+                    return@repeat
+                }
                 if (engine == previousEngine || !sample.isPlaying || sample.isLoading || sample.videoWidth <= 0) return@repeat
                 val expected = if (step == 1) AndroidPlaybackEngine.Libmpv else AndroidPlaybackEngine.ExoPlayer
                 if (engine != expected) return@LaunchedEffect report("FAIL $scenario unexpected=$engine step=$step")
                 val before = start
                 if (before == null) {
+                    if (late && step == 2 && kotlin.math.abs(sample.positionMs - returnPoint) > 2000)
+                        return@LaunchedEffect report("FAIL $scenario recovery position=${sample.positionMs} target=$returnPoint")
                     start = sample
                     return@repeat
                 }
                 val progress = sample.positionMs - before.positionMs
-                if (progress < (if (step == 1 && incident) 21000L else 3000L)) return@repeat
+                val required = when {
+                    late && step == 1 -> 247000L
+                    late && step == 2 -> 60500L
+                    incident && step == 1 -> 21000L
+                    else -> 3000L
+                }
+                if (progress < required) return@repeat
                 if ((sample.audioPtsMs ?: sample.renderedAudio.toLong()) <= (before.audioPtsMs ?: before.renderedAudio.toLong()) ||
                     (sample.estimatedFrame ?: sample.renderedFrames) <= (before.estimatedFrame ?: before.renderedFrames)) return@repeat
                 report("transfer $scenario step=$step engine=$engine progress=$progress")
                 if (step == 2) return@LaunchedEffect report("PASS $scenario transitions=2 audio=true video=true injected=$incident")
                 if (incident) {
+                    returnPoint = sample.positionMs
                     if (!runtime.maybeFailoverPlaybackEngine(true) || runtime.maybeFailoverPlaybackEngine(true))
                         return@LaunchedEffect report("FAIL $scenario rearm step=$step")
                 } else {
@@ -497,6 +519,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             var lastSample = -4000L
             var stalled = 0
             var missing = 0
+            var linked = false
             var reason = "none"
             var first = -1L
             var transition = -1L
@@ -550,6 +573,15 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     original = error.ms
                     reason = error.detail?.substringBefore(" • ")?.takeIf { it.matches(Regex("Media3 [0-9]+")) } ?: "unclassified"
                 }
+                // Capture proof while both attempts still exist. The UI deliberately
+                // expires completed attempts after 15 minutes, before this movie ends.
+                if (!linked && engine == AndroidPlaybackEngine.Libmpv) {
+                    linked = attempts.any { mpv -> mpv.engine == "libmpv" && attempts.any { exo ->
+                        exo.session == mpv.session && exo.engine == "Media3" &&
+                            exo.samples.any { it.event == PlaybackTraceEvent.ERROR }
+                    } }
+                    if (linked) report("linked $scenario t=$elapsed")
+                }
                 val position = sample.positionMs
                 val audio = sample.audioPtsMs ?: sample.renderedAudio.toLong()
                 val video = sample.estimatedFrame ?: sample.renderedFrames
@@ -576,9 +608,6 @@ class PlaybackFixtureActivity : ComponentActivity() {
                         delay(1500)
                     }
                     val switched = engine == AndroidPlaybackEngine.Libmpv
-                    val linked = attempts.any { it.engine == "libmpv" && attempts.any { exo ->
-                        exo.session == it.session && exo.engine == "Media3" && exo.samples.any { s -> s.event == PlaybackTraceEvent.ERROR }
-                    } }
                     val status = when {
                         sample.videoWidth != 1920 || sample.videoHeight != 1080 || missing != 0 || stalled != 0 ||
                             first < 0 || (torrent && route == null) || (scenario == "tierLocal" && !crossed) ||

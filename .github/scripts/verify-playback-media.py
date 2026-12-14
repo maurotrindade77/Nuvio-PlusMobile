@@ -285,7 +285,7 @@ def exercise(scenario):
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
     screen = scenario.startswith("tier") or scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
-    deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
+    deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 460 if scenario == "roundLate" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
     next_capture = time.monotonic() + 18
     while time.monotonic() < deadline:
         messages = events()
@@ -432,7 +432,7 @@ if __name__ == "__main__":
         subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture], check=True)
         adb("push", str(fixture / "episodes.torrent"), downloads + "/episodes.torrent")
         adb("shell", f"chown {uid}:{uid} {downloads}/episodes.torrent && restorecon {downloads}/episodes.torrent")
-        for case in ("roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+        for case in ("roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "roundLate", "captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
             try:
                 result = exercise(case)
             except Exception as failure:

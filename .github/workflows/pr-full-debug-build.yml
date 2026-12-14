@@ -778,12 +778,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ steps.upload-optimized.outputs.artifact-id }}
-          EXPECTED_DIGEST: ${{ steps.upload-optimized.outputs.artifact-digest }}
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/verified.zip"
           for attempt in 1 2 3; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive" &&
+            if EXPECTED_DIGEST=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .digest) &&
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive" &&
               printf '%s  %s\n' "${EXPECTED_DIGEST#sha256:}" "$archive" | sha256sum -c -; then
               break
             fi

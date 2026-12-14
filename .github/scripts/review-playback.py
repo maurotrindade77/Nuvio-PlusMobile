@@ -95,8 +95,8 @@ def signed():
         cells = [line for line in lines if line.split()[1:2] == [name]]
         if len(cells)!=1 or not recover(cells[0]):
             failures.append(name + (" direct only" if any(c.startswith("DIRECT ") for c in cells) else ""))
-    for name in ("roundHls","roundDash","roundLive","roundProgressive","roundIncident"):
-        if sum(line == f"PASS {name} transitions=2 audio=true video=true injected={str(name=='roundIncident').lower()}" for line in lines)!=1:
+    for name in ("roundHls","roundDash","roundLive","roundProgressive","roundIncident","roundLate"):
+        if sum(line == f"PASS {name} transitions=2 audio=true video=true injected={str(name in ('roundIncident','roundLate')).lower()}" for line in lines)!=1:
             failures.append(name)
     for paused in ("true","false"):
         if sum(bool(re.fullmatch(fr"PASS caption paused={paused} first=\d+ position=\d+ cleared=true audio=\d+",line)) for line in lines)!=1:

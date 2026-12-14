@@ -8,6 +8,10 @@ on:
     branches: [android-cloudflare-dns, android-cloudflare-feedback, android-navigation-performance, android-apk-install-fix, android-navigation-workload, android-optimized-full, android-dns-robustness, android-dns-network-recovery, android-optimized-full-no-updater]
   workflow_dispatch:
     inputs:
+      clock_run:
+        description: Review the sanitized MPV measurements of an earlier run without rebuilding
+        type: string
+        required: false
       update_installed:
         description: Require the original 6b862ff1 key and an in-place upgrade instead of the separate edition
         type: boolean
@@ -26,11 +30,25 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-${{ inputs.clock_run || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  clock-evidence:
+    if: inputs.clock_run != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.clock_run }}
+          name: mpv-clock-measurements
+          path: ${{ runner.temp }}/clock
+      - run: python3 .github/scripts/summarize-mpv-clock.py "$RUNNER_TEMP/clock/mpv-samples.txt"
+
   full-debug-build:
+    if: inputs.clock_run == ''
     name: Build ${{ matrix.distribution }} ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) && 'optimized' || 'debug' }} APK
     runs-on: ubuntu-latest
     strategy:
@@ -681,7 +699,7 @@ jobs:
 
   local-playback:
     name: Check MPV and Media3 separately on Android 16
-    if: github.ref_name == 'android-dns-network-recovery' && (github.event_name == 'push' || inputs.verify_playback)
+    if: inputs.clock_run == '' && github.ref_name == 'android-dns-network-recovery' && (github.event_name == 'push' || inputs.verify_playback)
     runs-on: ubuntu-latest
     env:
       OPTIMIZED_FULL: 'true'

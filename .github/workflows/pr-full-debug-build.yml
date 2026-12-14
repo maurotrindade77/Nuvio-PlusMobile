@@ -98,7 +98,11 @@ jobs:
           unzip -tq release.zip
           [[ "$(unzip -Z1 release.zip)" == nuvio-mobile-full-optimized-arm64-teste.apk ]]
           unzip -p release.zip > candidate.apk
-          echo "::notice title=Original ZIP::$revision $digest APK $(sha256sum candidate.apk)"
+          expected=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" --jq '.jobs[] | select(.name=="Build full optimized APK") | .id')
+          tested=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$expected/annotations?per_page=100" --jq '.[] | select(.title=="ARM64 side by side") | .message' | awk '{print $NF}')
+          [[ "$tested" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  candidate.apk\n' "$tested" | sha256sum -c -
+          echo "::notice title=Original ZIP::$revision $digest APK $(sha256sum candidate.apk) matches installed APK"
 
   full-debug-build:
     if: inputs.clock_run == '' && !inputs.native_only
@@ -771,10 +775,23 @@ jobs:
 
       - name: Download uploaded optimized Full APK
         if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ steps.upload-optimized.outputs.artifact-id }}
-          path: ${{ runner.temp }}/published-full-optimized
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload-optimized.outputs.artifact-id }}
+          EXPECTED_DIGEST: ${{ steps.upload-optimized.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/verified.zip"
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive" &&
+              printf '%s  %s\n' "${EXPECTED_DIGEST#sha256:}" "$archive" | sha256sum -c -; then
+              break
+            fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 5
+          done
+          [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
+          unzip -q "$archive" -d "$RUNNER_TEMP/published-full-optimized"
 
       - name: Confirm the downloaded APK matches the verified APK
         if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
@@ -786,7 +803,6 @@ jobs:
           cmp "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$downloaded"
           if [[ "$SIDE_BY_SIDE" == true ]]; then
             archive="$RUNNER_TEMP/verified.zip"
-            GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ steps.upload-optimized.outputs.artifact-id }}/zip" > "$archive"
             [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
             unzip -p "$archive" | cmp - "$downloaded"
             echo "::notice title=Verified original ZIP::$(sha256sum "$archive" | cut -d' ' -f1) $(stat -c%s "$archive") bytes"

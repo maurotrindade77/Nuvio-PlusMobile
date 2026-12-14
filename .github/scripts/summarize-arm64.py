@@ -5,6 +5,7 @@ import json
 import math
 import statistics
 import sys
+import atexit
 
 root = Path(sys.argv[1])
 
@@ -14,9 +15,22 @@ def read(name):
     return files[0].read_text().splitlines() if len(files) == 1 else []
 
 
+# GitHub records only ten notices per step and fifty per job.
+batches = [""]
+
 def notice(title, value):
     text = str(value).replace("%", "%25").replace("\n", " ")[:600]
-    print(f"::notice title={title}::{text}")
+    entry = f"{title} {text} | "
+    if len(batches[-1]) + len(entry) > 2800:
+        batches.append("")
+    batches[-1] += entry
+
+
+@atexit.register
+def flush():
+    for batch in batches:
+        if batch:
+            print(f"::notice title={sys.argv[2]}::{batch}")
 
 
 if sys.argv[2] == "results":

@@ -29,6 +29,9 @@ on:
         type: boolean
         default: false
 
+env:
+  NUVIO_ANDROID_CI_MIRROR: "true"
+
 permissions:
   contents: read
   actions: read

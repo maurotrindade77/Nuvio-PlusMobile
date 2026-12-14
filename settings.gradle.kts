@@ -10,6 +10,10 @@ pluginManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
+        // The same Central mirror used for the pinned Robolectric files in Actions.
+        if (System.getenv("NUVIO_ANDROID_CI_MIRROR") == "true") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2")
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -23,6 +27,10 @@ dependencyResolutionManagement {
                 includeGroupAndSubgroups("com.android")
                 includeGroupAndSubgroups("com.google")
             }
+        }
+        // The same Central mirror used for the pinned Robolectric files in Actions.
+        if (System.getenv("NUVIO_ANDROID_CI_MIRROR") == "true") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2")
         }
         mavenCentral()
     }

@@ -34,3 +34,45 @@ Dois clientes libtorrent 2.1.3 restritos ao loopback, sem DHT, descoberta local 
 Comparei a [referência oficial 6ae08514](https://github.com/NuvioMedia/NuvioMobile/tree/6ae08514ce0bbc2cef23fd3263691d74188f4b57) com o catálogo e os AAR efetivos. Mantive Media3 1.8.0, MPV 0.2.1 e Nuvio Engine 0.1.7. A mudança MPV 0.2.2 em Vulkan antigo não demonstrou solucionar o caso. O Engine 0.1.8, LibASS e extrator tx3g têm binários diferentes e não houve prova de benefício para este MKV/SRT. Não houve comparação de desempenho isolada com esses quatro binários instalados.
 
 Faltam aparelho físico, chamada Premium, tráfego real do add-on, P2P nativo sob atraso de peças, episódio original com código 4003, confirmação do decodificador substituto nele, áudio e legendas reais, temperatura e energia, Wi-Fi versus dados móveis, rodada de retomada com 5 s e execução com páginas de 16 KiB. A comparação HLS usa o marco de 2,6 s de posição com sinais de quadro e áudio, sem simular carga simultânea de catálogo e capas. Reiniciar o processo não esvazia o cache do sistema operacional. Não há conclusão de ganho geral de desempenho.
+
+## Resultado da entrega de 14/12/2026
+
+[Baixar ZIP com um APK](https://github.com/maurotrindade77/Nuvio-PlusMobile/actions/runs/49201105745/artifacts/16714738523) · [Execução concluída](https://github.com/maurotrindade77/Nuvio-PlusMobile/actions/runs/49201105745) · [Código compilado](https://github.com/maurotrindade77/Nuvio-PlusMobile/commit/71768744d9b2a2b221cf4f4df5adbd52820d7f01) · [Evidências ARM64](https://github.com/maurotrindade77/Nuvio-PlusMobile/actions/runs/49201105745/job/151358679545) · [MPV FullDebug](https://github.com/maurotrindade77/Nuvio-PlusMobile/actions/runs/49201105745/job/151358679147)
+
+**Edição experimental. Instala ao lado.** A chave temporária difere da beta.8. O ícone é **Nuvio Plus Mobile Teste • Beta 9**. Pacote `com.nuvio.plus.performance.preview`, Android 7.0 ou superior, somente arm64-v8a. A conta e a configuração local começam separadas. A assinatura temporária não garante atualização futura por cima. Não é necessário remover as edições existentes.
+
+| Item verificado | Resultado |
+|---|---|
+| APK | 68.272.106 bytes, acréscimo de 9.060 bytes sobre a beta.8 |
+| ZIP | 61.610.200 bytes, expira em 13/01/2027 às 00h37 de Brasília |
+| SHA-256 do APK | `475fb28915cd6b55614a45ceae2e5b36560456068d47a665bfaeaa62b9a4da94` |
+| Certificado SHA-256 | `d114d7ceb0de6094a160ad0582fd4b2d7b9c4b79d6f8b14d92b7d1dcace1d8c4` |
+| SHA-256 do ZIP | `fe8870c86c3f3a901b088561556845f98eda46066efb5c4c3d11da97d225c0a8` |
+| Assinatura e empacotamento | apksigner, zipalign, minSdk 24, R8, perfil de base, sem depuração ou permissão de instalação. 23/23 hashes nativos iguais. Nenhum PT_LOAD abaixo de 16 KiB. A validação estática também passou sem APK histórico. |
+| Instalação | Android 16 API 36, x86_64 com libndk_translation.so para ARM64, páginas de 4 KiB. UIDs 10216, 10217, 10218 e 10219 para principal, beta.7, beta.8 e candidata. Marcadores e preferências DNS originais preservados. O Actions comparou o SHA instalado com o candidato e baixou o ZIP, conferiu um arquivo e comparou os bytes. |
+| Android Host Full | 2.849 testes aprovados localmente e no Actions, 0 falhas, 0 ignorados. |
+| Configuração | O job também informou ausência de IMDB_TAPFRAME_API_BASE_URL e IMDB_RATINGS_API_BASE_URL. Avaliações por esses serviços ficam sem confirmação. |
+
+### Reprodução no APK assinado
+
+**Main 10 permanece pendente.** O Media3 isolado encontrou erro aos 247.000 ms no arquivo e aos 0 ms no HTTP. Esse teste exercita o decodificador diretamente e não aciona a tela de troca. Não foi confirmado erro 4003 nessa amostra, nem a recuperação de Main 10 no MPV. A tela de produção com ExoPlayer fixo selecionado nos ajustes fez a transição para MPV e registrou avanço com NUT. O controle Automático com NUT registrou 2.188 ms, largura 320 e áudio selecionado. Ambos exercitam outra mídia. Sem comprovação de cinco minutos de HEVC Main 10 no Android.
+
+| MKV 1080p24 | Retomada local em ms, início → fim | Busca HTTP em ms, início → fim | Descartes local / HTTP |
+|---|---|---|---|
+| AVC AAC | 247018 → 307322 | 247018 → 307560 | 1 / 0 |
+| HEVC Main 8 AAC | 247018 → 307647 | 247018 → 307496 | 0 / 0 |
+| AVC E-AC-3 | 247008 → 307620 | 247008 → 307561 | 7 / 0 |
+
+Nos seis cenários aprovados houve aumento dos contadores de quadro e áudio em doze janelas sucessivas de pelo menos cinco segundos. A latência percebida completa não foi medida. Não houve teste de mídia comercial.
+
+- O 404 breve não exigiu recarga. O 410 permanente terminou após uma recarga. Em HLS houve duas recuperações automáticas na mesma sessão, com avanço de 60.294 e 60.357 ms, 1.445 quadros em cada janela e 2.834 e 2.842 buffers de áudio. DASH avançou 60.224 ms, 1.442 quadros e 2.835 buffers de áudio. O controle beta.7 encerrou com 2004 após falhas de manifesto.
+- Passaram os três modos HTTP e persistência, consentimento, cancelamento, revogação, cadeia de redirecionamentos, segmentos com Range, AES, áudio, legenda, MIME variável, formatos, RTSP/TCP autenticado, filtros e recuperação e limpeza do histórico após reinício. O ensaio de HTTP é em loopback controlado.
+- Comparação alternada de HLS após encerrar o processo, 10 observações confirmadas por versão sem falhas. Mediana, p95 e máximo em ms foram 3515,5 / 3801 / 3801 na beta.8 e 3536 / 3582 / 3582 na beta.9. O marco inclui 2,6 s de reprodução. A série com processo aquecido não ficou disponível nas anotações consultadas. Sem medição conclusiva de CPU, PSS ou memória nativa.
+
+### MPV em FullDebug x86_64
+
+O workflow permite continuar em caso de falha no ensaio separado. A segunda rodada passou em 7 das 10 combinações do relógio. Falharam SRT pausada em GPU Next com aceleração desligada (83 ms), ASS imediata e início imediato com faixas desmarcadas. A condição pausada SRT com GPU e a com aceleração ligada em GPU Next passaram. O teste original de legendas MPV ainda falhou antes do primeiro texto, com 0 ms e sem avanço ao desligar o áudio. A telemetria não confirmou acionamento da nova recuperação. Passaram legendas Media3 e recriação da superfície do MPV. A variação entre rodadas impede atribuir a falha a uma única causa. A primeira execução foi substituída automaticamente pela segunda antes da publicação.
+
+### Roteiro no Moto G34 5G
+
+Confirmar nome, duração, codec e faixa do episódio. No mesmo HEVC Main 10 de 23min54s, abrir do início, retomar e buscar 04:07. Observar mais de cinco minutos, pausa, rotação, faixa de áudio e legenda. Comparar separadamente com o AVC de 23min20s. Testar SporTV por 20 minutos e um canal com histórico de falha tardia por 75 a 90 minutos. Em caso de falha, copiar o diagnóstico em Configurações → Rede antes de mudar o conteúdo.

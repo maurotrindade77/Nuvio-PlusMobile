@@ -507,24 +507,16 @@ internal fun PlayerScreenRuntime.ownsTorrentRoute(): Boolean {
     val url = p2pResolvedSourceUrl ?: return false
     val state = p2pStreamingState as? com.nuvio.app.features.p2p.P2pStreamingState.Streaming ?: return false
     return activeTorrentInfoHash != null && p2pRouteOwner == sourcePlaybackKey &&
+        (activeTorrentFileIdx == null || activeTorrentFileIdx == state.selectedFileIndex) &&
         url == state.localUrl && isEngineLoopback(url)
 }
 
-internal fun PlayerScreenRuntime.compatibleAlternative(): AndroidPlaybackEngine? {
-    val current = playerController?.playbackEngine ?: return null
-    if (current == AndroidPlaybackEngine.Auto) return null
-    val local = activeTorrentInfoHash == null && (activeSourceUrl.startsWith("file:///") ||
-        activeSourceUrl.startsWith("/") && !activeSourceUrl.startsWith("//"))
-    if (!local && !ownsTorrentRoute()) return null
-    if (!activeSourceAudioUrl.isNullOrBlank() || activeSourceHeaders.isNotEmpty() ||
-        activeSourceResponseHeaders.isNotEmpty()) return null
-    return current.switchTarget
-}
+internal fun PlayerScreenRuntime.compatibleAlternative(): AndroidPlaybackEngine? = engineTransfer().target
 
 private fun PlayerScreenRuntime.prepareEngineSwitch(target: AndroidPlaybackEngine) {
     val pending = pendingSeekTarget?.takeIf { it.second.elapsedNow() < PendingSeekWindow }?.first
     val position = pending ?: scrubbingPositionMs ?: playbackSnapshot.positionMs.takeIf { initialSeekApplied && it > 0 }
-    if (playbackSnapshot.positionMs > 0 && pending == null) flushWatchProgress()
+    if (initialSeekApplied && playbackSnapshot.positionMs > 0 && pending == null) flushWatchProgress()
     if (position != null) {
         activeInitialPositionMs = position.coerceAtLeast(0L)
         activeInitialProgressFraction = null
@@ -537,6 +529,7 @@ private fun PlayerScreenRuntime.prepareEngineSwitch(target: AndroidPlaybackEngin
 
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = compatibleAlternative() ?: return
+    engineFailoverTriggered = false
     prepareEngineSwitch(target)
     // A manual switch is an explicit user decision: never let the automatic engine
     // failover drag the user back to the engine they just switched away from.

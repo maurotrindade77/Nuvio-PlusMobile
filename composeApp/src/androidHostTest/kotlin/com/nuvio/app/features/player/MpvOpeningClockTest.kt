@@ -21,4 +21,14 @@ class MpvOpeningClockTest {
             assertFalse(clock.needsCompatibilityOutput(index * 4000L, time, true))
         }
     }
+
+    @Test fun detectsFrozenResumeAfterSeekWithoutReopeningOnPause() {
+        val clock = MpvOpeningClock()
+        assertFalse(clock.needsCompatibilityOutput(0, 0, true))
+        assertFalse(clock.needsCompatibilityOutput(500, 247000, true))
+        assertFalse(clock.needsCompatibilityOutput(4000, 247000, false))
+        assertFalse(clock.needsCompatibilityOutput(5000, 247000, true))
+        assertTrue(clock.needsCompatibilityOutput(8000, 247000, true))
+        assertFalse(clock.needsCompatibilityOutput(14000, 247000, true))
+    }
 }

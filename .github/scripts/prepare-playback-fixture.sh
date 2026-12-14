@@ -8,7 +8,7 @@ mkdir -p "$fixture" "$resources/xml" "$resources/raw"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=NuvioFixtureCA \
     -addext basicConstraints=critical,CA:TRUE -keyout "$fixture/ca.key" -out "$resources/raw/fixture_ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$fixture/server.key" -out "$fixture/server.csr" 2>/dev/null
-printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$fixture/server.ext"
+printf 'subjectAltName=DNS:localhost,IP:10.0.2.2\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$fixture/server.ext"
 openssl x509 -req -in "$fixture/server.csr" -CA "$resources/raw/fixture_ca.pem" -CAkey "$fixture/ca.key" \
     -days 1 -set_serial 1 -extfile "$fixture/server.ext" -out "$fixture/server.pem"
 openssl verify -verify_hostname localhost -CAfile "$resources/raw/fixture_ca.pem" "$fixture/server.pem"

@@ -175,6 +175,13 @@ actual object P2pStreamingEngine {
         }
     }
 
+    /** Register metainfo in the same engine used by startStream, without any magnet trackers. */
+    internal suspend fun registerMetainfo(data: ByteArray): String = withContext(Dispatchers.IO) {
+        startMutex.withLock {
+            ensureEngine().addTorrent(data).also { knownTorrentIds += it }
+        }
+    }
+
     actual suspend fun startStream(request: P2pStreamRequest): String = withContext(Dispatchers.IO) {
         startMutex.withLock { startStreamLocked(request) }
     }
@@ -308,6 +315,7 @@ actual object P2pStreamingEngine {
             if (!publishStreamingIfCurrent(
                     generation = generation,
                     state = P2pStreamingState.Streaming(
+                        selectedFileIndex = stream.fileIndex,
                         localUrl = stream.url,
                         downloadSpeed = initialAggregate.downloadRateBytesPerSecond,
                         uploadSpeed = initialAggregate.uploadRateBytesPerSecond,

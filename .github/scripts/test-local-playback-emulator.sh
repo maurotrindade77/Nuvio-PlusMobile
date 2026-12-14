@@ -12,19 +12,30 @@ awk '/^INSTRUMENTATION_STATUS: test=/{testname=$0}
      /^INSTRUMENTATION_STATUS: stack=/{print "::error title=Android playback failure::" substr($0,1,350)}' "$RUNNER_TEMP/playback-tests.log"
 matrix_ok=true
 adb shell setprop log.tag.MpvTrial DEBUG
-for cell in none:true none:false off:true off:false srt:true srt:false ass:true ass:false srt:true:hw srt:true:gpu; do
+echo "::notice title=Environment::API $(adb shell getprop ro.build.version.sdk) ABI $(adb shell getprop ro.product.cpu.abi) pages $(adb shell getconf PAGE_SIZE)"
+for round in 1 2 3; do
+for cell in original none:true none:false off:true off:false srt:true srt:false ass:true ass:false srt:true:hw srt:true:gpu; do
   IFS=: read -r variant paused option <<< "$cell"
   hardware=false
   gpu=GpuNext
   if [[ $option == hw ]]; then hardware=true; fi
   if [[ $option == gpu ]]; then gpu=Gpu; fi
   adb logcat -c
-  adb shell am instrument -w -r -e variant "$variant" -e paused "$paused" -e hardware "$hardware" -e gpu "$gpu" \
-    -e class com.nuvio.android.SubtitlePlaybackTest#mpvClockMatrix "$runner" > "$RUNNER_TEMP/$cell.log"
+  adb shell am force-stop com.nuviodebug.com
+  method=mpvClockMatrix
+  if [[ $cell == original ]]; then method=libmpvStylesAndClearsTimedCaptions; fi
+  raw="$RUNNER_TEMP/$round-$cell.log"
+  timeout 150 adb shell am instrument -w -r -e variant "$variant" -e paused "$paused" -e hardware "$hardware" -e gpu "$gpu" \
+    -e class "com.nuvio.android.SubtitlePlaybackTest#$method" "$runner" > "$raw" || true
   result=PASS
-  if ! grep -q 'OK (1 test)' "$RUNNER_TEMP/$cell.log"; then result=FAIL; matrix_ok=false; fi
-  proof=$(adb logcat -d -v raw -s MpvTrial:I | tail -2 | tr '\n' ' ')
-  echo "$cell $result $proof" >> "$RUNNER_TEMP/matrix-results"
+  if ! grep -q 'OK (1 test)' "$raw"; then result=FAIL; matrix_ok=false; fi
+  echo "$round $cell $result" >> "$RUNNER_TEMP/matrix-results"
+  {
+    echo "$round $cell $result"
+    adb logcat -d -v raw -s MpvTrial:I '*:S' | grep -E '^(compat=|position=|dispatcher=)' || true
+    grep -oE '([[:alnum:]]+Exception|[[:alnum:]]+Error|SubtitlePlaybackTest.kt:[0-9]+)' "$raw" | head -8 || true
+  } >> "$RUNNER_TEMP/mpv-samples.txt"
+done
 done
 [[ $matrix_ok == true ]] || exit 1
 if grep -q 'OK (3 tests)' "$RUNNER_TEMP/playback-tests.log"; then

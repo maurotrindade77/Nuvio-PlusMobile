@@ -21,11 +21,12 @@ internal fun resolveAutoPlaybackEngine(
 ): AndroidPlaybackEngine? {
     if (playbackEngineSetting != AndroidPlaybackEngine.Auto) return null
 
-    // Only Media3 can authorize and revoke individual HTTP hops and scope credentials.
-    // The bundled native reader cannot do that for redirects or nested resources.
     val scheme = sourceUrl?.substringBefore(':')?.lowercase()
     if (scheme in nativeMediaSchemes) return AndroidPlaybackEngine.Libmpv
-    if (!(ownedTorrent && sourceUrl != null && isEngineLoopback(sourceUrl)) && scheme in setOf("http", "https", "content", "rtsp")) return AndroidPlaybackEngine.ExoPlayer
+    if (scheme == "rtsp" || scheme == "content") return AndroidPlaybackEngine.ExoPlayer
+    if (sourceUrl != null && scheme in setOf("http", "https") &&
+        !(ownedTorrent && isEngineLoopback(sourceUrl)) && (!remoteMedia(sourceUrl) || requiresManifestReader(sourceUrl))
+    ) return AndroidPlaybackEngine.ExoPlayer
 
     val streamMetadataText = buildString {
         streamFilename?.let { appendLine(it) }

@@ -3,6 +3,7 @@
 package com.nuvio.app.features.player
 
 import android.os.Bundle
+import com.nuvio.app.features.p2p.*
 import androidx.media3.common.C
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.util.Log
@@ -44,10 +45,13 @@ class PlaybackFixtureActivity : ComponentActivity() {
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
-            "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
+        }
+        if (scenario == "screenManual" || scenario == "screenFixed") {
+            PlayerSettingsRepository.setAutoSwitchPlaybackEngineOnError(scenario == "screenFixed")
         }
         val root = "https://localhost:18443"
         val expectBlock = scenario == "block" || scenario == "cancel"
@@ -69,8 +73,12 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 CodecFixture(scenario)
                 return@setContent
             }
-            if (scenario == "screenFixed") {
-                ScreenFixture()
+            if (scenario in listOf("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")) {
+                Main10Fixture(requireNotNull(scenario))
+                return@setContent
+            }
+            if (scenario == "screenFixed" || scenario == "screenManual") {
+                ScreenFixture(scenario == "screenManual")
                 return@setContent
             }
             if (scenario == "native") {
@@ -231,16 +239,129 @@ class PlaybackFixtureActivity : ComponentActivity() {
         }
     }
 
+    /** No injected decoder error. Observe the actual controller delivered to the production screen. */
+    @Composable
+    private fun Main10Fixture(scenario: String) {
+        var id by remember { mutableStateOf<String?>(null) }
+        val torrent = scenario == "screenTorrent"
+        if (torrent && id == null) {
+            LaunchedEffect(Unit) {
+                P2pSettingsRepository.setP2pEnabled(true)
+                P2pSettingsRepository.setEnableUpload(false)
+                P2pSettingsRepository.setCacheSize(P2pCacheSize.MEMORY_ONLY)
+                P2pSettingsRepository.setTorrentProfile(P2pTorrentProfile.BALANCED)
+                try {
+                    val bytes = java.io.File(filesDir, "downloads/episodes.torrent").readBytes()
+                    id = P2pStreamingEngine.registerMetainfo(bytes)
+                } catch (_: Exception) {
+                    report("FAIL screenTorrent metainfo")
+                }
+            }
+            return
+        }
+        val url = when (scenario) {
+            "screenTorrent" -> ""
+            "screenLocal" -> android.net.Uri.fromFile(java.io.File(filesDir, "downloads/main10.mkv")).toString()
+            "screenRemote" -> "http://10.0.2.2:18080/main10.mkv"
+            else -> "https://10.0.2.2:18443/signed?fixture=1"
+        }
+        val args = fixtureRuntime(url).args.copy(
+            initialPositionMs = 247000L, videoId = scenario, parentMetaId = scenario,
+            torrentInfoHash = id, torrentFileIdx = if (torrent) 1 else null,
+            torrentFilename = if (torrent) "main10.mkv" else null,
+        )
+        val previous = remember { PlaybackAttemptTrace.recent().map { it.id }.toSet() }
+        val began = remember { android.os.SystemClock.elapsedRealtime() }
+        var engine by remember { mutableStateOf(AndroidPlaybackEngine.Auto) }
+        val observe = remember {
+            { actual: AndroidPlaybackEngine, sample: PlayerPlaybackSnapshot ->
+                engine = actual
+                snapshot = sample
+            }
+        }
+        CompositionLocalProvider(LocalPlaybackProbe provides observe) { NuvioTheme { PlayerScreenContent(args) } }
+        LaunchedEffect(Unit) {
+            val settings = PlayerSettingsRepository.uiState.value
+            if (settings.androidPlaybackEngine != AndroidPlaybackEngine.ExoPlayer || !settings.autoSwitchPlaybackEngineOnError)
+                return@LaunchedEffect report("FAIL $scenario preferences")
+            var route: String? = null
+            var seek: Long? = null
+            var last: PlayerPlaybackSnapshot? = null
+            var lastSample = -4000L
+            var stalled = 0
+            var missing = 0
+            var reason = "none"
+            var first = -1L
+            var transition = -1L
+            var original = -1L
+            repeat(1600) {
+                delay(250)
+                val elapsed = android.os.SystemClock.elapsedRealtime() - began
+                val sample = snapshot
+                if (torrent) {
+                    val state = P2pStreamingEngine.state.value
+                    if (state is P2pStreamingState.Streaming) {
+                        if (state.selectedFileIndex != 1 || (route != null && route != state.localUrl))
+                            return@LaunchedEffect report("FAIL screenTorrent file or route changed")
+                        route = state.localUrl
+                        if (elapsed - lastSample >= 4000) report("p2p index=1 verified=${state.verifiedBytes} delivered=${state.deliveredBytes}")
+                    } else if (state is P2pStreamingState.Error || route != null) {
+                        return@LaunchedEffect report("FAIL screenTorrent engine state")
+                    }
+                }
+                if (engine == AndroidPlaybackEngine.Libmpv && transition < 0) transition = elapsed
+                if (elapsed - lastSample < 4000 && (seek != null || !sample.isPlaying || sample.positionMs < 245000)) return@repeat
+                lastSample = elapsed
+                val attempts = PlaybackAttemptTrace.recent().filter { it.id !in previous }
+                val error = attempts.firstOrNull { it.engine == "Media3" }?.samples?.firstOrNull { it.event == PlaybackTraceEvent.ERROR }
+                if (error != null && original < 0) {
+                    original = error.ms
+                    reason = error.detail?.substringBefore(" • ")?.takeIf { it.matches(Regex("Media3 [0-9]+")) } ?: "unclassified"
+                }
+                val position = sample.positionMs
+                val audio = sample.audioPtsMs ?: sample.renderedAudio.toLong()
+                val video = sample.estimatedFrame ?: sample.renderedFrames
+                report("sample $scenario t=$elapsed engine=$engine position=$position audio=$audio video=$video dropped=${sample.droppedFrames} buffer=${sample.bufferedPositionMs-position} software=${sample.softwareVideo} error=$reason")
+                if (seek == null && sample.isPlaying && position >= 245000) {
+                    if (position > 249000) return@LaunchedEffect report("FAIL $scenario resume=$position")
+                    seek = position
+                }
+                if (seek == null) {
+                    if (elapsed > 45000) return@LaunchedEffect report("FAIL $scenario opening engine=$engine error=$reason t=$elapsed")
+                    return@repeat
+                }
+                last?.let { prev ->
+                    if (prev.positionMs >= position) stalled++
+                    if (audio <= (prev.audioPtsMs ?: prev.renderedAudio.toLong()) ||
+                        video <= (prev.estimatedFrame ?: prev.renderedFrames)) missing++
+                    else if (first < 0) first = elapsed
+                }
+                last = sample
+                if (stalled > 3) return@LaunchedEffect report("FAIL $scenario stalled at $position engine=$engine error=$reason")
+                if (position >= 547000) {
+                    val switched = engine == AndroidPlaybackEngine.Libmpv
+                    val linked = attempts.any { it.engine == "libmpv" && attempts.any { exo ->
+                        exo.session == it.session && exo.engine == "Media3" && exo.samples.any { s -> s.event == PlaybackTraceEvent.ERROR }
+                    } }
+                    val status = if ((switched && !linked) || sample.videoWidth != 1920 || sample.videoHeight != 1080 ||
+                        missing != 0 || stalled != 0) "FAIL" else "PASS"
+                    return@LaunchedEffect report("$status $scenario engine=$engine linked=$linked seek=$seek position=$position missing=$missing stalls=$stalled reason=$reason errorMs=$original switchMs=$transition avMs=$first tookMs=$elapsed")
+                }
+            }
+            report("FAIL $scenario timeout engine=$engine position=${snapshot.positionMs} error=$reason")
+        }
+    }
+
     /** A real unsupported container, the persisted engine and the same screen used by the app. */
     @Composable
-    private fun ScreenFixture() {
+    private fun ScreenFixture(manual: Boolean) {
         val url = android.net.Uri.fromFile(java.io.File(filesDir, "downloads/fixture.nut")).toString()
         val args = fixtureRuntime(url).args
         val previous = remember { PlaybackAttemptTrace.recent().firstOrNull()?.session }
         NuvioTheme { PlayerScreenContent(args) }
         LaunchedEffect(Unit) {
             val settings = PlayerSettingsRepository.uiState.value
-            if (settings.androidPlaybackEngine != AndroidPlaybackEngine.ExoPlayer || !settings.autoSwitchPlaybackEngineOnError)
+            if (settings.androidPlaybackEngine != AndroidPlaybackEngine.ExoPlayer || settings.autoSwitchPlaybackEngineOnError == manual)
                 return@LaunchedEffect report("FAIL fixed preference unavailable")
             repeat(120) {
                 delay(250)
@@ -305,7 +426,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             repeat(480) {
                 delay(250)
                 val frame = snapshot
-                if (failed) return@LaunchedEffect report("FAIL $scenario error at ${frame.positionMs}")
+                if (failed) {
+                    val detail = PlaybackAttemptTrace.recent().firstOrNull()?.samples?.lastOrNull { it.event == PlaybackTraceEvent.ERROR }?.detail
+                    return@LaunchedEffect report("FAIL $scenario error at ${frame.positionMs} ${detail ?: "unclassified"}")
+                }
                 if (!sought && frame.positionMs > 1000 && frame.isPlaying) {
                     controller?.seekTo(247000)
                     sought = true

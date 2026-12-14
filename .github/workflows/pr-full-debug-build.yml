@@ -42,10 +42,10 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally && !inputs.update_installed) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '167'
-      ARM64_VERSION_NAME: 1.1.0-beta.9
-      TRIAL_PACKAGE: com.nuvio.plus.performance.preview
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 9
+      ARM64_VERSION_CODE: '168'
+      ARM64_VERSION_NAME: 1.1.0-beta.10
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta10
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 10
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -102,6 +102,16 @@ jobs:
           run-id: 49072742096
           artifact-ids: 16660200460
           path: ${{ runner.temp }}/beta8
+
+      - name: Retrieve installed beta.9 if still available
+        if: env.SIDE_BY_SIDE == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49201105745
+          artifact-ids: 16714738523
+          path: ${{ runner.temp }}/beta9
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -445,6 +455,10 @@ jobs:
               python3 .github/scripts/verify-optimized-arm64.py --without-references "$apk"
             fi
             "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+            if [[ "$SIDE_BY_SIDE" == true ]]; then
+              grep -F "$expected.fileprovider" "$RUNNER_TEMP/manifest.txt"
+              python3 .github/scripts/review-playback.py manifest
+            fi
             grep -E 'usesCleartextTraffic.*0xffffffff' "$RUNNER_TEMP/manifest.txt"
             if [[ "$ARM64_INTERNAL" != true && "$SIDE_BY_SIDE" != true ]]; then
               if grep -q 'PlaybackFixtureActivity' "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
@@ -566,6 +580,24 @@ jobs:
           if [[ -s "$RUNNER_TEMP/codec-results.txt" ]]; then
             sed -e 's/^FAIL/::warning title=Media3 codec::FAIL/' -e 's/^PASS/::notice title=Media3 codec::PASS/' "$RUNNER_TEMP/codec-results.txt"
           fi
+
+      - name: Review recovery and functional acceptance separately from packaging
+        if: always() && env.SIDE_BY_SIDE == 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          cat integrated-results.txt 2>/dev/null | sed -e 's/^FAIL/::warning title=Integrated::FAIL/' -e 's/^PASS/::notice title=Integrated::PASS/' || true
+          python3 "$GITHUB_WORKSPACE/.github/scripts/review-playback.py" arm64
+
+      - name: Preserve sanitized playback samples
+        if: always() && env.SIDE_BY_SIDE == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: |
+            ${{ runner.temp }}/*-results.txt
+            ${{ runner.temp }}/*-samples.txt
+            ${{ runner.temp }}/nuvio-hls/fixture-sha256.txt
+          name: arm64-measurements
+          retention-days: 30
 
       - name: Report live playback evidence separately from transport scenarios
         if: always() && env.SIDE_BY_SIDE == 'true'
@@ -708,7 +740,7 @@ jobs:
       - name: Exercise Media3 and MPV on Android 16
         id: playback-tests
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
@@ -730,5 +762,16 @@ jobs:
         if: always()
         run: |
           if [[ -s "$RUNNER_TEMP/matrix-results" ]]; then
-            sed 's/^/::notice title=MPV matrix::/' "$RUNNER_TEMP/matrix-results"
+            cd "$RUNNER_TEMP"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/review-playback.py" mpv
           fi
+
+      - name: Keep all MPV clock attempts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: |
+            ${{ runner.temp }}/matrix-results
+            ${{ runner.temp }}/mpv-samples.txt
+          name: mpv-clock-measurements
+          retention-days: 30

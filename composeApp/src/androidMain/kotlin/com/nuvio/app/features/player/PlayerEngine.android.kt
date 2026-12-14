@@ -125,8 +125,7 @@ private class HttpPlaybackResume {
     var live: Boolean = false
 }
 
-private class PlaybackDiagnostics {
-    val trace = PlaybackTraceHandle()
+private class PlaybackDiagnostics(val trace: PlaybackTraceHandle = PlaybackTraceHandle()) {
     var prepareStartedAtMs: Long = 0L
     var attempt: Int = 0
 }
@@ -166,7 +165,11 @@ actual fun PlatformPlayerSurface(
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
     )
-    val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
+    val probe = LocalPlaybackProbe.current
+    val requestedEngine = if (requiresManifestReader(sourceUrl, streamType) ||
+        requiresManifestReader(sourceUrl, sourceResponseHeaders.entries.firstOrNull { it.key.equals("content-type", true) }?.value?.substringBefore(';')) ||
+        useYoutubeChunkedPlayback
+    ) AndroidPlaybackEngine.ExoPlayer else playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
     }
@@ -188,7 +191,7 @@ actual fun PlatformPlayerSurface(
             useNativeController = useNativeController,
             onInitialPositionHandled = onInitialPositionHandled,
             onControllerReady = onControllerReady,
-            onSnapshot = onSnapshot,
+            onSnapshot = { probe?.invoke(AndroidPlaybackEngine.ExoPlayer, it); onSnapshot(it) },
             onError = onError,
         )
         ResolvedAndroidPlaybackEngine.Libmpv -> {
@@ -197,20 +200,23 @@ actual fun PlatformPlayerSurface(
                     onInitialPositionHandled(key, false)
                 }
             }
+            val session = rememberNativeMediaSession(sourceUrl, sourceAudioUrl, sourceHeaders, externalSubtitles, onError)
+                ?: return
             LibmpvPlayerSurface(
-                sourceUrl = sourceUrl,
-                sourceAudioUrl = sourceAudioUrl,
-                sourceHeaders = sourceHeaders,
-                externalSubtitles = externalSubtitles,
+                sourceUrl = session.video,
+                sourceAudioUrl = session.audio,
+                sourceHeaders = emptyMap(),
+                externalSubtitles = session.tracks,
+                session = session,
                 modifier = modifier,
                 playWhenReady = playWhenReady,
                 resizeMode = resizeMode,
                 videoOutput = playerSettings.androidLibmpvVideoOutput,
-                hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
+                hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled && !LocalSoftwareRecovery.current,
                 yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
                 preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
                 onControllerReady = onControllerReady,
-                onSnapshot = onSnapshot,
+                onSnapshot = { probe?.invoke(AndroidPlaybackEngine.Libmpv, it); onSnapshot(it) },
                 onError = onError,
             )
         }
@@ -1488,6 +1494,7 @@ private fun ExoPlayerSurface(
         onControllerReady(
             autoSyncCoordinator.wrap(object : PlayerEngineController { // AutoSync hook
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
+                override fun canReadContent(url: String) = context.hasPlaybackGrant(url)
                 override val failedOnMediaFormat: Boolean
                     get() = exoPlayer.playerError?.let { error ->
                         error.isDecoderFailure() || error.errorCode in setOf(
@@ -1920,6 +1927,7 @@ private fun ExoPlayerSurface(
 
 @Composable
 private fun LibmpvPlayerSurface(
+    session: NativeMediaSession,
     sourceUrl: String,
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
@@ -1941,7 +1949,7 @@ private fun LibmpvPlayerSurface(
     val latestOnError = rememberUpdatedState(onError)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
     val coroutineScope = rememberCoroutineScope()
-    val playbackDiagnostics = remember { PlaybackDiagnostics() }
+    val playbackDiagnostics = remember(session) { PlaybackDiagnostics(session.trace) }
     DisposableEffect(playbackDiagnostics) {
         onDispose { playbackDiagnostics.trace.finish() }
     }
@@ -1956,7 +1964,6 @@ private fun LibmpvPlayerSurface(
         sanitizePlaybackHeaders(sourceHeaders)
     }
     var playerViewRef by remember { mutableStateOf<NuvioLibmpvView?>(null) }
-    val mpvChannel = LocalLivePlaybackChannel.current
     val autoSyncCoordinator = rememberLibmpvAutoSyncCoordinator( // AutoSync hook
         scope = coroutineScope,
         sourceUrl = sourceUrl,
@@ -2240,7 +2247,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
         watchdogFailure.set(false)
-        playbackDiagnostics.trace.start("libmpv", mpvChannel, sourceUrl)
+        if (!hardwareDecodingEnabled) session.trace.detail(PlaybackTraceEvent.DECODER, "MPV • hwdec=no")
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -2277,7 +2284,7 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         onControllerReady(
             autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController),
+                view.controller(context, nowPlayingController, session.transport),
                 view::replaceExternalSubtitle,
             ),
         )
@@ -2285,6 +2292,18 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
+        launch {
+            var reported = false
+            while (isActive) {
+                delay(1000L)
+                val blocked = SystemClock.elapsedRealtime() - view.lastNativePoll >= 3000
+                if (blocked && !reported && view.hasReadySurface()) {
+                    playbackDiagnostics.trace.detail(PlaybackTraceEvent.BUFFERING, "MPV • sem leitura nativa por 3 s")
+                    if (Log.isLoggable("MpvTrial", Log.DEBUG)) Log.i("MpvTrial", "dispatcher=blocked")
+                }
+                reported = blocked
+            }
+        }
         var reportedCompatibility = false
         while (isActive) {
             if (view.compatibilityOutput && !reportedCompatibility) {
@@ -2294,6 +2313,8 @@ private fun LibmpvPlayerSurface(
             // The native observer can miss the initial cue when sid and codec change together.
             if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
             val snapshot = view.snapshot()
+            if (snapshot.isPlaying && snapshot.audioPtsMs != null && snapshot.audioPtsMs > 0)
+                playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES, snapshot.positionMs)
             latestOnSnapshot.value(snapshot)
             nowPlayingController?.syncPlayback(snapshot)
             view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
@@ -2404,6 +2425,9 @@ private class NuvioLibmpvView(
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
 ) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
+    @Volatile private var requestedPause = true
+    @Volatile var lastNativePoll = SystemClock.elapsedRealtime()
+        private set
     private var openingClock = MpvOpeningClock()
     @Volatile var compatibilityOutput = false
         private set
@@ -2509,6 +2533,9 @@ private class NuvioLibmpvView(
         mpv.setOptionString("volume-max", "$LIBMPV_MAX_VOLUME_PERCENT").logIfMpvError("volume-max")
         mpv.setOptionString("vd-lavc-film-grain", "cpu")
         mpv.setOptionString("sub-ass-override", "no")
+        // External tracks are attached explicitly on FILE_LOADED, never auto-scan siblings.
+        mpv.setOptionString("sub-auto", "no")
+        mpv.setOptionString("autoload-files", "no")
         mpv.setPropertyBoolean("keep-open", true)
         mpv.setPropertyBoolean("input-default-bindings", true)
         mpv.setPropertyBoolean("audio-fallback-to-null", true)
@@ -2678,6 +2705,7 @@ private class NuvioLibmpvView(
     }
 
     private fun readSnapshotNow(): PlayerPlaybackSnapshot {
+        lastNativePoll = SystemClock.elapsedRealtime()
         val paused = mpv.getPropertyBoolean("pause") ?: true
         val pausedForCache = mpv.getPropertyBoolean("paused-for-cache") ?: false
         val idle = mpv.getPropertyBoolean("core-idle") ?: false
@@ -2697,7 +2725,7 @@ private class NuvioLibmpvView(
             .toMillis()
         if (android.util.Log.isLoggable("MpvTrial", android.util.Log.DEBUG)) {
             Log.i("MpvTrial", "compat=$compatibilityOutput clock=$positionMs pause=$paused cache=$pausedForCache idle=$idle loaded=$fileLoaded " +
-                "surface=${hasReadySurface()} audio=${mpv.getPropertyDouble("audio-pts")} video=${mpv.getPropertyDouble("video-pts")}")
+                "surface=${hasReadySurface()} requested=$requestedPause seeking=$seeking selected=${latestSubtitleTracks.any { it.isSelected }} audio=${mpv.getPropertyDouble("audio-pts")} video=${mpv.getPropertyDouble("video-pts")}")
         }
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
         val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
@@ -2709,12 +2737,14 @@ private class NuvioLibmpvView(
         val videoHeight = mpv.getPropertyInt("video-out-params/dh")
             ?: mpv.getPropertyInt("video-params/dh")
             ?: 0
-        // A readable file with a selected subtitle can stall at the very first frame on gpu-next.
+        // A first-frame stall also occurs with subtitles off and after a resume.
         // Require an unchanged native clock, not an unchanged Compose state or loading position.
         if (!compatibilityOutput && openingClock.needsCompatibilityOutput(
                 SystemClock.elapsedRealtime(), positionMs,
-                ready = fileLoaded && hasReadySurface() && !isLoading && !paused && !idle && !ended &&
-                    videoWidth > 0 && videoHeight > 0 && durationMs > 0 && latestSubtitleTracks.any { it.isSelected },
+                ready = fileLoaded && hasReadySurface() && !requestedPause && !paused && !ended &&
+                    !seeking && !pausedForCache && !startupIdle && videoWidth > 0 && videoHeight > 0 &&
+                    (currentSourceUrl?.startsWith("file:") == true || (!idle && !isCacheBuffering &&
+                        (durationMs > 0 || cachePositionMs > positionMs + 1000))),
             ) && tryCompatibilityOutput()
         ) {
             compatibilityOutput = true
@@ -2734,6 +2764,10 @@ private class NuvioLibmpvView(
             playbackSpeed = (mpv.getPropertyDouble("speed") ?: 1.0).toFloat(),
             videoWidth = videoWidth,
             videoHeight = videoHeight,
+            droppedFrames = mpv.getPropertyInt("frame-drop-count") ?: -1,
+            audioPtsMs = mpv.getPropertyDouble("audio-pts")?.let { (it * 1000).toLong() },
+            estimatedFrame = mpv.getPropertyInt("estimated-frame-number"),
+            softwareVideo = mpv.getPropertyString("hwdec-current") == "no",
         )
     }
 
@@ -2765,9 +2799,11 @@ private class NuvioLibmpvView(
     fun controller(
         context: Context,
         nowPlayingController: AndroidPlayerNowPlayingController?,
+        transport: MpvSessionTransport?,
     ): PlayerEngineController =
         object : PlayerEngineController {
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
+            override fun canReadContent(url: String) = context.hasPlaybackGrant(url)
             override val failedOnMediaFormat get() = formatFailure
 
             override fun play() = setPaused(false)
@@ -2859,7 +2895,10 @@ private class NuvioLibmpvView(
             }
 
             override fun setSubtitleUri(url: String) {
-                executeMpv { mpv.command("sub-add", url, "select") }
+                executeMpv {
+                    val scoped = if (remoteMedia(url) && transport != null) transport.register(url, emptyMap()) else url
+                    mpv.command("sub-add", scoped, "select")
+                }
             }
 
             override fun clearExternalSubtitle() {
@@ -3104,6 +3143,7 @@ private class NuvioLibmpvView(
     }
 
     private fun setPausedNow(paused: Boolean) {
+        requestedPause = paused
         runCatching { mpv.setPropertyBoolean("pause", paused) }
     }
 

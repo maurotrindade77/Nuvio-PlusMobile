@@ -8,10 +8,10 @@ import time
 
 media = runpy.run_path(str(Path(__file__).with_name("verify-playback-media.py")))
 adb, fixture, candidate = media["adb"], media["fixture"], media["package"]
-baseline = "com.nuvio.plus.performance.teste166"
+baseline = "com.nuvio.plus.performance.preview"
 component = "/com.nuvio.app.features.player.PlaybackFixtureActivity"
-if baseline == candidate or not list((fixture.parent/"beta8").glob("*.apk")):
-    print("::warning title=Comparison::Missing independent installed beta.8")
+if baseline == candidate or not list((fixture.parent/"beta9").glob("*.apk")):
+    print("::warning title=Comparison::Missing independent installed beta.9")
     raise SystemExit(0)
 
 adb("root")
@@ -29,9 +29,29 @@ media["serve"]()
 for port in ("tcp:18080", "tcp:18443"):
     adb("reverse", port, port)
 
+# Exercise the original isolated decoder against the exact same two inputs.
+original = media["exercise"].__globals__
+original["package"] = baseline
+try:
+    downloads = f"/data/user/0/{baseline}/files/downloads"
+    uid = int(adb("shell", "stat", "-c", "%u", f"/data/user/0/{baseline}"))
+    adb("shell", "mkdir", "-p", downloads)
+    import subprocess
+    subprocess.run(["adb", "push", fixture / "main10.mkv", downloads + "/main10.mkv"], check=True, timeout=180)
+    adb("shell", f"chown -R {uid}:{uid} {downloads} && restorecon -R {downloads}")
+    for route in ("file-main10", "range-main10"):
+        try:
+            result = media["exercise"](route)
+        except Exception as failure:
+            result = "FAIL " + type(failure).__name__
+        with (fixture.parent/"startup-results.txt").open("a") as report:
+            print(f"::notice title=Original beta.9 {route}::{result}", file=report)
+finally:
+    original["package"] = candidate
+
 samples = {}
 output = fixture.parent/"startup-results.txt"
-for iteration in range(10):
+for iteration in range(20):
     for package in (baseline, candidate, candidate, baseline):
         cold = iteration % 2 == 0
         if cold:
@@ -51,6 +71,16 @@ for iteration in range(10):
             if any(line.startswith('FAIL') for line in events):
                 break
             time.sleep(.25)
+        try:
+            memory = adb("shell", "dumpsys", "meminfo", package).decode()
+            usage = adb("shell", "dumpsys", "cpuinfo").decode()
+            cpu = re.search(r"([0-9.]+)% \d+/" + re.escape(package) + ":", usage)
+            values = {k: re.search(k + r":\s+(\d+)", memory) for k in ("Java Heap", "Native Heap", "TOTAL PSS")}
+            with (fixture.parent/"startup-samples.txt").open("a") as raw:
+                print(package, iteration, cold, result, cpu[1] if cpu else None,
+                      *[v[1] if v else None for v in values.values()], file=raw)
+        except Exception:
+            print("Metric unavailable")
         adb("shell", "input", "keyevent", "BACK")
         samples.setdefault((package, cold), []).append(result)
         if samples[package, cold].count(None) >= 3:

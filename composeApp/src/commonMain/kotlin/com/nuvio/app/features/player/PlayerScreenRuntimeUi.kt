@@ -261,7 +261,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     }
                 }
             }
-            CompositionLocalProvider(LocalLivePlaybackChannel provides liveChannel, LocalLiveManifestActions provides actions) {
+            CompositionLocalProvider(
+                LocalLivePlaybackChannel provides liveChannel, LocalLiveManifestActions provides actions,
+                LocalSoftwareRecovery provides engineFailoverTriggered, LocalOwnedTorrent provides ownsTorrentRoute(),
+            ) {
                 key(profileId, playbackKey) {
                     val active = remember { mutableStateOf(true) }
                     DisposableEffect(Unit) {
@@ -335,7 +338,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                     tryFallbackToNextSourceAfterError(message)
                                 ) return@PlatformPlayerSurface
                             }
-                            errorMessage = message
+                            errorMessage = if (formatFailure && engineAlternative == null) {
+                                listOfNotNull(engineTransfer().block?.explanation, message).joinToString("\n")
+                            } else message
                             if (message != null) {
                                 scrubbingPositionMs = null
                                 controlsVisible = !playerControlsLocked
@@ -685,14 +690,20 @@ private fun BoxScope.RenderPlaybackOverlays(
                 engineAlternative = null
                 switchPlaybackEngine()
             },
-            onRetryLive = if (manifestErrorKey == activePlaybackKey) ({
+            onRetryLive = if (manifestErrorKey == activePlaybackKey || playerController?.failedOnMediaFormat == true) ({
                 errorMessage = null
-                manifestErrorKey = null
-                activeInitialPositionMs = 0L
-                activeInitialProgressFraction = null
+                if (manifestErrorKey == activePlaybackKey) {
+                    manifestErrorKey = null
+                    activeInitialPositionMs = 0L
+                    activeInitialProgressFraction = null
+                } else {
+                    engineAlternative = null
+                    activeInitialPositionMs = pendingSeekTarget?.first
+                        ?: playbackSnapshot.positionMs.takeIf { initialSeekApplied && it > 0L } ?: activeInitialPositionMs
+                }
                 sourceRevision++
             }) else null,
-            onChangeLiveSource = if (manifestErrorKey == activePlaybackKey && activeVideoId != null) ({
+            onChangeLiveSource = if ((manifestErrorKey == activePlaybackKey || playerController?.failedOnMediaFormat == true) && activeVideoId != null) ({
                 openSourcesPanel()
             }) else null,
             onDismissError = {

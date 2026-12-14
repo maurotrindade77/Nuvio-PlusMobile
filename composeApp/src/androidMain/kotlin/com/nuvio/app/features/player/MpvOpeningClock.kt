@@ -4,10 +4,14 @@ package com.nuvio.app.features.player
 internal class MpvOpeningClock {
     private var sameSince = 0L
     private var lastPosition: Long? = null
+    private var start: Long? = null
     private var exhausted = false
 
     fun needsCompatibilityOutput(now: Long, position: Long, ready: Boolean): Boolean {
-        if (position >= 500) exhausted = true
+        // The opening point can be a saved position. A large discontinuity is a seek.
+        val anchor = start
+        if (ready && (anchor == null || kotlin.math.abs(position - anchor) > 2000)) start = position
+        if (ready && position - (start ?: position) >= 500) exhausted = true
         if (exhausted) return false
         if (!ready || lastPosition != position) {
             lastPosition = position.takeIf { ready }

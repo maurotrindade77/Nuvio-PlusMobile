@@ -414,12 +414,50 @@ class PlayerEngineSwitchTrackPreferenceTest {
     }
 
     @Test
-    fun remoteAndUnownedLoopbackCannotBypassTransportPolicy() {
-        for (url in listOf("https://example.com/video.mp4", "http://127.0.0.1:1234/media", "content://media/1")) {
+    fun remoteSwitchPreservesSourceAndPrivateRequestContext() {
+        for (url in listOf("https://example.com/video.mp4", "http://media.example/signed?sig=example")) {
+            val runtime = failoverRuntime()
+            runtime.activeSourceUrl = url
+            runtime.activeSourceHeaders = mapOf("Authorization" to "fixture")
+            runtime.activeSourceResponseHeaders = mapOf("Content-Type" to "video/mp4")
+            runtime.activeSourceAudioUrl = "https://cdn.example/audio"
+            assertTrue(runtime.maybeFailoverPlaybackEngine(true))
+            assertEquals(AndroidPlaybackEngine.Libmpv, runtime.playbackEngineOverride)
+            assertEquals(url, runtime.activeSourceUrl)
+            assertEquals("fixture", runtime.activeSourceHeaders["Authorization"])
+        }
+    }
+
+    @Test
+    fun unownedLoopbackCannotBypassTransportPolicy() {
+        for (url in listOf("http://localhost/media", "http://127.0.0.1:1234/media", "content://media/1")) {
             val runtime = failoverRuntime()
             runtime.activeSourceUrl = url
             assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
         }
+    }
+
+    @Test fun permissionAndConfirmedEngineAreRequiredForDocumentPlayback() {
+        val runtime = failoverRuntime()
+        runtime.activeSourceUrl = "content://media/1"
+        assertEquals(TransferBlock.Permission, runtime.engineTransfer().block)
+        runtime.playerController = FakeController(AndroidPlaybackEngine.ExoPlayer, grant = true)
+        assertEquals(EngineRoute.Descriptor, runtime.engineTransfer().route)
+        assertTrue(runtime.maybeFailoverPlaybackEngine(true))
+    }
+
+    @Test fun nativeRemoteFailureReturnsToMedia3AndManualChoiceStillWorks() {
+        val runtime = failoverRuntime()
+        runtime.activeSourceUrl = "https://media.example/test"
+        runtime.playerController = FakeController(AndroidPlaybackEngine.Libmpv)
+        assertTrue(runtime.maybeFailoverPlaybackEngine(true))
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, runtime.playbackEngineOverride)
+        runtime.playerController = FakeController(AndroidPlaybackEngine.ExoPlayer)
+        assertFalse(runtime.maybeFailoverPlaybackEngine(true))
+        runtime.switchPlaybackEngine()
+        assertEquals(AndroidPlaybackEngine.Libmpv, runtime.playbackEngineOverride)
+        runtime.activeSourceUrl = "https://media.example/live.m3u8"
+        assertEquals(TransferBlock.Manifest, runtime.engineTransfer().block)
     }
 
     @Test
@@ -438,7 +476,7 @@ class PlayerEngineSwitchTrackPreferenceTest {
         runtime.activeTorrentFileIdx = 3
         runtime.p2pResolvedSourceUrl = url
         runtime.p2pStreamingState = com.nuvio.app.features.p2p.P2pStreamingState.Streaming(
-            url, 0L, 0L, 1, 1, 0f, 0f,
+            url, 0L, 0L, 1, 1, 0f, 0f, selectedFileIndex = 3,
         )
         assertFalse(runtime.ownsTorrentRoute())
         runtime.p2pRouteOwner = runtime.sourcePlaybackKey
@@ -502,7 +540,9 @@ class PlayerEngineSwitchTrackPreferenceTest {
         override val playbackEngine: AndroidPlaybackEngine?,
         var exposedAudioTracks: List<AudioTrack> = emptyList(),
         var exposedSubtitleTracks: List<SubtitleTrack> = emptyList(),
+        val grant: Boolean = false,
     ) : PlayerEngineController {
+        override fun canReadContent(url: String) = grant
         val audioSelections = mutableListOf<Int>()
         val subtitleSelections = mutableListOf<Int>()
 

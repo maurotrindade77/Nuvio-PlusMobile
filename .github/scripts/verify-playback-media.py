@@ -42,6 +42,17 @@ class Handler(BaseHTTPRequestHandler):
         tls = isinstance(self.connection, ssl.SSLSocket)
         url = urlsplit(self.path)
         name = url.path.lstrip("/")
+        if name == "signed" and tls:
+            counts["redirect"] += 1
+            self.send_response(307)
+            self.send_header("Location", "/main10.mkv")
+            self.end_headers()
+            return
+        if name in ("seed/episodes/main10.mkv", "seed/episodes/hevc.mkv"):
+            name = name.rsplit("/", 1)[1]
+            counts["seed"] += 1
+            if counts["seed"] <= 3:
+                time.sleep(.4)
         if name in ("avc.mkv", "hevc.mkv", "main10.mkv", "eac3.mkv"):
             path = fixture / name
             size = path.stat().st_size
@@ -246,6 +257,11 @@ def exercise(scenario):
                  package + "/com.nuvio.app.features.player.PlaybackFixtureActivity",
                  "--es", "scenario", scenario)
     assert b"Status: ok" in result, "activity launch failed"
+    if scenario == "screenManual":
+        target = "Switch to libmpv?"
+        page = ui["wait_for"]("manual engine action", lambda nodes: ui["has"](nodes, target))
+        assert ui["has"](page, "Retry") and ui["has"](page, "Change source"), "missing retry or source"
+        ui["tap"](page, target)
     if scenario == "filters":
         exercise_filters()
     if scenario in ("accept", "cancel"):
@@ -253,12 +269,23 @@ def exercise(scenario):
         page = ui["wait_for"]("HTTP consent", lambda nodes: ui["has"](nodes, once))
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
-    deadline = time.monotonic() + (130 if "-" in scenario else 87 if scenario == "live" else 68)
+    screen = scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
+    deadline = time.monotonic() + (460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
     while time.monotonic() < deadline:
         messages = events()
         if any(line.startswith(("PASS", "FAIL")) for line in messages):
             break
         time.sleep(1)
+    if screen:
+        with (fixture.parent / "recovery-samples.txt").open("a") as report:
+            print(*messages, sep="\n", file=report)
+        if scenario == "screenTorrent" and not counts["seed"]:
+            return "FAIL screenTorrent no webseed " + str(messages[-1:])
+        if scenario != "screenLocal" and not counts["mkv206"]:
+            return "FAIL " + scenario + " missing Range"
+        if scenario == "screenRedirect" and not counts["redirect"]:
+            return "FAIL " + scenario + " missing redirect"
+        return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL " + scenario + " timeout")
     if scenario.startswith(("file-", "range-")):
         if scenario.startswith("range-"):
             assert counts["mkv206"], "Range missing"
@@ -268,7 +295,7 @@ def exercise(scenario):
         assert any(line.startswith("PASS") for line in messages), "format sequence"
         assert counts["generic"] and counts["stable"] >= 2, "missing variable responses"
         return f"formats: {messages[-1]} stable={counts['stable']} staleHead={counts['head-stale']}"
-    if scenario in ("routes", "live", "history", "filters", "rtsp", "native", "screenFixed"):
+    if scenario in ("routes", "live", "history", "filters", "rtsp", "native", "screenFixed", "screenManual"):
         if scenario == "live":
             assert counts["liveA.m3u8"] and counts["liveB.m3u8"], "both attempts required"
         assert any(line.startswith("PASS") for line in messages), "live diagnostics"
@@ -322,10 +349,14 @@ if __name__ == "__main__":
             subprocess.run(["adb", "push", str(fixture/clip), dest], check=True, timeout=180)
             adb("shell", f"chown {uid}:{uid} {dest} && restorecon {dest}")
             for route in ("file-", "range-"):
-                result = exercise(route + base)
+                try:
+                    result = exercise(route + base)
+                except Exception as failure:
+                    result = f"FAIL {route}{base} {type(failure).__name__}"
                 with (fixture.parent / "codec-results.txt").open("a") as out:
                     print(result, file=out)
-            adb("shell", "rm", dest)
+            if base != "main10":
+                adb("shell", "rm", dest)
     failures = []
     evidence = []
     for scenario in ("always", "late", "chain", "formats", "block", "cancel", "accept", "revoke", "coil", "routes", "live", "history", "filters"):
@@ -352,9 +383,23 @@ if __name__ == "__main__":
             ui["tap"](nodes, "ExoPlayer")
             ui["wait_for"]("fixed player", lambda rows: ui["has"](rows, "ExoPlayer") and not ui["has"](rows, "libmpv"))
             time.sleep(.5)
+            try:
+                note("Manual engine UI", exercise("screenManual"))
+            except Exception as failure:
+                note("Manual engine UI", "FAIL " + type(failure).__name__, "warning")
             note("Fixed engine UI", exercise("screenFixed"))
         except Exception as exc:
             print(f"::warning title=Fixed engine UI pending::{type(exc).__name__} {events()[-2:]}", flush=True)
+        subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture], check=True)
+        adb("push", str(fixture / "episodes.torrent"), downloads + "/episodes.torrent")
+        adb("shell", f"chown {uid}:{uid} {downloads}/episodes.torrent && restorecon {downloads}/episodes.torrent")
+        for case in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+            try:
+                result = exercise(case)
+            except Exception as failure:
+                result = f"FAIL {case} {type(failure).__name__}"
+            with (fixture.parent / "integrated-results.txt").open("a") as out:
+                print(result, file=out)
     if (fixture / "mediamtx").is_file():
         try:
             adb("reverse", "tcp:18554", "tcp:18554")

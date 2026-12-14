@@ -1,5 +1,6 @@
 """Validate independently pinned native contents and optional signed controls."""
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_
 controls = {
     "installed-reference": ("com.nuvio.plus.performance", 163, "32150f7ff25dca47c6aa3bcba0719958f0c5871294a12d321e46911d6489fe1f"),
     "beta7": ("com.nuvio.plus.performance.teste", 165, "a0be9064f9520b425681cde212610edd5a1ca0d743fe94a4cd96a0c6634665dd"),
+    "beta9": ("com.nuvio.plus.performance.preview", 167, "475fb28915cd6b55614a45ceae2e5b36560456068d47a665bfaeaa62b9a4da94"),
     "beta8": ("com.nuvio.plus.performance.teste166", 166, "b60d1d69bc6e5cde4c0b062d579d1ba1c31406436f5ed107dbea4ebcc02f9910"),
 }
 beta8_cert = "9fb60d3cc8b1732409d00e428f14de18acd6f4056efb922fb686f8ecd92f5f32"
@@ -21,6 +23,19 @@ beta8_cert = "9fb60d3cc8b1732409d00e428f14de18acd6f4056efb922fb686f8ecd92f5f32"
 def digest(apk):
     with apk.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def inspect_entry(archive, name, depth=0):
+    if depth > 6:
+        raise ValueError("Unexpected archive nesting")
+    with archive.open(name) as entry:
+        prefix = entry.read(4)
+        if prefix == b"\x7fELF" or name.lower().endswith(".so"):
+            raise ValueError("Unexpected executable outside pinned libraries")
+        if prefix == b"PK\x03\x04":
+            with ZipFile(BytesIO(prefix + entry.read())) as inner:
+                for child in inner.namelist():
+                    inspect_entry(inner, child, depth+1)
 
 
 def verify(apk):
@@ -45,10 +60,8 @@ def verify(apk):
                     if kind == 1 and (align < 16384 or (offset - vaddr) % 16384):
                         incompatible.append(name[len(prefix):])
                         break
-            elif name.startswith("assets/"):
-                with archive.open(name) as entry:
-                    if entry.read(4) == b"\x7fELF" or name.lower().endswith(".so"):
-                        raise ValueError("Unexpected executable under assets")
+            else:
+                inspect_entry(archive, name)
     return incompatible
 
 
@@ -70,6 +83,8 @@ def references(root):
         verify(apk)
         if folder == "beta8":
             assert cert == beta8_cert
+        if folder == "beta9":
+            assert cert == "d114d7ceb0de6094a160ad0582fd4b2d7b9c4b79d6f8b14d92b7d1dcace1d8c4"
             if cert == os.environ["APK_SIGNING_CERT_SHA256"]:
                 with open(os.environ["GITHUB_ENV"], "a") as env:
                     print("TRIAL_PACKAGE=" + package, file=env)

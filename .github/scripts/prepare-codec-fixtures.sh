@@ -42,5 +42,8 @@ assert a['codec_name']==('eac3' if name=='eac3' else 'aac') and a['channels']==2
 assert s['codec_name']=='subrip'
 print(f"::notice title=Fixture {name}::{v['profile']} {v['level']} {v['pix_fmt']} {a['codec_name']} {data['format']['duration']}s")
 PY
-    sha256sum "$item.mkv"
+    sha256sum "$item.mkv" | tee -a fixture-sha256.txt
 done
+ffmpeg -nostdin -loglevel error -y -i main10.mkv -map 0 -c copy -c:a eac3 main10-eac3.mkv
+ffprobe -v error -show_streams -show_format -of json main10-eac3.mkv > main10-eac3.json
+sha256sum main10-eac3.mkv marker.srt | tee -a fixture-sha256.txt

@@ -145,6 +145,20 @@ internal object PlayerPlaybackNetworking {
 
     private const val MAX_SUBTITLE_BYTES = 4L * 1024 * 1024
 
+    internal fun sessionClient(scope: PlaybackHttpScope, trace: PlaybackTraceHandle): OkHttpClient =
+        playbackHttpClient.newBuilder().apply {
+            applyPlaybackScope(scope)
+            eventListenerFactory { trace.listener() }
+            // Check literal addresses too. OkHttp may bypass DNS for those.
+            socketFactory(SessionSocketFactory())
+            connectionPool(okhttp3.ConnectionPool(2, 30, TimeUnit.SECONDS))
+            addInterceptor { chain ->
+                val request = chain.request()
+                if (!remoteMedia(request.url.toString())) throw ProtocolException("Local destination")
+                chain.proceed(request)
+            }
+        }.build()
+
     internal fun probeClient(httpScope: PlaybackHttpScope? = null): OkHttpClient = playbackHttpClient.newBuilder()
         .apply { applyPlaybackScope(httpScope) }
         .callTimeout(3, TimeUnit.SECONDS)
@@ -289,4 +303,20 @@ internal class MediaRedirects : Interceptor {
         const val MAX_REDIRECTS = 8
         val redirectCodes = setOf(301, 302, 303, 307, 308)
     }
+}
+
+/** Reject loopback both for redirects and when the chosen resolver returns a local address. */
+private class SessionSocketFactory : javax.net.SocketFactory() {
+    override fun createSocket() = object : java.net.Socket() {
+        override fun connect(endpoint: java.net.SocketAddress, timeout: Int) {
+            val address = (endpoint as? java.net.InetSocketAddress)?.address
+            if (address == null || address.isLoopbackAddress || address.isAnyLocalAddress)
+                throw ProtocolException("Invalid media route")
+            super.connect(endpoint, timeout)
+        }
+    }
+    override fun createSocket(host: String, port: Int): java.net.Socket = throw ProtocolException()
+    override fun createSocket(host: String, port: Int, local: java.net.InetAddress, bind: Int): java.net.Socket = throw ProtocolException()
+    override fun createSocket(host: java.net.InetAddress, port: Int): java.net.Socket = throw ProtocolException()
+    override fun createSocket(host: java.net.InetAddress, port: Int, local: java.net.InetAddress, bind: Int): java.net.Socket = throw ProtocolException()
 }

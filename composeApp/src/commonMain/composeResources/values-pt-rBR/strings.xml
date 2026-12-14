@@ -2440,7 +2440,7 @@
         <item quantity="other">%d títulos</item>
     </plurals>
     <string name="settings_playback_auto_switch_engine_on_error">Trocar de motor automaticamente em erro de reprodução</string>
-    <string name="settings_playback_auto_switch_engine_on_error_description">Troca para o outro motor de reprodução quando a reprodução falha, independentemente do motor selecionado.</string>
+    <string name="settings_playback_auto_switch_engine_on_error_description">Tenta o outro motor em caso de falha de formato ou decodificação, se a fonte for compatível.</string>
     <string name="settings_playback_auto_switch_engine_blocked_by_fallback">Desative a alternativa para a próxima fonte correspondente para usar esta opção.</string>
     <string name="settings_playback_auto_skip_segments">Pular segmentos automaticamente</string>
     <string name="settings_playback_auto_skip_none">Nenhum</string>
@@ -2516,7 +2516,7 @@
     <string name="cd_stream_info">Informações da fonte</string>
     <string name="player_engine_switching_automatic_message">Falha na reprodução — trocando para %1$s…</string>
     <string name="player_engine_switching_manual_message">Mudando para %1$s…</string>
-    <string name="player_engine_switch_title">Mudar para %1$s?</string>
+    <string name="player_engine_switch_title">Mudar para %1$s</string>
     <string name="player_engine_switch_message">O vídeo será recarregado a partir do ponto atual.</string>
     <string name="stream_info_section_source">FONTE</string>
     <string name="stream_info_section_video">VÍDEO</string>
@@ -2629,7 +2629,7 @@
     <string name="player_error_media_resource">Não foi possível carregar um recurso da mídia.</string>
     <string name="stream_filter_no_matches">Nenhuma fonte corresponde a estes filtros.</string>
     <string name="playback_http_title">Compatibilidade HTTP da reprodução</string>
-    <string name="playback_http_scope">Aplica-se ao Media3 e às consultas de fontes para reprodução.</string>
+    <string name="playback_http_scope">Controla transições de HTTPS para HTTP no ExoPlayer, no adaptador do libmpv e nas consultas de fontes. Players externos têm regras próprias.</string>
     <string name="playback_http_block">Bloquear</string>
     <string name="playback_http_ask">Perguntar a cada reprodução</string>
     <string name="playback_http_always">Sempre permitir</string>

@@ -48,7 +48,8 @@ class PlaybackHttpCompatibilityTest {
     fun autoRoutesRemoteMediaThroughScopedTransportAndRespectsExplicitMpv() {
         fun resolve(engine: AndroidPlaybackEngine, uri: String) =
             resolveAutoPlaybackEngine(engine, "mal:8", null, null, null, null, emptyList(), null, uri)
-        assertEquals(AndroidPlaybackEngine.ExoPlayer, resolve(AndroidPlaybackEngine.Auto, "https://media.test/file"))
+        assertEquals(AndroidPlaybackEngine.Libmpv, resolve(AndroidPlaybackEngine.Auto, "https://media.test/file"))
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, resolve(AndroidPlaybackEngine.Auto, "https://media.test/file.mpd"))
         assertEquals(AndroidPlaybackEngine.Libmpv, resolve(AndroidPlaybackEngine.Auto, "file:///movie.mkv"))
         assertNull(resolve(AndroidPlaybackEngine.Libmpv, "https://media.test/file"))
     }

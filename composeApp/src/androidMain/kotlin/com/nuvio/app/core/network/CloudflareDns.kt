@@ -76,7 +76,7 @@ internal class CloudflareDns(
         val nxDomain: Boolean = false,
     )
     private data class Cached(val answer: Answer?, val expires: Long)
-    private data class QueryResult(val report: QueryReport, val answer: Answer? = null)
+    private data class QueryResult(val report: QueryReport, val answer: Answer? = null, val skippedUntil: Long? = null)
     private val lock = ReentrantLock(true)
     private val slotAvailable = lock.newCondition()
     private val cache = LinkedHashMap<Name, Cached>(64, 0.75f, true)
@@ -97,6 +97,7 @@ internal class CloudflareDns(
 
     /** A family owns at most one active HTTP call at a time. */
     internal class QueryCancellation {
+        var ageSeconds = 0L
         @Volatile var cancelled = false
             private set
         private var call: Call? = null
@@ -217,9 +218,10 @@ internal class CloudflareDns(
             activeLookups++
         }
         try {
-            val answer = queryBoth(name, deadline)
+            var earliestRoute = Long.MAX_VALUE
+            val answer = queryBoth(name, deadline) { earliestRoute = it }
             remaining(deadline)
-            remember(name, answer, answer?.expires ?: now() + FAILURE_MS)
+            remember(name, answer, answer?.expires ?: minOf(now() + FAILURE_MS, earliestRoute))
             return answer ?: throw Unavailable()
         } finally {
             lock.withLock {
@@ -235,7 +237,7 @@ internal class CloudflareDns(
         if (cache.size > MAX_CACHE) cache.remove(cache.keys.first())
     }
 
-    private fun queryBoth(name: Name, deadline: Long): Answer? {
+    private fun queryBoth(name: Name, deadline: Long, allSkipped: (Long) -> Unit): Answer? {
         val (ipv4, ipv6) = queryFamilies(name, deadline, allowPartial = true)
         val a = ipv4?.answer
         val aaaa = ipv6?.answer
@@ -247,6 +249,9 @@ internal class CloudflareDns(
                 // With an unfinished family, the deadline or worker queue may have
                 // prevented a lookup. Only cache a failure after both complete.
                 if (ipv4 == null || ipv6 == null) throw Unavailable()
+                if (ipv4.skippedUntil != null && ipv6.skippedUntil != null) {
+                    allSkipped(minOf(ipv4.skippedUntil, ipv6.skippedUntil))
+                }
                 return null
             }
         }
@@ -323,6 +328,8 @@ internal class CloudflareDns(
         val request = Message.newQuery(Record.newRecord(name, type, DClass.IN))
         val wire = request.toWire()
         var timedOut = false
+        var skipped = 0
+        var earliest = Long.MAX_VALUE
         for (endpoint in ENDPOINTS.indices) {
             val remaining = deadline - now()
             if (closed || cancellation.cancelled || Thread.currentThread().isInterrupted) break
@@ -330,7 +337,13 @@ internal class CloudflareDns(
                 timedOut = true
                 break
             }
-            if (lock.withLock { routeCooldown[endpoint] > now() }) continue
+            val until = lock.withLock { routeCooldown[endpoint] }
+            if (until > now()) {
+                skipped++
+                earliest = minOf(earliest, until)
+                continue
+            }
+            cancellation.ageSeconds = 0
             val bytes = try { send(endpoint, wire, minOf(remaining, ATTEMPT_MS), cancellation) }
             catch (error: IOException) {
                 if (closed || cancellation.cancelled || Thread.currentThread().isInterrupted) break
@@ -346,19 +359,20 @@ internal class CloudflareDns(
                 break
             }
             try {
-                val answer = decode(request, bytes)
+                val answer = decode(request, bytes, cancellation.ageSeconds)
                 val status = if (answer.addresses.isEmpty()) QueryStatus.NO_ADDRESSES else QueryStatus.ADDRESSES
                 return QueryResult(QueryReport(status, endpoint, elapsedSince(start)), answer)
             }
             catch (_: IOException) { /* Try another Cloudflare route. */ }
         }
         val status = if (timedOut) QueryStatus.TIMEOUT else QueryStatus.NO_RESPONSE
-        return QueryResult(QueryReport(status, elapsedMs = elapsedSince(start)))
+        return QueryResult(QueryReport(status, elapsedMs = elapsedSince(start)),
+            skippedUntil = earliest.takeIf { skipped == ENDPOINTS.size && !cancellation.cancelled && !timedOut })
     }
 
     private fun elapsedSince(start: Long): Int = (now() - start).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
-    private fun decode(request: Message, wire: ByteArray): Answer {
+    private fun decode(request: Message, wire: ByteArray, age: Long): Answer {
         val msg = Message(wire)
         val head = msg.header
         val question = request.question
@@ -370,7 +384,10 @@ internal class CloudflareDns(
         val records = msg.getSection(Section.ANSWER).filter { it.dClass == DClass.IN }
         val visited = HashSet<Name>()
         var canonical = question.name
-        var ttl = MAX_TTL
+        // RFC 8484 §5.1, adapted from NuvioTV Plus C18 (66be904d).
+        fun expires(raw: Long, ceiling: Long) =
+            received + 1000 * (raw - age).coerceIn(0L, ceiling)
+        var ttl = Long.MAX_VALUE
         while (visited.add(canonical) && visited.size <= MAX_ALIASES) {
             val aliases = records.filterIsInstance<CNAMERecord>().filter { it.name == canonical }
             if (aliases.isEmpty()) {
@@ -381,11 +398,11 @@ internal class CloudflareDns(
                         is AAAARecord -> it.address
                         else -> throw InvalidAnswer()
                     }
-                }.distinct(), received + 1000 * minOf(ttl, rr.minOf { it.ttl }))
+                }.distinct(), expires(minOf(ttl, rr.minOf { it.ttl }), MAX_TTL))
                 val negative = msg.getSection(Section.AUTHORITY).filterIsInstance<SOARecord>()
                     .filter { it.dClass == DClass.IN && canonical.subdomain(it.name) }
                     .minOfOrNull { minOf(it.ttl, it.minimum) } ?: 0
-                return Answer(emptyList(), received + 1000 * minOf(ttl, negative, NEGATIVE_TTL), msg.rcode == Rcode.NXDOMAIN)
+                return Answer(emptyList(), expires(minOf(ttl, negative), NEGATIVE_TTL), msg.rcode == Rcode.NXDOMAIN)
             }
             val next = aliases.first().target
             if (aliases.any { it.target != next }) throw InvalidAnswer()
@@ -413,6 +430,12 @@ internal class CloudflareDns(
         private const val MAX_WIRE = 65_535L
         private val DNS_WIRE = "application/dns-message".toMediaType()
         private val FAMILIES = intArrayOf(Type.A, Type.AAAA)
+
+        internal fun httpAge(values: List<String>): Long {
+            val first = values.firstOrNull()?.substringBefore(',')?.trim()
+            if (first.isNullOrEmpty() || first.any { it !in '0'..'9' }) return 0
+            return first.toLongOrNull() ?: Long.MAX_VALUE
+        }
 
         private fun newCooldown() = LongArray(ENDPOINTS.size) { Long.MIN_VALUE }
 
@@ -460,6 +483,7 @@ internal class CloudflareDns(
                             throw IOException("Invalid DoH HTTP response")
                         val source = body.source()
                         if (source.request(MAX_WIRE + 1)) throw IOException("DoH response too large")
+                        cancellation.ageSeconds = httpAge(response.headers.values("Age"))
                         source.readByteArray()
                     }
                 } finally {

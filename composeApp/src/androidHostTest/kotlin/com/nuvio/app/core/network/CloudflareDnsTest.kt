@@ -89,6 +89,57 @@ class CloudflareDnsTest {
         assertRoutes(attempts, listOf(0, 0, 0))
     }
 
+    @Test fun agePrecedesLocalCeilingAndAppliesOnceToWholeChain() {
+        fun check(seconds: Long, ttl: Long, age: List<String>, alias: Long? = null, negative: Boolean = false) {
+            var now = 0L
+            val count = AtomicInteger()
+            val dns = CloudflareDns({ _, query, _, metadata ->
+                count.incrementAndGet()
+                metadata.ageSeconds = CloudflareDns.httpAge(age)
+                dnsReply(query, ttl = ttl, cnameTtl = alias, soaMinimum = 40,
+                    code = if (negative) Rcode.NXDOMAIN else Rcode.NOERROR)
+            }, now = { now }).also(resolvers::add)
+            fun lookup() {
+                if (negative) assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+                else assertEquals(2, dns.lookup(host).size)
+            }
+            lookup()
+            if (seconds > 0) {
+                now = seconds * 1000 - 1
+                lookup()
+                assertEquals(2, count.get())
+            }
+            now = seconds * 1000
+            lookup()
+            assertEquals(4, count.get())
+        }
+        check(15, 60, listOf("45, 55", "59"))
+        check(0, 60, listOf("60"))
+        check(300, 600, listOf("250"))
+        check(5, 60, listOf("15"), alias = 20)
+        check(5, 60, listOf("35"), negative = true)
+        check(60, 60, emptyList())
+        check(60, 60, listOf("-2", "10"))
+        check(0, 60, listOf("9".repeat(60)))
+    }
+
+    @Test fun noSendFailureCannotOutliveFirstAvailableRoute() {
+        var now = 0L
+        val sent = AtomicInteger()
+        val dns = resolver(send = { _, query, _ ->
+            sent.incrementAndGet()
+            if (now < 15000) throw IOException()
+            dnsReply(query)
+        }, now = { now })
+        assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+        now = 14000
+        assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+        assertEquals(8, sent.get())
+        now = 15000
+        assertEquals(2, dns.lookup(host).size)
+        assertEquals(10, sent.get())
+    }
+
     @Test fun canonicalAddressAndSoaCacheLifetimesAreBounded() {
         for ((expectedTtl, nxdomain, cnameTtl) in listOf(
             Triple(300_000L, false, 500L),

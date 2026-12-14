@@ -36,7 +36,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (packageName.endsWith(".teste166") && !android.os.Build.MODEL.contains("sdk", ignoreCase = true) &&
+        if (packageName != "com.nuvio.plus.performance" && !android.os.Build.MODEL.contains("sdk", ignoreCase = true) &&
             !android.os.Build.HARDWARE.startsWith("ranchu")
         ) return finish()
         val scenario = intent.getStringExtra("scenario")

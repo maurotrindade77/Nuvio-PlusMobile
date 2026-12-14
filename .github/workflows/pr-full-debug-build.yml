@@ -42,8 +42,10 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally && !inputs.update_installed) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '166'
-      ARM64_VERSION_NAME: 1.1.0-beta.8
+      ARM64_VERSION_CODE: '167'
+      ARM64_VERSION_NAME: 1.1.0-beta.9
+      TRIAL_PACKAGE: com.nuvio.plus.performance.preview
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 9
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -90,6 +92,16 @@ jobs:
           run-id: 48907350645
           artifact-ids: 16588457900
           path: ${{ runner.temp }}/beta7
+
+      - name: Retrieve installed beta.8 if still available
+        if: env.SIDE_BY_SIDE == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49072742096
+          artifact-ids: 16660200460
+          path: ${{ runner.temp }}/beta8
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -264,6 +276,12 @@ jobs:
         run: |
           set -euo pipefail
           reference="$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"
+          if [[ "$SIDE_BY_SIDE" == true ]]; then
+            # The historical certificate came from a temporary key. Never target
+            # that package unless both the signing proof and exact APK are available.
+            python3 .github/scripts/verify-optimized-arm64.py --references
+            exit 0
+          fi
           if [[ ! -f "$reference" ]]; then
             echo '::error title=ARM64 release blocked::The reference APK for 6b862ff1 (artifact 16538122436) could not be retrieved.'
             exit 1
@@ -319,6 +337,8 @@ jobs:
           options=()
           if [[ "$SIDE_BY_SIDE" == true ]]; then
             options+=("-Pnuvio.android.sideBySide=true")
+            mkdir -p androidApp/build/generated/trial-label/res/values
+            printf '<resources><string name="app_name">%s</string></resources>\n' "$TRIAL_LABEL" > androidApp/build/generated/trial-label/res/values/strings.xml
           elif [[ "$ARM64_INTERNAL" == true && "$PLAYBACK_FIXTURE" == true ]]; then
             options+=("-Pnuvio.ci.playback=true")
           fi
@@ -393,8 +413,13 @@ jobs:
           badging=$("$tools/aapt" dump badging "$apk")
           expected=com.nuvio.plus.performance
           if [[ "$SIDE_BY_SIDE" == true ]]; then
-            expected+=.teste166
-            grep -F "application-label:'Nuvio Plus Mobile Teste'" <<< "$badging"
+            expected="$TRIAL_PACKAGE"
+            grep -F "application-label:'$TRIAL_LABEL'" <<< "$badging"
+            grep '^sdkVersion:' <<< "$badging" | sed 's/^/::notice title=Minimum Android SDK::/'
+            "$tools/zipalign" -c 4 "$apk"
+            if ! "$tools/zipalign" -c -P 16 4 "$apk"; then
+              echo "::warning title=16 KiB::ZIP page alignment requires follow-up."
+            fi
             ! grep -q fixture_ca "$RUNNER_TEMP/optimized-apk-entries.txt" || exit 1
           fi
           grep -F "package: name='$expected'" <<< "$badging"
@@ -414,7 +439,10 @@ jobs:
               exit 1
             fi
             reference="$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk"
-            python3 .github/scripts/verify-optimized-arm64.py "$apk" "$reference"
+            python3 .github/scripts/verify-optimized-arm64.py "$apk"
+            if [[ "$SIDE_BY_SIDE" == true ]]; then
+              python3 .github/scripts/verify-optimized-arm64.py --without-references "$apk"
+            fi
             "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
             grep -E 'usesCleartextTraffic.*0xffffffff' "$RUNNER_TEMP/manifest.txt"
             if [[ "$ARM64_INTERNAL" != true && "$SIDE_BY_SIDE" != true ]]; then
@@ -550,7 +578,7 @@ jobs:
           name: ${{ env.OPTIMIZED_APK }}
           archive: true
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
       - name: Upload debug APK
         id: upload

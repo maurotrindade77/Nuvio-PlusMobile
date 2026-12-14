@@ -197,7 +197,7 @@ android {
         // to network security are bundled in the downloadable package.
         sourceSets.getByName("benchmark") {
             manifest.srcFile("src/sideBySide/AndroidManifest.xml")
-            res.setSrcDirs(listOf("src/sideBySide/res"))
+            res.setSrcDirs(listOf("build/generated/trial-label/res"))
         }
     } else if (providers.gradleProperty("nuvio.ci.playback").orNull == "true") {
         require(arm64PerformanceApk && System.getenv("ARM64_INTERNAL") == "true")
@@ -220,7 +220,7 @@ androidComponents {
     }
     onVariants(selector().withBuildType("benchmark")) { variant ->
         variant.applicationId.set(when {
-            sideBySide -> "com.nuvio.plus.performance.teste166"
+            sideBySide -> providers.environmentVariable("TRIAL_PACKAGE").get()
             separatePerformancePackage -> "com.nuvio.plus.performance"
             else -> "com.nuviodebug.com"
         })

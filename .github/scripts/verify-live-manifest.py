@@ -179,7 +179,7 @@ if __name__ == "__main__":
     cases = ["manifestBrief", "manifestDown", "manifestTwice", "manifestDash"]
     if beta.is_file():
         assert hashlib.sha256(beta.read_bytes()).hexdigest() == "a0be9064f9520b425681cde212610edd5a1ca0d743fe94a4cd96a0c6634665dd"
-        adb("install", "--no-streaming", str(beta))
+        adb("install", "--no-streaming", "-r", str(beta))
         adb("shell", "pm", "enable", baseline + activity)
         seed = tools["ui"]["seed_guest"]
         seed.__globals__["PACKAGE"] = baseline

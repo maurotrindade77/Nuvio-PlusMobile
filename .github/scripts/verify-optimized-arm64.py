@@ -1,57 +1,92 @@
-"""Compare signed ARM64 package contents to the installed reference APK."""
+"""Validate independently pinned native contents and optional signed controls."""
 import hashlib
-import sys
+import json
+import os
 from pathlib import Path
+import struct
+import subprocess
+import sys
 from zipfile import ZipFile
 
-ABI = "arm64-v8a"
-ARM64_PREFIX = f"lib/{ABI}/"
+prefix = "lib/arm64-v8a/"
+inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_text())
+controls = {
+    "installed-reference": ("com.nuvio.plus.performance", 163, "32150f7ff25dca47c6aa3bcba0719958f0c5871294a12d321e46911d6489fe1f"),
+    "beta7": ("com.nuvio.plus.performance.teste", 165, "a0be9064f9520b425681cde212610edd5a1ca0d743fe94a4cd96a0c6634665dd"),
+    "beta8": ("com.nuvio.plus.performance.teste166", 166, "b60d1d69bc6e5cde4c0b062d579d1ba1c31406436f5ed107dbea4ebcc02f9910"),
+}
+beta8_cert = "9fb60d3cc8b1732409d00e428f14de18acd6f4056efb922fb686f8ecd92f5f32"
 
 
-def sha256(stream):
-    return hashlib.file_digest(stream, "sha256").hexdigest()
+def digest(apk):
+    with apk.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def native_entries(archive):
-    entries = [
-        entry.filename for entry in archive.infolist()
-        if entry.filename.startswith("lib/") and not entry.is_dir()
-    ]
-    if len(set(entries)) != len(entries):
-        raise ValueError("Duplicate native entries in APK")
-    return set(entries)
+def verify(apk):
+    incompatible = []
+    with ZipFile(apk) as archive:
+        names = archive.namelist()
+        if len(set(names)) != len(names):
+            raise ValueError("Duplicate ZIP entries")
+        if {n for n in names if n.startswith("lib/")} != {prefix + n for n in inventory}:
+            raise ValueError("Missing or unexpected libraries or ABI")
+        for name in names:
+            if name.startswith(prefix):
+                data = archive.read(name)
+                if [len(data), hashlib.sha256(data).hexdigest()] != inventory[name[len(prefix):]]:
+                    raise ValueError("Unreviewed native change: " + name)
+                if data[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", data, 18)[0] != 183:
+                    raise ValueError("Not ELF64 AArch64: " + name)
+                phoff, = struct.unpack_from("<Q", data, 32)
+                size, count = struct.unpack_from("<HH", data, 54)
+                for i in range(count):
+                    kind, _, offset, vaddr, _, _, _, align = struct.unpack_from("<IIQQQQQQ", data, phoff + i*size)
+                    if kind == 1 and (align < 16384 or (offset - vaddr) % 16384):
+                        incompatible.append(name[len(prefix):])
+                        break
+            elif name.startswith("assets/"):
+                with archive.open(name) as entry:
+                    if entry.read(4) == b"\x7fELF" or name.lower().endswith(".so"):
+                        raise ValueError("Unexpected executable under assets")
+    return incompatible
 
 
-def main():
-    apk, installed = map(Path, sys.argv[1:])
-    with ZipFile(apk) as candidate, ZipFile(installed) as reference:
-        entries = native_entries(candidate)
-        if not entries or any(not item.startswith(ARM64_PREFIX) for item in entries):
-            raise ValueError("The APK must contain only arm64-v8a native entries")
-        expected = {item for item in native_entries(reference) if item.startswith(ARM64_PREFIX)}
-        if entries != expected:
-            raise ValueError(f"Native libraries differ. Missing: {sorted(expected - entries)}. Extra: {sorted(entries - expected)}")
-        for name in sorted(entries):
-            with candidate.open(name) as library, reference.open(name) as original:
-                digest = sha256(library)
-                if digest != sha256(original):
-                    raise ValueError(f"ARM64 library differs from the validated APK: {name}")
-                print(f"{digest}  {name}")
-
-    from tempfile import TemporaryFile
-    from zipfile import ZIP_DEFLATED
-    with TemporaryFile() as stream:
-        with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
-            archive.write(apk, apk.name)
-        print(f"::notice title=ARM64 comparison ZIP::{stream.tell()} bytes (temporary single-file DEFLATE ZIP)")
-    size = apk.stat().st_size
-    reference_size = installed.stat().st_size
-    with apk.open("rb") as file:
-        digest = sha256(file)
-    print(f"::notice title=ARM64 native libraries::{len(entries)} entries match the installed reference APK byte for byte.")
-    print(f"::notice title=ARM64 APK sizes::ARM64 APK {size} bytes. Installed reference APK {reference_size} bytes.")
-    print(f"::notice title=ARM64 APK SHA-256::{digest}")
+def references(root):
+    tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
+    for folder, (package, version, expected) in controls.items():
+        files = list((root / folder).glob("*.apk"))
+        if not files:
+            print(f"::warning title=Historical comparison::{folder} unavailable. No upgrade proof.")
+            continue
+        apk, = files
+        if digest(apk) != expected:
+            raise ValueError("Reference digest mismatch for " + folder)
+        badging = subprocess.check_output([tools/"aapt", "dump", "badging", apk], text=True)
+        assert f"name='{package}' versionCode='{version}'" in badging
+        assert "native-code: 'arm64-v8a'" in badging
+        certs = subprocess.check_output([tools/"apksigner", "verify", "--print-certs", apk], text=True)
+        cert = next(line.split(": ")[1] for line in certs.splitlines() if "certificate SHA-256 digest:" in line)
+        verify(apk)
+        if folder == "beta8":
+            assert cert == beta8_cert
+            if cert == os.environ["APK_SIGNING_CERT_SHA256"]:
+                with open(os.environ["GITHUB_ENV"], "a") as env:
+                    print("TRIAL_PACKAGE=" + package, file=env)
+        print(f"::notice title=Verified {folder}::{package} {version}, SHA256 {expected}, certificate {cert}")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "--references":
+        references(Path(os.environ["RUNNER_TEMP"]))
+    elif sys.argv[1] == "--without-references":
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            assert not any((Path(root)/key).exists() for key in controls)
+            verify(Path(sys.argv[2]))
+            print("::notice title=Offline inventory::Pass without any historical APK")
+    else:
+        apk = Path(sys.argv[1])
+        issues = verify(apk)
+        print(f"::notice title=ARM64 inventory::{len(inventory)} exact matches. ELF PT_LOAD below 16 KiB: {issues}")
+        print(f"::notice title=ARM64 APK::{apk.stat().st_size} bytes, SHA256 {digest(apk)}")

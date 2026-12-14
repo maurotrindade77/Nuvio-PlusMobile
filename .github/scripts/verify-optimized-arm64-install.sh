@@ -12,7 +12,7 @@ fail() {
     exit 1
 }
 
-[[ -f "$apk" && -f "$reference" ]] || fail 'The candidate or installed reference APK is missing.'
+[[ -f "$apk" && ( $test_mode == side || -f "$reference" ) ]] || fail 'The candidate or installed reference APK is missing.'
 abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
 [[ ",$abis," == *,arm64-v8a,* ]] || fail 'The emulator cannot install an ARM64 APK.'
 adb root
@@ -29,6 +29,58 @@ launch() {
     adb shell pidof "$package" || fail 'The app process did not remain running.'
 }
 
+apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
+if [[ "$test_mode" == side ]]; then
+    : "${TRIAL_PACKAGE:?}"
+    declare -A owners markers
+    for apkref in "$reference" "$RUNNER_TEMP"/{beta7,beta8}/*.apk; do
+        [[ -f "$apkref" ]] || continue
+        package=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apkref" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+        adb install --no-streaming "$apkref"
+        launch
+        adb shell am force-stop "$package"
+        data="/data/user/0/$package"
+        uid=$(adb shell stat -c %u "$data" | tr -d '\r')
+        [[ "$uid" =~ ^[1-9][0-9]+$ ]] || fail 'Missing UID'
+        owners[$package]=$uid
+        markers[$package]="$(openssl rand -hex 16) profile=fixture addon=local progress=247000 speed=1.25"
+        marker="$data/files/.nuvio-replacement-fixture"
+        dns="$data/shared_prefs/app_network.xml"
+        adb shell "mkdir -p $data/files $data/shared_prefs && chown $uid:$uid $data/files $data/shared_prefs"
+        printf '%s' "${markers[$package]}" | adb shell "cat > $marker"
+        echo '<map><boolean name="cloudflare_doh" value="true" /></map>' | adb shell "cat > $dns"
+        adb shell "chown $uid:$uid $marker $dns && chmod 600 $marker $dns && restorecon -R $data"
+    done
+    package=$TRIAL_PACKAGE
+    if [[ -v owners[$package] ]]; then
+        adb install --no-streaming -r "$apk"
+    else
+        adb install --no-streaming "$apk"
+    fi
+    launch
+    test_uid=$(adb shell stat -c %u "/data/user/0/$package" | tr -d '\r')
+    [[ "$test_uid" =~ ^[1-9][0-9]+$ ]] || fail 'Missing trial UID'
+    if [[ ! -v owners[$package] ]]; then
+        adb shell test ! -e "/data/user/0/$package/files/.nuvio-replacement-fixture" || fail 'Shared files'
+    fi
+    adb shell am force-stop "$package"
+    for package in "${!owners[@]}"; do
+        if [[ "$package" != "$TRIAL_PACKAGE" ]]; then
+            [[ $test_uid != "${owners[$package]}" ]] || fail 'Shared UID'
+        else
+            [[ $test_uid == "${owners[$package]}" ]] || fail 'Upgrade changed UID'
+        fi
+        launch
+        data="/data/user/0/$package"
+        [[ "$(adb shell cat "$data/files/.nuvio-replacement-fixture" | tr -d '\r')" == "${markers[$package]}" ]] || fail 'Private marker changed'
+        adb shell cat "$data/shared_prefs/app_network.xml" | grep -q 'name="cloudflare_doh" value="true"' || fail 'DNS preference changed'
+        adb shell am force-stop "$package"
+        echo "::notice title=Isolation::$package UID ${owners[$package]}, $TRIAL_PACKAGE UID $test_uid, private marker and DNS intact."
+    done
+    package=$TRIAL_PACKAGE
+    adb shell pm enable "$package/com.nuvio.app.features.player.PlaybackFixtureActivity"
+    echo "::notice title=Device::API $(adb shell getprop ro.build.version.sdk), ABI $abis, bridge $(adb shell getprop ro.dalvik.vm.native.bridge), pages $(adb shell getconf PAGE_SIZE)"
+else
 adb install --no-streaming "$reference"
 launch
 adb shell am force-stop "$package"
@@ -46,25 +98,7 @@ printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' \
     '<map><boolean name="cloudflare_doh" value="true" /></map>' | adb shell "cat > '$dns'"
 adb shell "chown $uid:$uid '$marker' '$dns' && chmod 600 '$marker' '$dns' && restorecon -R '$data'"
 
-apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
-if [[ "$test_mode" == side ]]; then
-    original=$package
-    package=com.nuvio.plus.performance.teste166
-    adb install --no-streaming "$apk"
-    launch
-    test_uid=$(adb shell stat -c %u "/data/user/0/$package" | tr -d '\r')
-    [[ "$test_uid" =~ ^[0-9]+$ && "$test_uid" != "$uid" ]] || fail 'Shared UID'
-    adb shell test ! -e "/data/user/0/$package/files/.nuvio-replacement-fixture" || fail 'Shared files'
-    adb shell am force-stop "$package"
-    package=$original
-    launch
-    [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'Private marker changed'
-    adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'DNS preference changed'
-    adb shell am force-stop "$original"
-    package=com.nuvio.plus.performance.teste166
-    adb shell pm enable "$package/com.nuvio.app.features.player.PlaybackFixtureActivity"
-    echo "::notice title=ARM64 coexistence::Both launchers opened with distinct UIDs ($uid / $test_uid). Original 6b862ff1 reopened with private marker and Cloudflare preference intact."
-elif [[ "$test_mode" == internal ]]; then
+if [[ "$test_mode" == internal ]]; then
     if result=$(adb install --no-streaming -r "$apk" 2>&1); then
         fail 'Android unexpectedly accepted the temporary signing key for an existing 6b862ff1 installation.'
     fi
@@ -85,6 +119,7 @@ launch
 
 [[ "$(adb shell cat "$marker" | tr -d '\r')" == "$fixture" ]] || fail 'The private data fixture was lost.'
 adb shell cat "$dns" | grep -Eq 'name="cloudflare_doh" value="true"' || fail 'The Cloudflare DNS preference was lost.'
+fi
 fi
 installed_path=$(adb shell pm path "$package" | tr -d '\r')
 [[ "$installed_path" == package:/*/base.apk ]] || fail 'The installed APK could not be located.'

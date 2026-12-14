@@ -2282,7 +2282,12 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
+        var reportedCompatibility = false
         while (isActive) {
+            if (view.compatibilityOutput && !reportedCompatibility) {
+                playbackDiagnostics.trace.detail(PlaybackTraceEvent.DECODER, "MPV • GPU Next → GPU • início parado")
+                reportedCompatibility = true
+            }
             // The native observer can miss the initial cue when sid and codec change together.
             if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
             val snapshot = view.snapshot()
@@ -2396,6 +2401,9 @@ private class NuvioLibmpvView(
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
 ) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
+    private var openingClock = MpvOpeningClock()
+    @Volatile var compatibilityOutput = false
+        private set
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
     private var currentRequestHeaders: Map<String, String> = emptyMap()
@@ -2556,6 +2564,7 @@ private class NuvioLibmpvView(
 
     private fun loadCurrentSourceNow(playWhenReady: Boolean) {
         val sourceUrl = currentSourceUrl ?: return
+        openingClock = MpvOpeningClock()
         formatFailure = false
         startupIdle = false
         startupCacheSeconds = 0.0
@@ -2580,7 +2589,7 @@ private class NuvioLibmpvView(
 
     fun hasLoadedFile(): Boolean = fileLoaded
 
-    fun hasReadySurface(): Boolean = surfaceReady.isCompleted
+    fun hasReadySurface(): Boolean = surfaceAttached && !released.get()
 
     fun stopStartup(expectedAttempt: Int) {
         executeMpv {
@@ -2684,7 +2693,7 @@ private class NuvioLibmpvView(
             }
             .toMillis()
         if (android.util.Log.isLoggable("MpvTrial", android.util.Log.DEBUG)) {
-            Log.i("MpvTrial", "clock=$positionMs pause=$paused cache=$pausedForCache idle=$idle loaded=$fileLoaded " +
+            Log.i("MpvTrial", "compat=$compatibilityOutput clock=$positionMs pause=$paused cache=$pausedForCache idle=$idle loaded=$fileLoaded " +
                 "surface=${hasReadySurface()} audio=${mpv.getPropertyDouble("audio-pts")} video=${mpv.getPropertyDouble("video-pts")}")
         }
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
@@ -2697,6 +2706,20 @@ private class NuvioLibmpvView(
         val videoHeight = mpv.getPropertyInt("video-out-params/dh")
             ?: mpv.getPropertyInt("video-params/dh")
             ?: 0
+        // A readable file with a selected subtitle can stall at the very first frame on gpu-next.
+        // Require an unchanged native clock, not an unchanged Compose state or loading position.
+        if (!compatibilityOutput && openingClock.needsCompatibilityOutput(
+                SystemClock.elapsedRealtime(), positionMs,
+                ready = fileLoaded && hasReadySurface() && !isLoading && !paused && !idle && !ended &&
+                    videoWidth > 0 && videoHeight > 0 && durationMs > 0 && latestSubtitleTracks.any { it.isSelected },
+            ) && tryCompatibilityOutput()
+        ) {
+            compatibilityOutput = true
+            Log.i(PLAYER_DIAGNOSTIC_TAG, "mpv_output=gpu reason=stalled_opening positionMs=$positionMs")
+            if (mpv.getPropertyBoolean("seekable") == true) {
+                mpv.command("seek", (positionMs / 1000.0).toString(), "absolute+exact")
+            }
+        }
         return PlayerPlaybackSnapshot(
             isLoading = isLoading,
             isOpening = !fileLoaded,

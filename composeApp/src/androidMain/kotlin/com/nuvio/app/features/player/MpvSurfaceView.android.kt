@@ -31,7 +31,17 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     protected val surfaceReady = CompletableDeferred<Unit>()
     protected val released = AtomicBoolean(false)
     private var destroyJob: Job? = null
-    private var surfaceAttached = false
+    @Volatile protected var surfaceAttached = false
+        private set
+    private var activeOutput = vo
+
+    /** Reconfigure the existing video output without closing the file or changing the saved preference. */
+    protected fun tryCompatibilityOutput(): Boolean {
+        if (!surfaceAttached || released.get() || activeOutput != "gpu-next") return false
+        if (mpv.setPropertyString("vo", "gpu") < 0) return false
+        activeOutput = "gpu"
+        return true
+    }
 
     protected abstract fun initOptions()
     protected abstract fun observeProperties()
@@ -58,7 +68,7 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         mpv.attachSurface(surface)
         surfaceAttached = true
         mpv.setOptionString("force-window", "yes")
-        mpv.setPropertyString("vo", vo)
+        mpv.setPropertyString("vo", activeOutput)
         surfaceReady.complete(Unit)
     }
 

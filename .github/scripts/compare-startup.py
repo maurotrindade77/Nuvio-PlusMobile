@@ -1,6 +1,8 @@
 """Compare the unchanged signed FormatFixture checkpoint. No provider URLs."""
 from pathlib import Path
 import math
+import json
+import os
 import re
 import runpy
 import statistics
@@ -8,10 +10,10 @@ import time
 
 media = runpy.run_path(str(Path(__file__).with_name("verify-playback-media.py")))
 adb, fixture, candidate = media["adb"], media["fixture"], media["package"]
-baseline = "com.nuvio.plus.performance.preview"
+baseline = "com.nuvio.plus.performance.beta10"
 component = "/com.nuvio.app.features.player.PlaybackFixtureActivity"
-if baseline == candidate or not list((fixture.parent/"beta9").glob("*.apk")):
-    print("::warning title=Comparison::Missing independent installed beta.9")
+if baseline == candidate or not list((fixture.parent/"beta10").glob("*.apk")):
+    print("::warning title=Comparison::Missing independent installed beta.10")
     raise SystemExit(0)
 
 adb("root")
@@ -44,13 +46,21 @@ try:
             result = media["exercise"](route)
         except Exception as failure:
             result = "FAIL " + type(failure).__name__
-        with (fixture.parent/"startup-results.txt").open("a") as report:
-            print(f"::notice title=Original beta.9 {route}::{result}", file=report)
+        with (fixture.parent/"codec-reference-results.txt").open("a") as report:
+            print(f"::notice title=Original beta.10 {route}::{result}", file=report)
 finally:
     original["package"] = candidate
 
 samples = {}
 output = fixture.parent/"startup-results.txt"
+def ticks(package):
+    try:
+        fields = adb("shell", f"cat /proc/$(pidof -s {package})/stat").decode().rsplit(")", 1)[1].split()
+        return int(fields[11]) + int(fields[12])
+    except Exception:
+        return None
+
+hz = int(adb("shell", "getconf", "CLK_TCK"))
 for iteration in range(20):
     for package in (baseline, candidate, candidate, baseline):
         cold = iteration % 2 == 0
@@ -59,6 +69,8 @@ for iteration in range(20):
         adb("shell", "am", "start", "-W", "-n", package + "/com.nuvio.app.launcher.AppIconDefault")
         time.sleep(1)
         adb("logcat", "-c")
+        before = ticks(package)
+        began = time.monotonic()
         adb("shell", "am", "start", "-W", "-n", package + component, "--es", "scenario", "formats")
         result = None
         deadline = time.monotonic() + 15
@@ -71,13 +83,19 @@ for iteration in range(20):
             if any(line.startswith('FAIL') for line in events):
                 break
             time.sleep(.25)
+        after = ticks(package)
+        cpu = (100*(after-before)/hz/(time.monotonic()-began)
+               if after is not None and before is not None and after > before else None)
+        row = dict(revision="f63143359c99eaada641b750dd525451481423f1" if package==baseline else os.environ["GITHUB_SHA"],
+                   scenario="hls", mode="cold" if cold else "warm", environment="arm64-translated-api36",
+                   attempt=len(samples.get((package,cold),[]))+1, metric="checkpoint2600", ms=result, cpu=cpu)
+        with (fixture.parent/"startup.jsonl").open("a") as out:
+            print(json.dumps(row),file=out)
         try:
             memory = adb("shell", "dumpsys", "meminfo", package).decode()
-            usage = adb("shell", "dumpsys", "cpuinfo").decode()
-            cpu = re.search(r"([0-9.]+)% \d+/" + re.escape(package) + ":", usage)
             values = {k: re.search(k + r":\s+(\d+)", memory) for k in ("Java Heap", "Native Heap", "TOTAL PSS")}
             with (fixture.parent/"startup-samples.txt").open("a") as raw:
-                print(package, iteration, cold, result, cpu[1] if cpu else None,
+                print(package, iteration, cold, result, cpu,
                       *[v[1] if v else None for v in values.values()], file=raw)
         except Exception:
             print("Metric unavailable")

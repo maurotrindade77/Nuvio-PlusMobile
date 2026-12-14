@@ -47,6 +47,6 @@ internal class PlaybackHttpScope(
 internal fun initialHttpMode(packageName: String) = when (packageName) {
     "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste",
     "com.nuvio.plus.performance.teste166", "com.nuvio.plus.performance.preview",
-    "com.nuvio.plus.performance.beta10" -> PlaybackHttpMode.AlwaysAllow
+    "com.nuvio.plus.performance.beta10", "com.nuvio.plus.performance.beta11" -> PlaybackHttpMode.AlwaysAllow
     else -> PlaybackHttpMode.Ask
 }

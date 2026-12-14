@@ -1,4 +1,5 @@
 """Keep functional failures separate from the integrity gate for experimental builds."""
+import json
 import os
 import re
 import sys
@@ -10,8 +11,99 @@ def read(name):
     return file.read_text() if file.is_file() else ""
 
 
-def missing(text, labels):
-    return [label for label in labels if not re.search(r"^PASS " + re.escape(label) + r"\b", text, re.M)]
+BASE = "f63143359c99eaada641b750dd525451481423f1"
+IMMEDIATE = {"none:false","off:false","srt:false","ass:false"}
+COMPLETE = IMMEDIATE | {"original","none:true","off:true","srt:true","ass:true","srt:true:hw","srt:true:gpu"}
+RECOVERY = {"screenLocal","screenRemote","screenRedirect","screenTorrent",
+            "tierLocal","tierRemote","tierRedirect","tierTorrent","tierSaved","tierEac3"}
+
+
+def startup(rows, revision):
+    expected = {(sha, mode, n) for sha in (BASE, revision) for mode in ("cold", "warm") for n in range(1,21)}
+    failed = []
+    for row in rows:
+        if row.get("scenario") != "hls" or row.get("metric") != "checkpoint2600" or row.get("environment") != "arm64-translated-api36":
+            failed.append("invalid scenario")
+            continue
+        key = (row.get("revision"),row.get("mode"),row.get("attempt"))
+        if key not in expected:
+            failed.append("duplicate/unknown")
+            continue
+        expected.remove(key)
+        if type(row.get("ms")) is not int or row["ms"] <= 0:
+            failed.append(f"{key[0][:8]} {key[1]} timeout {key[2]}")
+    return failed + ([f"{len(expected)} startup missing"] if expected else [])
+
+
+def recover(line):
+    row = dict(re.findall(r"(\w+)=([^ ]+)",line))
+    try:
+        name = line.split()[1]
+        target = int(row["target"])
+        finish = {"tierRemote":251000, "tierLocal":1433000, "tierSaved":target+62000,
+                  "tierEac3":309000}.get(name,547000)
+        return (name in RECOVERY and line.startswith("PASS ") and row["engine"] == "Libmpv" and
+                row["linked"] == "true" and re.search(r" reason=Media3 400[1345] ",line) is not None and
+                abs(int(row["seek"])-target) <= 2000 and int(row["position"]) >= finish and
+                row["missing"] == row["stalls"] == "0" and int(row["errorMs"]) >= 0 and
+                int(row["tookMs"]) >= int(row["avMs"]) > int(row["switchMs"]) >= 0 and
+                (name != "tierLocal" or row["crossed"] == "true"))
+    except (ValueError,KeyError,IndexError):
+        return False
+
+
+def matrix(lines):
+    failed = []
+    for i in range(1,11):
+        wanted = COMPLETE if i <= 3 else IMMEDIATE
+        cells = [line.split() for line in lines if line.startswith(str(i)+" ")]
+        passed = {r[1] for r in cells if len(r)==3 and r[2]=="PASS"}
+        if len(cells)!=len(wanted) or passed!=wanted:
+            failed.append(f"round {i} {sorted(wanted-passed)}")
+        print(f"::notice title=MPV round {i}::{len(passed & wanted)}/{len(wanted)} failed {sorted(wanted-passed)}")
+    if sum(len(COMPLETE if i <= 3 else IMMEDIATE) for i in range(1,11)) != len(lines):
+        failed.append("unexpected MPV count")
+    return failed
+
+
+def signed():
+    failures = []
+    raw = read("startup.jsonl")
+    try:
+        failures.extend(startup([json.loads(line) for line in raw.splitlines()], os.environ["GITHUB_SHA"]))
+    except (ValueError,TypeError,AttributeError):
+        failures.append("invalid startup report")
+    codecs = read("codec-results.txt").splitlines()
+    for route in ("file-", "range-"):
+        for clip in ("avc","hevc","main10","eac3"):
+            name = route + clip
+            cells = [line for line in codecs if line.split()[1:2] == [name]]
+            if len(cells)==1 and clip=="main10" and re.search(r"error at \d+ Media3 400[1345]",cells[0]):
+                print(f"::notice title=Isolated decoder failure::{cells[0]}")
+            elif len(cells)!=1 or not re.match(r"PASS \S+ seek=\d+ end=\d+ frames=[1-9]\d* audio=[1-9]\d*",cells[0]):
+                failures.append(name)
+    lines = read("integrated-results.txt").splitlines()
+    for name in sorted(RECOVERY):
+        cells = [line for line in lines if line.split()[1:2] == [name]]
+        if len(cells)!=1 or not recover(cells[0]):
+            failures.append(name + (" direct only" if any(c.startswith("DIRECT ") for c in cells) else ""))
+    for name in ("roundHls","roundDash","roundLive","roundProgressive","roundIncident"):
+        if sum(line == f"PASS {name} transitions=2 audio=true video=true injected={str(name=='roundIncident').lower()}" for line in lines)!=1:
+            failures.append(name)
+    for paused in ("true","false"):
+        if sum(bool(re.fullmatch(fr"PASS caption paused={paused} first=\d+ position=\d+ cleared=true audio=\d+",line)) for line in lines)!=1:
+            failures.append("caption "+paused)
+    live = read("live-results.txt").splitlines()
+    for case in ("manifestBrief","manifestDown","manifestTwice","manifestDash"):
+        if sum(f"Live {case}::PASS " in line for line in live)!=1:
+            failures.append(case)
+    transport = read("transport-results.txt")
+    for label in ("Fixed engine UI","Manual engine UI","Native playback","RTSP playback"):
+        if not re.search(re.escape(label)+r"::[^\n]*?PASS ",transport):
+            failures.append(label)
+    if "FAIL" in transport or any(line.startswith("FAIL") for line in lines):
+        failures.append("functional failure")
+    return failures
 
 
 def review():
@@ -24,32 +116,7 @@ def review():
             assert re.search(r"android:" + key + r"\(.*?\)=\(type 0x12\)0x0\b", nodes[0])
         print("::notice title=CI component::Disabled, non-exported")
         return
-    failures = []
-    if mode == "mpv":
-        lines = read("matrix-results").splitlines()
-        for i in range(1, 4):
-            cells = [line for line in lines if line.startswith(str(i) + " ")]
-            failed = [c.split()[1] for c in cells if " PASS" not in c]
-            if len(cells) != 11 or failed:
-                failures.append(str(i))
-            print(f"::notice title=MPV round {i}::including original, passed {len(cells)-len(failed)}/11, failed {failed}")
-    else:
-        results = read("codec-results.txt")
-        isolated = missing(results, [route + clip for route in ("file-", "range-")
-                                     for clip in ("avc", "hevc", "main10", "eac3")])
-        print(f"::notice title=Isolated missing or failed::{isolated}")
-        failures.extend(isolated)
-        integrated = read("integrated-results.txt")
-        if integrated.count("PASS caption ") != 2:
-            failures.append("caption")
-        failures.extend(missing(integrated, ["screenLocal", "screenRemote", "screenRedirect", "screenTorrent"]))
-        for key in ("live", "transport", "startup"):
-            text = read(key + "-results.txt")
-            if not text or "FAIL" in text or "pending" in text or "incomplete" in text:
-                failures.append(key)
-        for label in ("Fixed engine UI", "Manual engine UI", "Native playback", "RTSP playback"):
-            if label not in read("transport-results.txt"):
-                failures.append(label)
+    failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed()
     result = "INCOMPLETE / FAILED " + str(failures) if failures else "PASS measured cases only"
     print(f"::{'warning' if failures else 'notice'} title=Technical acceptance {mode}::{result}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

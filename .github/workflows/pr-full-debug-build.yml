@@ -20,10 +20,6 @@ on:
         description: Review the sanitized MPV measurements of an earlier run without rebuilding
         type: string
         required: false
-      update_installed:
-        description: Require the original 6b862ff1 key and an in-place upgrade instead of the separate edition
-        type: boolean
-        default: false
       verify_arm64_internally:
         description: Validate the current ARM64 build on an emulator without publishing the APK
         type: boolean
@@ -107,14 +103,14 @@ jobs:
       matrix:
         distribution: ${{ fromJSON(startsWith(github.ref_name, 'android-cloudflare-') && '["full", "playstore"]' || '["full"]') }}
     env:
-      SIDE_BY_SIDE: ${{ github.ref_name == 'android-dns-network-recovery' && !inputs.verify_arm64_internally && !inputs.update_installed }}
+      SIDE_BY_SIDE: ${{ github.ref_name == 'android-dns-network-recovery' && !inputs.verify_arm64_internally }}
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
-      OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally && !inputs.update_installed) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '168'
-      ARM64_VERSION_NAME: 1.1.0-beta.10
-      TRIAL_PACKAGE: com.nuvio.plus.performance.beta10
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 10
+      OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
+      ARM64_VERSION_CODE: '169'
+      ARM64_VERSION_NAME: 1.1.0-beta.11
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta11
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 11
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -181,6 +177,32 @@ jobs:
           run-id: 49201105745
           artifact-ids: 16714738523
           path: ${{ runner.temp }}/beta9
+
+      - name: Verify original beta.10 controls before testing coexistence
+        if: env.SIDE_BY_SIDE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          for pair in \
+            16749769568:de83863cfcb890abccfe32539fc9d49ad7075e90e891bef4b7c0a6c03577ab64 \
+            16751800032:62fc6b96bb65516dd6b5e9cd93ef7ebfeb668f5fbc6b80ff2a3b39433417a2f4 \
+            16746596560:67713c59a69366d2f379035afe4ff3b2830b44c886c62b7ac705b80657b703e1; do
+            id=${pair%:*}
+            if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip"; then
+              echo "::warning title=Unavailable control::$id"
+              continue
+            fi
+            echo "${pair#*:}  $id.zip" | sha256sum -c -
+            if [[ "$id" == 16749769568 ]]; then
+              unzip -q "$id.zip" -d beta10
+            elif [[ "$id" == 16746596560 ]]; then
+              unzip -p "$id.zip" '*matrix-results' > previous-matrix-results.txt
+            else
+              unzip -p "$id.zip" '*startup-results.txt' > previous-startup-results.txt
+            fi
+            echo "::notice title=Original beta.10 archive::$id SHA256 OK"
+          done
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -273,6 +295,10 @@ jobs:
           printf 'APK_SIGNING_CERT_SHA256=%s\n' "$signing_certificate" >> "$GITHUB_ENV"
           echo "::notice title=ARM64 test certificate SHA-256::$signing_certificate"
 
+      - name: Check playback reviewer against invalid and historical reports
+        if: env.SIDE_BY_SIDE == 'true'
+        run: python3 .github/scripts/test-review-playback.py
+
       - name: Verify Robolectric SDKs before the ARM64 regression suite
         if: env.ARM64_FULL == 'true'
         run: bash .github/scripts/prepare-robolectric.sh
@@ -296,12 +322,15 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree as ET
 
+          names = []
           totals = dict(tests=0, failures=0, errors=0, skipped=0)
           reports = list(Path('composeApp/build/test-results').glob('**/TEST-*.xml'))
           for report in reports:
               result = ET.parse(report).getroot()
+              names.extend(x.get('classname')+'.'+x.get('name') for x in result.iter('testcase'))
               for name in totals:
                   totals[name] += int(result.get(name, '0'))
+          (Path(os.environ['RUNNER_TEMP'])/'host-names.txt').write_text('\n'.join(sorted(names))+'\n')
           message = ', '.join(f'{name}={value}' for name, value in totals.items())
           print(f'::notice title=Android host test totals::{message}')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
@@ -609,7 +638,7 @@ jobs:
           api-level: 36
           target: google_apis
           arch: x86_64
-          disk-size: 4096M
+          disk-size: 6144M
           disable-animations: true
           script: bash .github/scripts/verify-full-debug-install.sh androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk "$RUNNER_TEMP/reported-full-debug/androidApp-full-debug.apk"
 
@@ -621,7 +650,7 @@ jobs:
           target: google_apis
           arch: x86_64
           ram-size: 3072M
-          disk-size: 4096M
+          disk-size: 6144M
           emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
           disable-animations: true
           script: |
@@ -668,6 +697,9 @@ jobs:
             ${{ runner.temp }}/*-results.txt
             ${{ runner.temp }}/*-samples.txt
             ${{ runner.temp }}/nuvio-hls/fixture-sha256.txt
+            ${{ runner.temp }}/nuvio-hls/low*-headers.txt
+            ${{ runner.temp }}/startup.jsonl
+            ${{ runner.temp }}/host-names.txt
           name: arm64-measurements
           retention-days: 30
 
@@ -746,6 +778,13 @@ jobs:
           downloaded="$RUNNER_TEMP/published-full-optimized/$OPTIMIZED_APK.apk"
           test "$(find "$RUNNER_TEMP/published-full-optimized" -type f | wc -l)" -eq 1
           cmp "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$downloaded"
+          if [[ "$SIDE_BY_SIDE" == true ]]; then
+            archive="$RUNNER_TEMP/verified.zip"
+            GH_TOKEN=${{ github.token }} gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ steps.upload-optimized.outputs.artifact-id }}/zip" > "$archive"
+            [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
+            unzip -p "$archive" | cmp - "$downloaded"
+            echo "::notice title=Verified original ZIP::$(sha256sum "$archive" | cut -d' ' -f1) $(stat -c%s "$archive") bytes"
+          fi
           echo "::notice title=Verified single APK in downloaded artifact::$OPTIMIZED_APK.apk $(sha256sum "$downloaded" | cut -d' ' -f1)"
           sha256sum "$downloaded"
           printf '\nAPK SHA-256: %s\n' "$(sha256sum "$downloaded" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
@@ -819,7 +858,7 @@ jobs:
           target: google_apis
           arch: x86_64
           ram-size: 3072M
-          disk-size: 4096M
+          disk-size: 6144M
           emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
           disable-animations: true
           script: bash .github/scripts/test-local-playback-emulator.sh

@@ -12,6 +12,7 @@ from zipfile import ZipFile
 prefix = "lib/arm64-v8a/"
 inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_text())
 controls = {
+    "beta10": ("com.nuvio.plus.performance.beta10", 168, "8b1a16da1239fa8d64fd8d76858cdeeb526298c79a83cce878bd8dde593e7ddd"),
     "installed-reference": ("com.nuvio.plus.performance", 163, "32150f7ff25dca47c6aa3bcba0719958f0c5871294a12d321e46911d6489fe1f"),
     "beta7": ("com.nuvio.plus.performance.teste", 165, "a0be9064f9520b425681cde212610edd5a1ca0d743fe94a4cd96a0c6634665dd"),
     "beta9": ("com.nuvio.plus.performance.preview", 167, "475fb28915cd6b55614a45ceae2e5b36560456068d47a665bfaeaa62b9a4da94"),
@@ -34,6 +35,8 @@ def inspect_entry(archive, name, depth=0):
             raise ValueError("Unexpected executable outside pinned libraries")
         if prefix == b"PK\x03\x04":
             with ZipFile(BytesIO(prefix + entry.read())) as inner:
+                if len(set(inner.namelist())) != len(inner.namelist()):
+                    raise ValueError("Duplicate nested entry")
                 for child in inner.namelist():
                     inspect_entry(inner, child, depth+1)
 
@@ -85,6 +88,9 @@ def references(root):
             assert cert == beta8_cert
         if folder == "beta9":
             assert cert == "d114d7ceb0de6094a160ad0582fd4b2d7b9c4b79d6f8b14d92b7d1dcace1d8c4"
+        if folder == "beta10":
+            assert cert == "12165e7b5dd59c69f5d99e0622fa651a2732d4105709461cfb3e38ad374c5b28"
+            assert apk.stat().st_size == 68284882
             if cert == os.environ["APK_SIGNING_CERT_SHA256"]:
                 with open(os.environ["GITHUB_ENV"], "a") as env:
                     print("TRIAL_PACKAGE=" + package, file=env)
@@ -103,5 +109,6 @@ if __name__ == "__main__":
     else:
         apk = Path(sys.argv[1])
         issues = verify(apk)
+        assert not issues, issues
         print(f"::notice title=ARM64 inventory::{len(inventory)} exact matches. ELF PT_LOAD below 16 KiB: {issues}")
         print(f"::notice title=ARM64 APK::{apk.stat().st_size} bytes, SHA256 {digest(apk)}")

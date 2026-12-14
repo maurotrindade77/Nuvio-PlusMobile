@@ -34,6 +34,7 @@ import org.robolectric.annotation.Config
 class PlaybackHttpCompatibilityTest {
     @Test fun trialPackageUsesPersonalDefaultOnlyOnCleanInstall() {
         val mode = initialHttpMode("com.nuvio.plus.performance.beta10")
+        assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta11"))
         assertEquals(PlaybackHttpMode.AlwaysAllow, mode)
         assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.other"))
         val preference = PlaybackHttpPreference()

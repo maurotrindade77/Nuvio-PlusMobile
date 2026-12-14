@@ -820,6 +820,9 @@ private fun ExoPlayerSurface(
             event,
             exoPlayer.currentPosition,
             exoPlayer.bufferedPosition - exoPlayer.currentPosition,
+            detail = if (event == PlaybackTraceEvent.FIRST_FRAME) {
+                if (exoPlayer.isCurrentMediaItemLive) "Ao vivo" else "Sob demanda"
+            } else null,
         )
     }
 

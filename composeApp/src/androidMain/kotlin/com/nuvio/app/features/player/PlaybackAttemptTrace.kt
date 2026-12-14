@@ -31,7 +31,7 @@ internal object PlaybackAttemptTrace {
     private const val MAX_ATTEMPTS = 3
     private val attempts = ArrayDeque<Attempt>()
 
-    private val writer = Executors.newSingleThreadExecutor()
+    private val writer = Executors.newSingleThreadScheduledExecutor()
     private var storage: android.content.SharedPreferences? = null
     fun initialize(context: Context) {
         storage = context.getSharedPreferences("playback_attempts_v2", Context.MODE_PRIVATE)
@@ -108,9 +108,30 @@ internal object PlaybackAttemptTrace {
             save()
         }
 
+        // Coalesce bursts of decoder/network callbacks. A closed or cleared attempt
+        // cannot enqueue a delayed write after the final flush.
+        private var pending: java.util.concurrent.ScheduledFuture<*>? = null
         private fun save() {
             if (storage == null) return
-            val item = summary()
+            if (finished == null) {
+                if (pending == null) {
+                    pending = writer.schedule({
+                        synchronized(this) {
+                            if (finished == null) {
+                                pending = null
+                                enqueue(summary())
+                            }
+                        }
+                    }, 250, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
+            } else {
+                pending?.cancel(false)
+                pending = null
+                enqueue(summary())
+            }
+        }
+
+        private fun enqueue(item: Summary) {
             writer.execute {
                 persist(profile, (listOf(item) + read(profile).filterNot { it.id == id }).take(MAX_ATTEMPTS))
             }
@@ -237,8 +258,8 @@ internal class PlaybackTraceHandle {
         active = PlaybackAttemptTrace.start(engine, channel?.traceId ?: UUID.randomUUID().toString(), origin)
     }
 
-    fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null) =
-        active?.record(event, positionMs, bufferedAheadMs) ?: Unit
+    fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null, detail: String? = null) =
+        active?.record(event, positionMs, bufferedAheadMs, detail) ?: Unit
     fun detail(event: PlaybackTraceEvent, detail: String) = active?.record(event, detail = detail) ?: Unit
     fun finish() = active?.finish() ?: Unit
     fun listener() = active?.listener() ?: EventListener.NONE

@@ -477,7 +477,16 @@ class PlaybackFixtureActivity : ComponentActivity() {
             if (historyOnly) {
                 val stored = LivePlaybackTrace.latest()
                 val complete = stored?.attempts == 2 && stored.incidents.lastOrNull()?.kind == LiveTraceEvent.Closed
-                return@LaunchedEffect report(if (complete) "PASS history after restart" else "FAIL history")
+                val recent = PlaybackAttemptTrace.recent().take(2)
+                val grouped = recent.size == 2 && recent.map { it.session }.distinct().size == 1 &&
+                    recent.all { attempt -> attempt.samples.any { it.event == PlaybackTraceEvent.FIRST_FRAME } }
+                PlaybackAttemptTrace.clear()
+                delay(500)
+                val cleared = PlaybackAttemptTrace.recent().isEmpty()
+                return@LaunchedEffect report(
+                    if (complete && grouped && cleared) "PASS history after restart, grouped frames and clear"
+                    else "FAIL history live=$complete grouped=$grouped cleared=$cleared"
+                )
             }
             repeat(320) {
                 delay(250)

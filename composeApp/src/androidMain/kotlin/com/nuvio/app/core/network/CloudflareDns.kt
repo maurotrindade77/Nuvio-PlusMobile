@@ -45,6 +45,14 @@ import org.xbill.DNS.Type
 
 internal fun dnsMonotonicMillis(): Long = System.nanoTime() / 1_000_000
 
+/** Only populated between an OkHttp dnsStart and the matching lookup on its thread. */
+internal object LookupEvidence {
+    private val observer = ThreadLocal<((String) -> Unit)?>()
+    fun begin(report: (String) -> Unit) = observer.set(report)
+    fun end() = observer.remove()
+    fun mark(kind: String) = observer.get()?.invoke(kind)
+}
+
 internal class CloudflareDns(
     private val send: (Int, ByteArray, Long, QueryCancellation) -> ByteArray,
     private val now: () -> Long = ::dnsMonotonicMillis,
@@ -148,7 +156,9 @@ internal class CloudflareDns(
         val name = try { Name.fromString(host, Name.root) }
         catch (_: IOException) { throw InvalidHost() }
         if (host.isEmpty()) throw InvalidHost()
-        return resolve(name, deadline).addresses.ifEmpty { throw NoAddress() }
+        val answer = resolve(name, deadline)
+        LookupEvidence.mark("DoH")
+        return answer.addresses.ifEmpty { throw NoAddress() }
     }
 
     private fun checkOpen() {
@@ -166,7 +176,10 @@ internal class CloudflareDns(
         val task = lock.withLock {
             remaining(deadline)
             cache[name]?.let {
-                if (it.expires > now()) return it.answer ?: throw Unavailable()
+                if (it.expires > now()) {
+                    LookupEvidence.mark("cache")
+                    return it.answer ?: throw Unavailable()
+                }
                 cache.remove(name)
             }
             flights[name] ?: run {

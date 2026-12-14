@@ -1,6 +1,13 @@
 package com.nuvio.app.features.player
 
 import android.os.SystemClock
+import android.content.Context
+import com.nuvio.app.core.network.LookupEvidence
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.Executors
 import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.profiles.ProfileRepository
 import okhttp3.Call
@@ -9,8 +16,9 @@ import okhttp3.Response
 import java.net.InetSocketAddress
 import java.net.Proxy
 
+@Serializable
 internal enum class PlaybackTraceEvent(val firstOnly: Boolean = true) {
-    DNS, DNS_END, CONNECT, TLS, TLS_END, RESPONSE, READY, FIRST_FRAME, AUDIO_ADVANCES,
+    DNS, DNS_END, DNS_FAILURE, CONNECTION, DECODER(false), P2P, CONNECT, TLS, TLS_END, RESPONSE, READY, FIRST_FRAME, AUDIO_ADVANCES,
     BUFFERING(false), RESUME(false), PAUSE(false), SEEK(false), NETWORK(false),
     RELOAD_SOURCES(false), SOURCE_CONFIRMED(false), POSITION_ADVANCES,
     MIME_RETRY(false), RECOVERY(false), ERROR(false), ENDED(false),
@@ -23,69 +31,166 @@ internal object PlaybackAttemptTrace {
     private const val MAX_ATTEMPTS = 3
     private val attempts = ArrayDeque<Attempt>()
 
+    private val writer = Executors.newSingleThreadExecutor()
+    private var storage: android.content.SharedPreferences? = null
+    fun initialize(context: Context) {
+        storage = context.getSharedPreferences("playback_attempts_v2", Context.MODE_PRIVATE)
+        val prefs = storage ?: return
+        writer.execute {
+            prefs.all.keys.forEach { key -> persist(key, read(key)) }
+        }
+    }
+
+    private fun read(key: String): List<Summary> = runCatching {
+        Json.decodeFromString<List<Summary>>(storage?.getString(key, null) ?: "[]")
+            .filter { System.currentTimeMillis() - it.saved in 0..RETENTION_MS }
+    }.getOrDefault(emptyList())
+
+    private fun persist(key: String, items: List<Summary>) {
+        val editor = storage?.edit() ?: return
+        if (items.isEmpty()) editor.remove(key) else editor.putString(key, Json.encodeToString(items))
+        editor.commit()
+    }
+
+    @Synchronized
+    fun clear() {
+        val profile = profileKey()
+        attempts.filter { it.profile == profile }.forEach { it.finish() }
+        attempts.removeAll { it.profile == profile }
+        storage?.edit()?.remove(profile)?.apply()
+        writer.execute { persist(profile, emptyList()) }
+    }
+
+    @Serializable
     data class Sample(
         val event: PlaybackTraceEvent,
         val ms: Long,
         val positionMs: Long? = null,
         val bufferedAheadMs: Long? = null,
+        val detail: String? = null,
+        val elapsedMs: Long? = null,
     )
-    data class Summary(val engine: String, val cloudflare: Boolean, val duration: Long, val samples: List<Sample>)
+    @Serializable
+    data class Summary(
+        val engine: String, val cloudflare: Boolean, val duration: Long, val samples: List<Sample>,
+        val id: String, val session: String, val origin: String, val saved: Long,
+    )
 
     internal class Attempt(
         val engine: String,
         val profile: String,
         val started: Long,
         val cloudflare: Boolean,
+        private val id: String = UUID.randomUUID().toString(),
+        private val session: String = id,
+        private val origin: String = "local",
         private val clock: () -> Long,
     ) {
         private val samples = mutableListOf<Sample>()
         private var finished: Long? = null
 
         @Synchronized
-        fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null) {
-            if (finished != null || samples.size >= MAX_EVENTS || (event.firstOnly && samples.any { it.event == event })) {
-                return
+        fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null,
+                   detail: String? = null, elapsedMs: Long? = null) {
+            if (finished != null || (event.firstOnly && samples.any { it.event == event })) return
+            if (samples.size >= MAX_EVENTS) {
+                val priority = setOf(PlaybackTraceEvent.ERROR, PlaybackTraceEvent.RECOVERY, PlaybackTraceEvent.DNS_FAILURE)
+                if (event !in priority) return
+                val replace = samples.indexOfFirst { !it.event.firstOnly && it.event !in priority }
+                samples.removeAt(if (replace >= 0) replace else samples.indexOfFirst { !it.event.firstOnly })
             }
             samples += Sample(
                 event,
                 (clock() - started).coerceAtLeast(0L),
                 positionMs?.coerceAtLeast(0L),
-                bufferedAheadMs?.coerceAtLeast(0L),
+                bufferedAheadMs?.coerceAtLeast(0L), detail, elapsedMs,
             )
+            save()
+        }
+
+        private fun save() {
+            if (storage == null) return
+            val item = summary()
+            writer.execute {
+                persist(profile, (listOf(item) + read(profile).filterNot { it.id == id }).take(MAX_ATTEMPTS))
+            }
         }
 
         @Synchronized
         fun finish() {
-            if (finished == null) finished = clock()
+            if (finished == null) {
+                finished = clock()
+                save()
+            }
         }
 
         @Synchronized
         fun expired(now: Long): Boolean = finished?.let { now - it > RETENTION_MS } ?: false
 
         @Synchronized
-        fun summary(): Summary = Summary(engine, cloudflare, (finished ?: clock()) - started, samples.toList())
+        fun summary(): Summary = Summary(engine, cloudflare, (finished ?: clock()) - started, samples.toList(), id, session, origin, System.currentTimeMillis())
 
         fun listener() = object : EventListener() {
-            override fun dnsStart(call: Call, domainName: String) = record(PlaybackTraceEvent.DNS)
-            override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<java.net.InetAddress>) =
-                record(PlaybackTraceEvent.DNS_END)
-            override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) =
+            private var began: Long? = null
+            private var kind = "sistema"
+            private var connecting = false
+            private fun resource(call: Call) = when (call.request().url.pathSegments.last().substringAfterLast('.').lowercase()) {
+                "mpd", "m3u8" -> "manifesto"
+                "ts", "m4s" -> "segmento"
+                "vtt", "srt", "ass" -> "legenda"
+                "aac", "m4a" -> "áudio"
+                else -> "mídia"
+            }
+            override fun dnsStart(call: Call, domainName: String) {
+                began = clock()
+                kind = if (domainName == "localhost") "loopback" else "sistema"
+                LookupEvidence.begin { observed -> if (kind != "cache") kind = observed }
+                record(PlaybackTraceEvent.DNS)
+            }
+            override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<java.net.InetAddress>) {
+                LookupEvidence.end()
+                val start = began ?: return
+                began = null
+                record(PlaybackTraceEvent.DNS_END, detail = "$kind • ${resource(call)}", elapsedMs = clock() - start)
+                if (summary().samples.any { it.event == PlaybackTraceEvent.DNS_FAILURE } &&
+                    summary().samples.none { it.detail == "DNS recuperado" }
+                ) record(PlaybackTraceEvent.RECOVERY, detail = "DNS recuperado")
+            }
+            override fun callFailed(call: Call, ioe: java.io.IOException) {
+                val start = began ?: return
+                LookupEvidence.end()
+                began = null
+                record(PlaybackTraceEvent.DNS_FAILURE, detail = "lookup • ${resource(call)}", elapsedMs = clock() - start)
+            }
+            override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
+                val host = call.request().url.host
+                val via = when {
+                    !connecting -> "reutilizada"
+                    host in setOf("localhost", "127.0.0.1", "::1") -> "loopback"
+                    ':' in host || host.all { it.isDigit() || it == '.' } -> "IP literal"
+                    else -> "nova"
+                }
+                record(PlaybackTraceEvent.CONNECTION, detail = via)
+            }
+            override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+                connecting = true
                 record(PlaybackTraceEvent.CONNECT)
+            }
             override fun secureConnectStart(call: Call) = record(PlaybackTraceEvent.TLS)
             override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) = record(PlaybackTraceEvent.TLS_END)
-            override fun responseHeadersEnd(call: Call, response: Response) = record(PlaybackTraceEvent.RESPONSE)
+            override fun responseHeadersEnd(call: Call, response: Response) = record(PlaybackTraceEvent.RESPONSE, detail = "HTTP ${response.code} • ${resource(call)}")
         }
     }
 
     @Synchronized
-    fun start(engine: String): Attempt {
+    fun start(engine: String, session: String, origin: String): Attempt {
         val profile = profileKey()
         attempts.removeAll { it.profile != profile || it.expired(SystemClock.elapsedRealtime()) }
         attempts.lastOrNull()?.finish()
         if (attempts.size == MAX_ATTEMPTS) attempts.removeFirst()
         return Attempt(
             engine, profile, SystemClock.elapsedRealtime(),
-            AppDns.activeCloudflare, SystemClock::elapsedRealtime,
+            AppDns.activeCloudflare, session = session, origin = origin, clock = SystemClock::elapsedRealtime,
         ).also(attempts::addLast)
     }
 
@@ -93,7 +198,7 @@ internal object PlaybackAttemptTrace {
     fun recent(): List<Summary> {
         val profile = profileKey()
         attempts.removeAll { it.profile != profile || it.expired(SystemClock.elapsedRealtime()) }
-        return attempts.asReversed().map(Attempt::summary)
+        return (attempts.asReversed().map(Attempt::summary) + read(profile)).distinctBy { it.id }.take(MAX_ATTEMPTS)
     }
 
     @Synchronized
@@ -104,19 +209,28 @@ internal object PlaybackAttemptTrace {
 
     private fun profileKey(): String {
         val profile = ProfileRepository.state.value.activeProfile
-        return "${profile?.userId.orEmpty()}:${ProfileRepository.activeProfileId}"
+        val key = "${profile?.userId.orEmpty()}:${ProfileRepository.activeProfileId}"
+        return MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 }
 
 internal class PlaybackTraceHandle {
     @Volatile private var active: PlaybackAttemptTrace.Attempt? = null
 
-    fun start(engine: String) {
-        active = PlaybackAttemptTrace.start(engine)
+    fun start(engine: String, channel: LivePlaybackChannel?, url: String) {
+        val origin = when {
+            isEngineLoopback(url) -> "loopback"
+            url.startsWith("file:") || url.startsWith("/") -> "arquivo"
+            url.startsWith("https:", true) -> "HTTPS"
+            url.startsWith("http:", true) -> "HTTP"
+            else -> "outro"
+        }
+        active = PlaybackAttemptTrace.start(engine, channel?.traceId ?: UUID.randomUUID().toString(), origin)
     }
 
     fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null) =
         active?.record(event, positionMs, bufferedAheadMs) ?: Unit
+    fun detail(event: PlaybackTraceEvent, detail: String) = active?.record(event, detail = detail) ?: Unit
     fun finish() = active?.finish() ?: Unit
     fun listener() = active?.listener() ?: EventListener.NONE
 }

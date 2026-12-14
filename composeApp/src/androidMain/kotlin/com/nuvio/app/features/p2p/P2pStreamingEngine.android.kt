@@ -282,7 +282,7 @@ actual object P2pStreamingEngine {
                 DIAGNOSTIC_TAG,
                 "start request=$requestSequence phase=${phase.get()} complete elapsedMs=${elapsedSince(startedAtMs)} " +
                     "stream=${diagnosticId(stream.id)} selectedFile=${stream.fileIndex} fileBytes=${stream.fileSize} " +
-                    "url=${diagnosticLoopbackUrl(stream.url)}",
+                    "route=local",
             )
             currentCoroutineContext().ensureActive()
             phase.set("attach_route")
@@ -321,7 +321,7 @@ actual object P2pStreamingEngine {
                 )) {
                 throw CancellationException("P2P stream start was cancelled")
             }
-            Log.i(TAG, "Nuvio Engine stream ready: ${stream.url}")
+            Log.i(TAG, "Nuvio Engine stream ready")
             Log.i(
                 DIAGNOSTIC_TAG,
                 "start request=$requestSequence phase=route_ready elapsedMs=${elapsedSince(startedAtMs)} " +
@@ -875,16 +875,9 @@ actual object P2pStreamingEngine {
     private fun elapsedSince(startedAtMs: Long): Long =
         (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
 
-    private fun diagnosticId(value: String?): String =
-        value?.trim()?.take(12)?.ifBlank { "none" } ?: "none"
+    private fun diagnosticId(value: String?): String = if (value.isNullOrBlank()) "none" else "set"
 
-    private fun diagnosticLoopbackUrl(value: String): String = runCatching {
-        val uri = android.net.Uri.parse(value)
-        "${uri.scheme}://${uri.host}:${uri.port}/…"
-    }.getOrDefault("unparseable")
-
-    private fun diagnosticMessage(value: String?): String =
-        value?.replace('\n', ' ')?.replace('\r', ' ')?.take(160) ?: "none"
+    private fun diagnosticMessage(value: String?): String = if (value.isNullOrBlank()) "none" else "redacted"
 
     private val DEFAULT_TRACKERS = listOf(
         "udp://zer0day.ch:1337/announce",

@@ -100,7 +100,8 @@ internal fun AndroidDnsSettings(
     }
     if (showPlaybackTrace) {
         val profile by ProfileRepository.state.collectAsStateWithLifecycle()
-        val recent = remember(profile.activeProfile) { PlaybackAttemptTrace.recent() }
+        var recent by remember(profile.activeProfile) { mutableStateOf(PlaybackAttemptTrace.recent()) }
+        val context = LocalContext.current
         AlertDialog(
             onDismissRequest = { showPlaybackTrace = false },
             title = { Text(stringResource(Res.string.playback_trace_title)) },
@@ -122,7 +123,11 @@ internal fun AndroidDnsSettings(
                             stringResource(Res.string.playback_trace_summary, index + 1, summary.engine, dnsMode, summary.duration),
                             style = MaterialTheme.typography.titleSmall,
                         )
+                        Text("Sessão ${summary.session.take(8)} • ${summary.origin}")
                         for (sample in summary.samples) {
+                            sample.detail?.let { detail ->
+                                Text(detail + (sample.elapsedMs?.let { " • duração ${it} ms" } ?: ""))
+                            }
                             Text(stringResource(Res.string.playback_trace_sample, stringResource(sample.event.label()), sample.ms))
                             sample.positionMs?.let { position ->
                                 val ahead = sample.bufferedAheadMs
@@ -134,6 +139,30 @@ internal fun AndroidDnsSettings(
                             }
                         }
                     }
+                }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(enabled = recent.isNotEmpty(), onClick = {
+                        val text = recent.joinToString("\n") { summary ->
+                            buildString {
+                                appendLine("${summary.session.take(8)} • ${summary.engine} • ${summary.origin} • ${summary.duration} ms")
+                                summary.samples.forEach { sample ->
+                                    append("+${sample.ms} ms ${sample.event} ${sample.detail.orEmpty()}")
+                                    sample.elapsedMs?.let { append(" duração=${it}ms") }
+                                    sample.positionMs?.let { append(" posição=${it}ms") }
+                                    sample.bufferedAheadMs?.let { append(" buffer=${it}ms") }
+                                    appendLine()
+                                }
+                            }
+                        }
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Nuvio", text))
+                    }) { Text("Copiar detalhes") }
+                    TextButton(enabled = recent.isNotEmpty(), onClick = {
+                        PlaybackAttemptTrace.clear()
+                        recent = emptyList()
+                    }) { Text("Limpar histórico") }
                 }
             },
             confirmButton = {
@@ -233,6 +262,10 @@ private fun DnsQueryResult(type: String, report: CloudflareDns.QueryReport) {
 }
 
 private fun PlaybackTraceEvent.label() = when (this) {
+    PlaybackTraceEvent.DNS_FAILURE -> Res.string.playback_trace_error
+    PlaybackTraceEvent.CONNECTION -> Res.string.playback_trace_connect
+    PlaybackTraceEvent.DECODER -> Res.string.playback_trace_ready
+    PlaybackTraceEvent.P2P -> Res.string.playback_trace_buffering
     PlaybackTraceEvent.DNS -> Res.string.playback_trace_dns
     PlaybackTraceEvent.DNS_END -> Res.string.playback_trace_dns_end
     PlaybackTraceEvent.CONNECT -> Res.string.playback_trace_connect

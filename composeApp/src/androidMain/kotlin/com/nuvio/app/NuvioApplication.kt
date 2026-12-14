@@ -39,6 +39,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             base.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == false
         AppDns.initialize(base)
         LivePlaybackTrace.initialize(base)
+        com.nuvio.app.features.player.PlaybackAttemptTrace.initialize(base)
         val playbackHttp = base.getSharedPreferences("playback_http", Context.MODE_PRIVATE)
         // attachBaseContext runs before the first player or stream lookup. A saved choice wins.
         val defaultMode = when (base.packageName) {

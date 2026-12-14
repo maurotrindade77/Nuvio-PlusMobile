@@ -745,7 +745,7 @@ private fun ExoPlayerSurface(
         resumeAfterPolicyChange = null
         loads.beginAttempt()
         liveTrace.prepare()
-        playbackDiagnostics.trace.start("Media3")
+        playbackDiagnostics.trace.start("Media3", liveChannel, sourceUrl)
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -927,7 +927,12 @@ private fun ExoPlayerSurface(
         }
 
         fun reportPlayerError(error: PlaybackException) {
-            playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
+            val renderer = error as? androidx.media3.exoplayer.ExoPlaybackException
+            val format = renderer?.rendererFormat
+            val codec = format?.codecs?.takeIf { it.matches(Regex("(hvc1|hev1|avc1|av01|vp09)[.][A-Za-z0-9.]{1,42}")) }
+            playbackDiagnostics.trace.detail(PlaybackTraceEvent.ERROR,
+                "Media3 ${error.errorCode} • ${format?.sampleMimeType ?: "?"} ${codec ?: ""} " +
+                    "${format?.width ?: 0}×${format?.height ?: 0} • suporte ${renderer?.rendererFormatSupport ?: -1}")
             if (
                 playerSettings.decoderPriority == DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON &&
                 effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER &&
@@ -1393,6 +1398,10 @@ private fun ExoPlayerSurface(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                val format = exoPlayer.videoFormat
+                val name = decoderName.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,96}")) } ?: "vídeo"
+                playbackDiagnostics.trace.detail(PlaybackTraceEvent.DECODER,
+                    "$name • ${format?.sampleMimeType} • ${format?.width}×${format?.height}")
                 UsenetPlayback.markStartup(sourceUrl, "decoder_ready")
                 UsenetPlayback.markStartupValue(sourceUrl, "decoder_init_duration", initializationDurationMs)
             }
@@ -1944,6 +1953,7 @@ private fun LibmpvPlayerSurface(
         sanitizePlaybackHeaders(sourceHeaders)
     }
     var playerViewRef by remember { mutableStateOf<NuvioLibmpvView?>(null) }
+    val mpvChannel = LocalLivePlaybackChannel.current
     val autoSyncCoordinator = rememberLibmpvAutoSyncCoordinator( // AutoSync hook
         scope = coroutineScope,
         sourceUrl = sourceUrl,
@@ -2227,7 +2237,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
         watchdogFailure.set(false)
-        playbackDiagnostics.trace.start("libmpv")
+        playbackDiagnostics.trace.start("libmpv", mpvChannel, sourceUrl)
         playbackDiagnostics.attempt += 1
         playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
         Log.i(
@@ -4040,7 +4050,7 @@ private fun diagnosticPlaybackSource(value: String): String = runCatching {
     val uri = Uri.parse(value)
     val host = uri.host.orEmpty()
     val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
-    "scheme=${uri.scheme ?: "none"},host=${host.ifBlank { "none" }},port=${uri.port},loopback=$isLoopback"
+    "scheme=${uri.scheme ?: "none"},loopback=$isLoopback"
 }.getOrDefault("unparseable")
 
 internal fun isLanPlaybackSource(value: String): Boolean {

@@ -47,7 +47,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
-            "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
@@ -83,7 +83,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 CodecFixture(scenario)
                 return@setContent
             }
-            if (scenario in listOf("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")) {
+            if (scenario in listOf("screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3")) {
                 Main10Fixture(requireNotNull(scenario))
                 return@setContent
             }
@@ -354,7 +354,19 @@ class PlaybackFixtureActivity : ComponentActivity() {
     @Composable
     private fun Main10Fixture(scenario: String) {
         var id by remember { mutableStateOf<String?>(null) }
-        val torrent = scenario == "screenTorrent"
+        val tier = scenario.startsWith("tier")
+        val torrent = scenario.endsWith("Torrent")
+        val movie = if (scenario == "tierEac3") "low-eac3.mkv" else if (tier) "low.mkv" else "main10.mkv"
+        val key = if (scenario == "tierSaved") "tierRemote" else scenario
+        val resume = remember {
+            if (scenario == "tierSaved") com.nuvio.app.features.watchprogress.WatchProgressRepository
+                .progressForVideo(key, key)?.lastPositionMs ?: -1L else 0L
+        }
+        val target = when (scenario) {
+            "tierLocal", "tierRemote" -> 0L
+            "tierSaved" -> resume
+            else -> 247000L
+        }
         if (torrent && id == null) {
             LaunchedEffect(Unit) {
                 P2pSettingsRepository.setP2pEnabled(true)
@@ -370,16 +382,16 @@ class PlaybackFixtureActivity : ComponentActivity() {
             }
             return
         }
-        val url = when (scenario) {
-            "screenTorrent" -> ""
-            "screenLocal" -> android.net.Uri.fromFile(java.io.File(filesDir, "downloads/main10.mkv")).toString()
-            "screenRemote" -> "http://10.0.2.2:18080/main10.mkv"
-            else -> "https://10.0.2.2:18443/signed?fixture=1"
+        val url = when {
+            torrent -> ""
+            scenario.endsWith("Local") -> android.net.Uri.fromFile(java.io.File(filesDir, "downloads/$movie")).toString()
+            scenario.endsWith("Redirect") -> "https://10.0.2.2:18443/signed?fixture=$movie"
+            else -> "http://10.0.2.2:18080/$movie"
         }
         val args = fixtureRuntime(url).args.copy(
-            initialPositionMs = 247000L, videoId = scenario, parentMetaId = scenario,
+            initialPositionMs = target, videoId = key, parentMetaId = key,
             torrentInfoHash = id, torrentFileIdx = if (torrent) 1 else null,
-            torrentFilename = if (torrent) "main10.mkv" else null,
+            torrentFilename = if (torrent) movie else null,
         )
         val previous = remember { PlaybackAttemptTrace.recent().map { it.id }.toSet() }
         val began = remember { android.os.SystemClock.elapsedRealtime() }
@@ -390,7 +402,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 snapshot = sample
             }
         }
-        CompositionLocalProvider(LocalPlaybackProbe provides observe) { NuvioTheme { PlayerScreenContent(args) } }
+        var runtime by remember { mutableStateOf<PlayerScreenRuntime?>(null) }
+        CompositionLocalProvider(LocalPlaybackProbe provides observe, LocalRuntimeProbe provides { runtime = it }) {
+            NuvioTheme { PlayerScreenContent(args) }
+        }
         LaunchedEffect(Unit) {
             val settings = PlayerSettingsRepository.uiState.value
             if (settings.androidPlaybackEngine != AndroidPlaybackEngine.ExoPlayer || !settings.autoSwitchPlaybackEngineOnError)
@@ -405,7 +420,18 @@ class PlaybackFixtureActivity : ComponentActivity() {
             var first = -1L
             var transition = -1L
             var original = -1L
-            repeat(1600) {
+            if (scenario == "tierSaved" && resume !in 245000..258000)
+                return@LaunchedEffect report("FAIL tierSaved missing stored progress=$resume")
+            var sought = false
+            var crossed = false
+            var lastBefore = -1L
+            val finish = when (scenario) {
+                "tierLocal" -> 1433000L
+                "tierRemote" -> 251000L
+                "tierSaved", "tierEac3" -> target + 62000L
+                else -> 547000L
+            }
+            repeat(if (scenario == "tierLocal") 6900 else 1750) {
                 delay(250)
                 val elapsed = android.os.SystemClock.elapsedRealtime() - began
                 val sample = snapshot
@@ -421,11 +447,25 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     }
                 }
                 if (engine == AndroidPlaybackEngine.Libmpv && transition < 0) transition = elapsed
-                if (elapsed - lastSample < 4000 && (seek != null || !sample.isPlaying || sample.positionMs < 245000)) return@repeat
+                if (scenario == "tierRemote" && !sought && sample.isPlaying && sample.positionMs >= 3500) {
+                    runtime?.seekBy(247000L - sample.positionMs)
+                    sought = true
+                    last = null
+                    lastSample = elapsed
+                    seek = null
+                    return@repeat
+                }
+                val anchor = if (sought) 247000L else target
+                if (scenario == "tierLocal" && sample.isPlaying) {
+                    if (sample.positionMs < 247000) lastBefore = sample.positionMs
+                    else if (lastBefore >= 245000 && sample.positionMs < 249000) crossed = true
+                }
+                if (elapsed - lastSample < 3500 && (seek != null || !sample.isPlaying || sample.positionMs < anchor - 2000)) return@repeat
                 lastSample = elapsed
                 val attempts = PlaybackAttemptTrace.recent().filter { it.id !in previous }
                 val error = attempts.firstOrNull { it.engine == "Media3" }?.samples?.firstOrNull { it.event == PlaybackTraceEvent.ERROR }
                 if (error != null && original < 0) {
+                    report("origin $scenario ${error.detail}")
                     original = error.ms
                     reason = error.detail?.substringBefore(" • ")?.takeIf { it.matches(Regex("Media3 [0-9]+")) } ?: "unclassified"
                 }
@@ -433,8 +473,8 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 val audio = sample.audioPtsMs ?: sample.renderedAudio.toLong()
                 val video = sample.estimatedFrame ?: sample.renderedFrames
                 report("sample $scenario t=$elapsed engine=$engine position=$position audio=$audio video=$video dropped=${sample.droppedFrames} buffer=${sample.bufferedPositionMs-position} software=${sample.softwareVideo} error=$reason")
-                if (seek == null && sample.isPlaying && position >= 245000) {
-                    if (position > 249000) return@LaunchedEffect report("FAIL $scenario resume=$position")
+                if (seek == null && sample.isPlaying && position >= anchor - 2000) {
+                    if (position > anchor + 2000) return@LaunchedEffect report("FAIL $scenario resume=$position")
                     seek = position
                 }
                 if (seek == null) {
@@ -449,14 +489,24 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 }
                 last = sample
                 if (stalled > 3) return@LaunchedEffect report("FAIL $scenario stalled at $position engine=$engine error=$reason")
-                if (position >= 547000) {
+                if (position >= finish) {
+                    if (scenario == "tierRemote") {
+                        runtime?.flushWatchProgress()
+                        delay(1500)
+                    }
                     val switched = engine == AndroidPlaybackEngine.Libmpv
                     val linked = attempts.any { it.engine == "libmpv" && attempts.any { exo ->
                         exo.session == it.session && exo.engine == "Media3" && exo.samples.any { s -> s.event == PlaybackTraceEvent.ERROR }
                     } }
-                    val status = if ((switched && !linked) || sample.videoWidth != 1920 || sample.videoHeight != 1080 ||
-                        missing != 0 || stalled != 0) "FAIL" else "PASS"
-                    return@LaunchedEffect report("$status $scenario engine=$engine linked=$linked seek=$seek position=$position missing=$missing stalls=$stalled reason=$reason errorMs=$original switchMs=$transition avMs=$first tookMs=$elapsed")
+                    val status = when {
+                        sample.videoWidth != 1920 || sample.videoHeight != 1080 || missing != 0 || stalled != 0 ||
+                            first < 0 || (torrent && route == null) || (scenario == "tierLocal" && !crossed) ||
+                            (scenario == "tierRemote" && !sought) || runtime?.activeVideoId != key -> "FAIL"
+                        !switched && original < 0 -> "DIRECT"
+                        !switched || !linked || !reason.startsWith("Media3 400") || transition < 0 -> "FAIL"
+                        else -> "PASS"
+                    }
+                    return@LaunchedEffect report("$status $scenario engine=$engine linked=$linked seek=$seek position=$position missing=$missing stalls=$stalled crossed=$crossed target=$anchor reason=$reason errorMs=$original switchMs=$transition avMs=$first tookMs=$elapsed")
                 }
             }
             report("FAIL $scenario timeout engine=$engine position=${snapshot.positionMs} error=$reason")

@@ -56,15 +56,17 @@ class Handler(BaseHTTPRequestHandler):
         if name == "signed" and tls:
             counts["redirect"] += 1
             self.send_response(307)
-            self.send_header("Location", "/main10.mkv")
+            self.send_header("Location", "/low.mkv" if url.query == "fixture=low.mkv" else "/main10.mkv")
             self.end_headers()
             return
-        if name in ("seed/episodes/main10.mkv", "seed/episodes/hevc.mkv"):
+        if name in ("seed/episodes/low.mkv", "seed/episodes/main10.mkv", "seed/episodes/hevc.mkv"):
             name = name.rsplit("/", 1)[1]
             counts["seed"] += 1
+            if name == "low.mkv" and counts["seed"] == 140:
+                time.sleep(2)
             if counts["seed"] <= 3:
                 time.sleep(.4)
-        if name in ("avc.mkv", "hevc.mkv", "main10.mkv", "eac3.mkv"):
+        if name in ("low.mkv", "low-eac3.mkv", "avc.mkv", "hevc.mkv", "main10.mkv", "eac3.mkv"):
             path = fixture / name
             size = path.stat().st_size
             match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
@@ -282,29 +284,42 @@ def exercise(scenario):
         page = ui["wait_for"]("HTTP consent", lambda nodes: ui["has"](nodes, once))
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
-    screen = scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
-    deadline = time.monotonic() + (110 if scenario.startswith("round") else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
+    screen = scenario.startswith("tier") or scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
+    deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 110 if scenario.startswith("round") else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
+    next_capture = time.monotonic() + 18
     while time.monotonic() < deadline:
         messages = events()
-        if any(line.startswith(("PASS", "FAIL")) for line in messages):
+        if screen and time.monotonic() >= next_capture:
+            next_capture = time.monotonic() + 30
+            try:
+                # Capture only a digest and luminance from the centre of the synthetic video.
+                png = adb("exec-out", "screencap", "-p")
+                rgb = subprocess.run(["ffmpeg","-loglevel","error","-i","pipe:0","-vf","crop=iw/2:ih/4,scale=32:18","-pix_fmt","rgb24","-f","rawvideo","-"],input=png,capture_output=True,timeout=8).stdout
+                if len(rgb) == 1728:
+                    import hashlib
+                    with (fixture.parent / "display-samples.txt").open("a") as out:
+                        print(scenario, int(time.monotonic()*1000), hashlib.sha256(rgb).hexdigest(), min(rgb), max(rgb), file=out)
+            except Exception:
+                pass
+        if any(line.startswith(("PASS", "FAIL", "DIRECT")) for line in messages):
             break
         time.sleep(1)
     if scenario.startswith("round"):
         with (fixture.parent / "transfer-samples.txt").open("a") as report:
             print(*messages, sep="\n", file=report)
-        return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL " + scenario + " timeout")
+        return next((line for line in messages if line.startswith(("PASS", "FAIL", "DIRECT"))), "FAIL " + scenario + " timeout")
     if scenario.startswith("caption"):
         return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL caption timeout")
     if screen:
         with (fixture.parent / "recovery-samples.txt").open("a") as report:
             print(*messages, sep="\n", file=report)
-        if scenario == "screenTorrent" and not counts["seed"]:
+        if scenario.endswith("Torrent") and not counts["seed"]:
             return "FAIL screenTorrent no webseed " + str(messages[-1:])
-        if scenario != "screenLocal" and not counts["mkv206"]:
+        if not scenario.endswith("Local") and not counts["mkv206"]:
             return "FAIL " + scenario + " missing Range"
-        if scenario == "screenRedirect" and not counts["redirect"]:
+        if scenario.endswith("Redirect") and not counts["redirect"]:
             return "FAIL " + scenario + " missing redirect"
-        return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL " + scenario + " timeout")
+        return next((line for line in messages if line.startswith(("PASS", "FAIL", "DIRECT"))), "FAIL " + scenario + " timeout")
     if scenario.startswith(("file-", "range-")):
         if scenario.startswith("range-"):
             assert counts["mkv206"], "Range missing"
@@ -418,6 +433,19 @@ if __name__ == "__main__":
         adb("push", str(fixture / "episodes.torrent"), downloads + "/episodes.torrent")
         adb("shell", f"chown {uid}:{uid} {downloads}/episodes.torrent && restorecon {downloads}/episodes.torrent")
         for case in ("roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+            try:
+                result = exercise(case)
+            except Exception as failure:
+                result = f"FAIL {case} {type(failure).__name__}"
+            with (fixture.parent / "integrated-results.txt").open("a") as out:
+                print(result, file=out)
+        for clip in ("low.mkv", "episodes.torrent"):
+            if clip == "episodes.torrent":
+                subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture, "tier"], check=True)
+            dest = downloads + "/" + clip
+            subprocess.run(["adb","push",str(fixture/clip),dest],check=True,timeout=180)
+            adb("shell", f"chown {uid}:{uid} {dest} && restorecon {dest}")
+        for case in ("tierRemote","tierSaved","tierTorrent","tierRedirect","tierEac3","tierLocal"):
             try:
                 result = exercise(case)
             except Exception as failure:

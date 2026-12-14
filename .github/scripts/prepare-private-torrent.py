@@ -17,7 +17,7 @@ def bencode(value):
 
 
 root = Path(sys.argv[1])
-files = [root / 'hevc.mkv', root / 'main10.mkv']
+files = [root / 'hevc.mkv', root / ('low.mkv' if len(sys.argv) > 2 else 'main10.mkv')]
 length = 256 * 1024
 pieces = bytearray()
 pending = b''

@@ -268,7 +268,7 @@ def exercise(scenario):
         assert any(line.startswith("PASS") for line in messages), "format sequence"
         assert counts["generic"] and counts["stable"] >= 2, "missing variable responses"
         return f"formats: {messages[-1]} stable={counts['stable']} staleHead={counts['head-stale']}"
-    if scenario in ("routes", "live", "history", "filters", "rtsp", "native"):
+    if scenario in ("routes", "live", "history", "filters", "rtsp", "native", "screenFixed"):
         if scenario == "live":
             assert counts["liveA.m3u8"] and counts["liveB.m3u8"], "both attempts required"
         assert any(line.startswith("PASS") for line in messages), "live diagnostics"
@@ -335,6 +335,21 @@ if __name__ == "__main__":
         print("::notice title=Native playback::" + exercise("native"), flush=True)
     except Exception as exc:
         print(f"::warning title=Native playback pending::{type(exc).__name__} {events()[-2:]}", flush=True)
+    if os.getenv("SIDE_BY_SIDE") == "true":
+        try:
+            adb("shell", "am", "force-stop", package)
+            ui["launch"]()
+            nodes = ui["open_playback"]()
+            ui["tap"](nodes, "Player")
+            nodes = ui["wait_for"]("engine settings", lambda rows: ui["has"](rows, "Playback Engine"))
+            ui["tap"](nodes, "Playback Engine")
+            nodes = ui["wait_for"]("engine choices", lambda rows: ui["has"](rows, "libmpv") and ui["has"](rows, "ExoPlayer"))
+            ui["tap"](nodes, "ExoPlayer")
+            ui["wait_for"]("fixed player", lambda rows: ui["has"](rows, "ExoPlayer") and not ui["has"](rows, "libmpv"))
+            time.sleep(.5)
+            print("::notice title=Fixed engine UI::" + exercise("screenFixed"), flush=True)
+        except Exception as exc:
+            print(f"::warning title=Fixed engine UI pending::{type(exc).__name__} {events()[-2:]}", flush=True)
     if (fixture / "mediamtx").is_file():
         try:
             adb("reverse", "tcp:18554", "tcp:18554")

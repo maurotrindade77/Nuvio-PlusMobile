@@ -44,7 +44,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
-            "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
@@ -67,6 +67,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             }
             if (scenario.startsWith("file-") || scenario.startsWith("range-")) {
                 CodecFixture(scenario)
+                return@setContent
+            }
+            if (scenario == "screenFixed") {
+                ScreenFixture()
                 return@setContent
             }
             if (scenario == "native") {
@@ -224,6 +228,30 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 it.scope = scope
                 it.playerSettingsUiState = PlayerSettingsUiState(streamReuseLastLinkEnabled = false)
             }
+        }
+    }
+
+    /** A real unsupported container, the persisted engine and the same screen used by the app. */
+    @Composable
+    private fun ScreenFixture() {
+        val url = android.net.Uri.fromFile(java.io.File(filesDir, "downloads/fixture.nut")).toString()
+        val args = fixtureRuntime(url).args
+        val previous = remember { PlaybackAttemptTrace.recent().firstOrNull()?.session }
+        NuvioTheme { PlayerScreenContent(args) }
+        LaunchedEffect(Unit) {
+            val settings = PlayerSettingsRepository.uiState.value
+            if (settings.androidPlaybackEngine != AndroidPlaybackEngine.ExoPlayer || !settings.autoSwitchPlaybackEngineOnError)
+                return@LaunchedEffect report("FAIL fixed preference unavailable")
+            repeat(120) {
+                delay(250)
+                val current = PlaybackAttemptTrace.recent().filter { it.session != previous }
+                val mpv = current.firstOrNull() ?: return@repeat
+                val exo = current.firstOrNull { it.session == mpv.session && it.engine == "Media3" } ?: return@repeat
+                if (exo.samples.any { it.event == PlaybackTraceEvent.ERROR } &&
+                    mpv.engine == "libmpv" && mpv.samples.any { it.event == PlaybackTraceEvent.POSITION_ADVANCES }
+                ) return@LaunchedEffect report("PASS production screen fixed Media3 error to MPV position event")
+            }
+            report("FAIL fixed screen no transition")
         }
     }
 

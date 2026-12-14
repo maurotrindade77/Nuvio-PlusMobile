@@ -1,15 +1,9 @@
 package com.nuvio.android
 
 import android.app.UiAutomation
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
 import android.content.res.Configuration
-import android.database.MatrixCursor
-import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
-import android.provider.DocumentsProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
@@ -22,42 +16,11 @@ import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerSettingsRepository
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 private val videoUri = DocumentsContract.buildDocumentUri("com.nuvio.fixture.documents", "clip")
-
-/** Read-only test asset. No files or paths are selected by the caller. */
-class PlaybackDocuments : DocumentsProvider() {
-    override fun onCreate() = true
-    override fun queryRoots(projection: Array<out String>?) =
-        MatrixCursor(projection ?: arrayOf(DocumentsContract.Root.COLUMN_ROOT_ID))
-    override fun queryChildDocuments(parent: String, projection: Array<out String>?, order: String?) =
-        MatrixCursor(projection ?: arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID))
-    override fun queryDocument(id: String, projection: Array<out String>?) =
-        MatrixCursor(projection ?: arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_MIME_TYPE)).apply {
-            require(id == "clip")
-            newRow().add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, id)
-                .add(DocumentsContract.Document.COLUMN_MIME_TYPE, "video/mp4")
-        }
-    override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
-        require(id == "clip" && mode == "r")
-        val file = File(requireNotNull(context).cacheDir, "clip.mp4")
-        requireNotNull(context).assets.open("subtitles/video.mp4").use { file.outputStream().use(it::copyTo) }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    }
-}
-
-class PlaybackGrant : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val flag = Intent.FLAG_GRANT_READ_URI_PERMISSION
-        if (intent.action == "fixture.grant") context.grantUriPermission("com.nuviodebug.com", videoUri, flag)
-        else context.revokeUriPermission(videoUri, flag)
-    }
-}
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackDocumentsTest {
@@ -68,8 +31,9 @@ class PlaybackDocumentsTest {
         val automation = test.uiAutomation
         val receiver = test.context.packageName + "/com.nuvio.android.PlaybackGrant"
         fun permission(action: String) {
-            val fd = automation.executeShellCommand("am broadcast --include-stopped-packages -n $receiver -a fixture.$action")
-            ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+            val fd = automation.executeShellCommand("am broadcast --user 0 --include-stopped-packages -n $receiver -a fixture.$action")
+            val result = ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
+            check("result=42" in result) { "Missing receiver confirmation" }
         }
         val visible = mutableStateOf(true)
         val url = videoUri.toString()

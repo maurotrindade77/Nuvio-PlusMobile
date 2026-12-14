@@ -414,6 +414,19 @@ class PlayerEngineSwitchTrackPreferenceTest {
     }
 
     @Test
+    fun acknowledgedStartWithoutAFrameCannotReplaceSavedProgressOnDecoderFailure() {
+        for (frames in listOf(-1, 0, 12)) {
+            val runtime = failoverRuntime()
+            runtime.resetIdentityStateIfNeeded()
+            runtime.activeInitialPositionMs = 247000L
+            runtime.initialSeekApplied = true
+            runtime.playbackSnapshot = PlayerPlaybackSnapshot(positionMs = 190L, renderedFrames = frames)
+            assertTrue(runtime.maybeFailoverPlaybackEngine(true))
+            assertEquals(if (frames > 0) 190L else 247000L, runtime.activeInitialPositionMs)
+        }
+    }
+
+    @Test
     fun remoteSwitchPreservesSourceAndPrivateRequestContext() {
         for (url in listOf("https://example.com/video.mp4", "http://media.example/signed?sig=example")) {
             val runtime = failoverRuntime()

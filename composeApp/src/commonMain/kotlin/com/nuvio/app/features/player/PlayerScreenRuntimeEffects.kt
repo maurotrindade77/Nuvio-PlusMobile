@@ -417,7 +417,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(
         playerController,
         playerControllerSourceUrl,
+        playbackSnapshotKey,
         playbackSnapshot.isLoading,
+        playbackSnapshot.isOpening,
         playbackSnapshot.durationMs,
         activeInitialPositionMs,
         activeInitialProgressFraction,
@@ -426,6 +428,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         val controller = playerController ?: return@LaunchedEffect
         if (playerControllerSourceUrl != activeSourceUrl) return@LaunchedEffect
         if (initialSeekApplied || playbackSnapshot.isLoading) return@LaunchedEffect
+        // Before MPV_EVENT_FILE_LOADED a remote demuxer can be idle without reporting
+        // buffering. A seek sent at that point is discarded, including on a paused load.
+        if (controller.playbackEngine == AndroidPlaybackEngine.Libmpv &&
+            (playbackSnapshotKey != activePlaybackKey || playbackSnapshot.isOpening)
+        ) return@LaunchedEffect
         if (isPartySynced && PartyRepository.playback.value != null) {
             initialSeekApplied = true
             return@LaunchedEffect

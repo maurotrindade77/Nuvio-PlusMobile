@@ -520,8 +520,14 @@ internal fun PlayerScreenRuntime.compatibleAlternative(): AndroidPlaybackEngine?
 
 private fun PlayerScreenRuntime.prepareEngineSwitch(target: AndroidPlaybackEngine) {
     val pending = pendingSeekTarget?.takeIf { it.second.elapsedNow() < PendingSeekWindow }?.first
-    val position = pending ?: scrubbingPositionMs ?: playbackSnapshot.positionMs.takeIf { initialSeekApplied && it > 0 }
-    if (initialSeekApplied && playbackSnapshot.positionMs > 0 && pending == null) flushWatchProgress()
+    // Media3 can acknowledge setMediaItem(start) and report its demuxer clock near
+    // zero before the first decoded frame. Do not persist that clock as the resume point.
+    val unrenderedStart = activeInitialPositionMs > 0L &&
+        playerController?.playbackEngine == AndroidPlaybackEngine.ExoPlayer &&
+        playbackSnapshot.renderedFrames <= 0 && !playbackSnapshot.isPlaying
+    val observed = playbackSnapshot.positionMs.takeIf { initialSeekApplied && !unrenderedStart && it > 0 }
+    val position = pending ?: scrubbingPositionMs ?: observed
+    if (observed != null && pending == null) flushWatchProgress()
     if (position != null) {
         activeInitialPositionMs = position.coerceAtLeast(0L)
         activeInitialProgressFraction = null

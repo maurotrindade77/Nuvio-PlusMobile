@@ -39,7 +39,10 @@ def review():
                                      for clip in ("avc", "hevc", "main10", "eac3")])
         print(f"::notice title=Isolated missing or failed::{isolated}")
         failures.extend(isolated)
-        failures.extend(missing(read("integrated-results.txt"), ["screenLocal", "screenRemote", "screenRedirect", "screenTorrent"]))
+        integrated = read("integrated-results.txt")
+        if integrated.count("PASS caption ") != 2:
+            failures.append("caption")
+        failures.extend(missing(integrated, ["screenLocal", "screenRemote", "screenRedirect", "screenTorrent"]))
         for key in ("live", "transport", "startup"):
             text = read(key + "-results.txt")
             if not text or "FAIL" in text or "pending" in text or "incomplete" in text:

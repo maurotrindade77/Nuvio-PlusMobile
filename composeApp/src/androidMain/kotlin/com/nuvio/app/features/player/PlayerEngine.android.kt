@@ -116,6 +116,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+internal val LocalMpvCueProbe = androidx.compose.runtime.staticCompositionLocalOf<((StyledSubtitleCues) -> Unit)?> { null }
+
 private const val TAG = "NuvioPlayer"
 private const val PLAYER_DIAGNOSTIC_TAG = "NuvioPlayerDiag"
 
@@ -2087,7 +2089,9 @@ private fun LibmpvPlayerSurface(
                 if (property == "time-pos" && value > 0.0 && !mpvPaused.get()) {
                     playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES, (value * 1000).toLong())
                 }
-                if (property == "duration" || property == "time-pos" || property == "speed") {
+                // time-pos can arrive every frame. The periodic snapshot below already reads the
+                // clock, tracks and cache. Avoid queuing synchronous JNI reads for every frame.
+                if (property == "duration" || property == "speed") {
                     dispatchSnapshot()
                 }
             }
@@ -2299,7 +2303,7 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
-        launch {
+        launch(Dispatchers.Default) {
             var reported = false
             while (isActive) {
                 delay(1000L)
@@ -2311,21 +2315,26 @@ private fun LibmpvPlayerSurface(
                 reported = blocked
             }
         }
-        var reportedCompatibility = false
-        while (isActive) {
-            if (view.compatibilityOutput && !reportedCompatibility) {
-                playbackDiagnostics.trace.detail(PlaybackTraceEvent.DECODER, "MPV • GPU Next → GPU • início parado")
-                reportedCompatibility = true
+        // Poll on a wall-clock dispatcher, independent of UI frames and animation pauses.
+        launch(Dispatchers.Default) {
+            var reportedCompatibility = false
+            while (isActive) {
+                if (view.compatibilityOutput && !reportedCompatibility) {
+                    playbackDiagnostics.trace.detail(PlaybackTraceEvent.DECODER, "MPV • GPU Next → GPU • início parado")
+                    reportedCompatibility = true
+                }
+                // The native observer can miss the initial cue when sid and codec change together.
+                if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
+                val snapshot = view.snapshot()
+                if (snapshot.isPlaying && snapshot.audioPtsMs != null && snapshot.audioPtsMs > 0)
+                    playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES, snapshot.positionMs)
+                withContext(Dispatchers.Main.immediate) {
+                    latestOnSnapshot.value(snapshot)
+                    nowPlayingController?.syncPlayback(snapshot)
+                    view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
+                }
+                delay(250L)
             }
-            // The native observer can miss the initial cue when sid and codec change together.
-            if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
-            val snapshot = view.snapshot()
-            if (snapshot.isPlaying && snapshot.audioPtsMs != null && snapshot.audioPtsMs > 0)
-                playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES, snapshot.positionMs)
-            latestOnSnapshot.value(snapshot)
-            nowPlayingController?.syncPlayback(snapshot)
-            view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-            delay(250L)
         }
     }
 
@@ -2415,7 +2424,11 @@ private fun LibmpvPlayerSurface(
                 view.releaseMpv()
             },
         )
-        playerViewRef?.let { view -> StyledSubtitleOverlay(view.subtitleCues, view.subtitleStyle) }
+        playerViewRef?.let { view ->
+            val cues = view.subtitleCues
+            LocalMpvCueProbe.current?.let { observe -> SideEffect { observe(cues) } }
+            StyledSubtitleOverlay(cues, view.subtitleStyle)
+        }
     }
 }
 

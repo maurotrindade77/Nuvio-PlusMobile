@@ -42,6 +42,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         ) return finish()
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
+            "captionPaused", "captionImmediate",
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
@@ -61,6 +62,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
+            if (scenario == "captionPaused" || scenario == "captionImmediate") {
+                CaptionFixture(scenario == "captionPaused")
+                return@setContent
+            }
             if (scenario.startsWith("manifest")) {
                 if (PlaybackHttpPolicy.state.value.mode != PlaybackHttpMode.AlwaysAllow) {
                     LaunchedEffect(Unit) { report("FAIL expected Always allow before live tests") }
@@ -236,6 +241,54 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 it.scope = scope
                 it.playerSettingsUiState = PlayerSettingsUiState(streamReuseLastLinkEnabled = false)
             }
+        }
+    }
+
+    @Composable
+    private fun CaptionFixture(paused: Boolean) {
+        fun asset(name: String) = android.net.Uri.fromFile(java.io.File(filesDir, "downloads/$name")).toString()
+        val subtitles = remember {
+            listOf(StreamSubtitle(asset("captions.srt"), "en", "Captions"), StreamSubtitle(asset("styled.ass"), "en", "Styled"))
+        }
+        var cue by remember { mutableStateOf(false) }
+        val observe: (StyledSubtitleCues) -> Unit = remember {
+            { cues -> cue = cues.blocks.any { it.text.text.contains("First caption") } }
+        }
+        NuvioTheme {
+            CompositionLocalProvider(LocalMpvCueProbe provides observe, LocalSoftwareRecovery provides true) {
+                PlatformPlayerSurface(
+                    sourceUrl = asset("video.mp4"), externalSubtitles = subtitles, modifier = Modifier.fillMaxSize(),
+                    playbackEngine = AndroidPlaybackEngine.Libmpv, playWhenReady = !paused,
+                    onControllerReady = {
+                        controller = it
+                        it.applySubtitleStyle(SubtitleStyleState(fontSizeSp = 28, appearance = SubtitleAppearance("serif", 16, true, 80, 3)))
+                    },
+                    onSnapshot = { snapshot = it }, onError = { if (it != null) failed = true },
+                )
+            }
+        }
+        LaunchedEffect(Unit) {
+            var selected = false
+            var first = -1L
+            repeat(200) {
+                delay(100)
+                val sample = snapshot
+                val current = controller ?: return@repeat
+                if (!selected && sample.durationMs > 15000 && sample.videoWidth > 0) {
+                    val tracks = current.getSubtitleTracks()
+                    if (tracks.size != 2) return@repeat
+                    val srt = tracks.firstOrNull { it.label.contains("Captions") } ?: return@repeat
+                    current.selectSubtitleTrack(srt.index)
+                    if (paused) current.play()
+                    selected = true
+                }
+                if (cue && first < 0) first = sample.positionMs
+                if (failed || sample.positionMs >= 5600) {
+                    val ok = !failed && selected && first in 1500L..4999L && !cue && (sample.audioPtsMs ?: 0) > 4000
+                    return@LaunchedEffect report("${if (ok) "PASS" else "FAIL"} caption paused=$paused first=$first position=${sample.positionMs} cleared=${!cue} audio=${sample.audioPtsMs}")
+                }
+            }
+            report("FAIL caption paused=$paused first=$first position=${snapshot.positionMs} selected=$selected")
         }
     }
 

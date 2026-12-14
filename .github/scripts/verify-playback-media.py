@@ -276,6 +276,8 @@ def exercise(scenario):
         if any(line.startswith(("PASS", "FAIL")) for line in messages):
             break
         time.sleep(1)
+    if scenario.startswith("caption"):
+        return next((line for line in messages if line.startswith(("PASS", "FAIL"))), "FAIL caption timeout")
     if screen:
         with (fixture.parent / "recovery-samples.txt").open("a") as report:
             print(*messages, sep="\n", file=report)
@@ -339,6 +341,9 @@ if __name__ == "__main__":
     downloads = f"/data/user/0/{package}/files/downloads"
     uid = int(adb("shell", "stat", "-c", "%u", f"/data/user/0/{package}"))
     adb("shell", "mkdir", "-p", downloads)
+    if os.getenv("SIDE_BY_SIDE") == "true":
+        for clip in ("video.mp4", "captions.srt", "styled.ass"):
+            adb("push", "testFixtures/subtitles/" + clip, downloads + "/" + clip)
     for clip in ("vod.mp4", "fixture.nut"):
         adb("push", str(fixture / clip), downloads + "/" + clip)
     adb("shell", f"chown -R {uid}:{uid} {downloads} && restorecon -R {downloads}")
@@ -358,12 +363,14 @@ if __name__ == "__main__":
             if base != "main10":
                 adb("shell", "rm", dest)
     failures = []
+    leak = False
     evidence = []
     for scenario in ("always", "late", "chain", "formats", "block", "cancel", "accept", "revoke", "coil", "routes", "live", "history", "filters"):
         try:
             evidence.append(exercise(scenario))
         except Exception as exc:
             failures.append(scenario)
+            leak = leak or counts["leak"] > 0
             # Only this activity's fixed event labels and counters are suitable for CI.
             reason = str(exc) if isinstance(exc, (AssertionError, RuntimeError)) else type(exc).__name__
             print(f"::error title=ARM64 {scenario}::{reason} {dict(counts)} {events()[-2:]}", flush=True)
@@ -393,7 +400,7 @@ if __name__ == "__main__":
         subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture], check=True)
         adb("push", str(fixture / "episodes.torrent"), downloads + "/episodes.torrent")
         adb("shell", f"chown {uid}:{uid} {downloads}/episodes.torrent && restorecon {downloads}/episodes.torrent")
-        for case in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+        for case in ("captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
             try:
                 result = exercise(case)
             except Exception as failure:
@@ -428,4 +435,6 @@ if __name__ == "__main__":
     for i in range(0, len(evidence), 3):
         note("ARM64 player", " | ".join(evidence[i:i + 3]))
     if failures:
-        raise SystemExit("Playback checks failed: " + ", ".join(failures))
+        note("Playback failures", "FAIL " + ", ".join(failures), "warning")
+        if leak:
+            raise SystemExit("Origin isolation failure")

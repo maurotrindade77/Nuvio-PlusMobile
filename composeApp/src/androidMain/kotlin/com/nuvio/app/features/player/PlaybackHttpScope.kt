@@ -42,3 +42,11 @@ internal class PlaybackHttpScope(
         dispatcher.cancelAll()
     }
 }
+
+/** This exception is intentionally limited to the personal Full packages. */
+internal fun initialHttpMode(packageName: String) = when (packageName) {
+    "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste",
+    "com.nuvio.plus.performance.teste166", "com.nuvio.plus.performance.preview",
+    "com.nuvio.plus.performance.beta10" -> PlaybackHttpMode.AlwaysAllow
+    else -> PlaybackHttpMode.Ask
+}

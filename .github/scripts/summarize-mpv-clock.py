@@ -7,6 +7,8 @@ text = Path(sys.argv[1]).read_text()
 trials = re.split(r'(?m)^([1-3] [a-z:]+ (?:FAIL|PASS))$', text)
 for i in range(1, len(trials), 2):
     label, data = trials[i:i+2]
+    if "original" in label:
+        print(f"::notice title=Caption {label}::{[line for line in data.splitlines() if line.startswith(('stage=first-caption', 'stage=cleared'))]}")
     if "FAIL" not in label:
         continue
     frames = [line for line in data.splitlines() if line.startswith("compat=")]

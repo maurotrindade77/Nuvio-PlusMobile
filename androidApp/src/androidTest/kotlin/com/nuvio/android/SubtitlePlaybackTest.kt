@@ -191,6 +191,9 @@ class SubtitlePlaybackTest {
                 }
             }
             awaitText("First caption", "initial local caption")
+            if (engine == AndroidPlaybackEngine.Libmpv) {
+                android.util.Log.i("MpvTrial", "stage=first-caption position=${snapshot.positionMs} audio=${snapshot.audioPtsMs}")
+            }
             compose.waitUntil(10_000) { compose.runOnIdle { !snapshot.isLoading } }
             compose.waitUntil(10_000) { compose.runOnIdle { snapshot.positionMs >= 3_400 } }
             compose.runOnIdle { controller!!.pause() }
@@ -203,6 +206,7 @@ class SubtitlePlaybackTest {
             screenshot("${engine.name}-square.png")
             compose.runOnIdle { controller!!.seekTo(6_000); controller!!.play() }
             compose.waitUntil(10_000) { compose.onAllNodesWithText("First caption").fetchSemanticsNodes().isEmpty() }
+            if (engine == AndroidPlaybackEngine.Libmpv) android.util.Log.i("MpvTrial", "stage=cleared")
             compose.runOnIdle { controller!!.seekTo(9_000) }
             awaitText("A longer line that wraps with larger fonts.\nSecond line with café and 日本語.")
             screenshot("${engine.name}-multiline.png")

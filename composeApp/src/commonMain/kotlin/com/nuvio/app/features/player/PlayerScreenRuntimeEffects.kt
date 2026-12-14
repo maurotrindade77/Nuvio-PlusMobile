@@ -211,6 +211,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         playbackSnapshot = PlayerPlaybackSnapshot()
         initialLoadCompleted = false
 
+        recordPlaybackSourceAction(PlaybackSourceAction.StartTorrent)
         try {
             val localUrl = P2pStreamingEngine.startStream(
                 P2pStreamRequest(
@@ -230,6 +231,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if (sourcePlaybackKey != routeOwner) return@LaunchedEffect
+            recordPlaybackSourceAction(PlaybackSourceAction.TorrentFailed)
             errorMessage = getString(
                 Res.string.player_error_failed_start_torrent,
                 error.message ?: genericUnknownLabel,

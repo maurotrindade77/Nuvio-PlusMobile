@@ -31,6 +31,7 @@ data class SubtitleAddonRequest(
     val url: String,
     val addonId: String,
     val addonName: String,
+    val requestedVideoId: String? = null,
 )
 
 data class SubtitleRequestExtras(
@@ -104,6 +105,7 @@ internal fun addonSubtitleRequests(
             url = buildSubtitleRequestUrl(manifest.transportUrl, requestType, videoId, extras),
             addonId = manifest.id,
             addonName = addon.displayTitle,
+            requestedVideoId = videoId,
         )
     }
 }
@@ -133,6 +135,7 @@ private suspend fun parseAddonSubtitles(response: String, request: SubtitleAddon
     val subtitles = Json.parseToJsonElement(response).jsonObject["subtitles"]?.jsonArray.orEmpty()
     return subtitles.mapIndexedNotNull { index, element ->
         val obj = element as? JsonObject ?: return@mapIndexedNotNull null
+        if (!com.nuvio.app.isIos && !matchesSubtitleEpisode(obj, request.requestedVideoId)) return@mapIndexedNotNull null
         val url = obj.stringValue("url") ?: return@mapIndexedNotNull null
         val language = listOf("lang", "language", "languageCode", "locale", "label")
             .firstNotNullOfOrNull(obj::stringValue) ?: "unknown"
@@ -164,3 +167,16 @@ private fun AddonResource.supportsSubtitleType(type: String, videoId: String): B
 
 private fun JsonObject.stringValue(name: String): String? =
     this[name]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+
+// Only structured metadata is authoritative. A line of dialogue or a provider name
+// is never sufficient evidence for suppressing a subtitle.
+internal fun matchesSubtitleEpisode(item: JsonObject, videoId: String?): Boolean {
+    fun field(key: String) = (item[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+    if (field("type") in setOf("notice", "error") || field("isError") == "true") return false
+    val requested = videoId?.split(':') ?: return true
+    if (requested.size != 3) return true
+    val season = requested[1].toIntOrNull() ?: return true
+    val episode = requested[2].toIntOrNull() ?: return true
+    return (field("season")?.toIntOrNull() ?: season) == season &&
+        (field("episode")?.toIntOrNull() ?: episode) == episode
+}

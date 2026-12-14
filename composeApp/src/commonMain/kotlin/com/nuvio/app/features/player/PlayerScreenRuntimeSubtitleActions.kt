@@ -17,6 +17,7 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     val type = activeAddonSubtitleType.takeIf { it.isNotBlank() } ?: return
     val videoId = activeVideoId?.takeIf { it.isNotBlank() } ?: return
     val extras = activeSubtitleExtras
+    val requestedKey = sourcePlaybackKey
     // For P2P streams activeSourceUrl is a torrent:// sentinel — the real HTTP URL
     // comes from the local engine once the stream is resolved, mirroring NuvioTV where
     // currentStreamUrl is set to the local engine URL for torrents.
@@ -32,6 +33,7 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
             sourceUrl = hashableUrl,
             sourceHeaders = if (p2pResolvedSourceUrl != null) emptyMap() else activeSourceHeaders,
             onExtrasUpdated = { enriched ->
+                if (requestedKey != sourcePlaybackKey) return@fetchAddonSubtitlesWithHashComputation
                 activeSubtitleExtras = enriched
                 persistComputedVideoHash(enriched)
             },

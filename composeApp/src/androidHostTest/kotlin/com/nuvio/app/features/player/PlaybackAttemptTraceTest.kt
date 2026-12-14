@@ -52,4 +52,24 @@ class PlaybackAttemptTraceTest {
         assertEquals(PlaybackTraceEvent.RECOVERY, events.last().event)
         assertTrue(listOf("example.org", "secret", "private").none { it in events.toString() })
     }
+
+    @Test fun priorityFloodKeepsInitialFailureAndFinalDisposition() {
+        val attempt = PlaybackAttemptTrace.Attempt("libmpv", "profile", 0, false) { 12 }
+        attempt.record(PlaybackTraceEvent.ERROR, detail = "first")
+        repeat(100) { attempt.record(PlaybackTraceEvent.ERROR, detail = "subsequent") }
+        attempt.record(PlaybackTraceEvent.ENDED)
+        val samples = attempt.summary().samples
+        assertEquals("first", samples.first().detail)
+        assertEquals(PlaybackTraceEvent.ENDED, samples.last().event)
+        assertEquals(40, samples.size)
+    }
+
+    @Test fun subtitleNoticeAndWrongEpisodeRequireMetadataNotDialogue() {
+        fun matches(obj: String) = matchesSubtitleEpisode(
+            kotlinx.serialization.json.Json.parseToJsonElement(obj) as kotlinx.serialization.json.JsonObject, "tt123:1:10")
+        assertTrue(matches("""{"season":1,"episode":10,"lang":"pt-BR","label":"Erro no aviso"}"""))
+        assertTrue(!matches("""{"season":1,"episode":11}"""))
+        assertTrue(!matches("""{"type":"notice"}"""))
+        assertTrue(matches("""{"label":"SubMaker error"}"""))
+    }
 }

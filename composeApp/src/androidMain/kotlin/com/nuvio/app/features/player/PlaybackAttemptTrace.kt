@@ -235,6 +235,15 @@ internal object PlaybackAttemptTrace {
     }
 
     @Synchronized
+    fun torrentFailed() {
+        val profile = profileKey()
+        attempts.lastOrNull()?.takeIf { it.profile == profile && it.engine == "Nuvio Engine" }?.apply {
+            record(PlaybackTraceEvent.ERROR, detail = "P2P • falha antes da abertura do arquivo")
+            finish()
+        }
+    }
+
+    @Synchronized
     fun userAction(event: PlaybackTraceEvent) {
         val profile = profileKey()
         attempts.lastOrNull()?.takeIf { it.profile == profile }?.record(event)
@@ -271,6 +280,12 @@ internal class PlaybackTraceHandle {
 
 internal actual fun recordPlaybackSourceAction(action: PlaybackSourceAction) {
     val event = when (action) {
+        PlaybackSourceAction.StartTorrent -> {
+            PlaybackAttemptTrace.start("Nuvio Engine", UUID.randomUUID().toString(), "P2P")
+                .record(PlaybackTraceEvent.P2P, detail = "Aguardando arquivo")
+            return
+        }
+        PlaybackSourceAction.TorrentFailed -> return PlaybackAttemptTrace.torrentFailed()
         PlaybackSourceAction.ReloadList -> PlaybackTraceEvent.RELOAD_SOURCES
         PlaybackSourceAction.ConfirmSource -> PlaybackTraceEvent.SOURCE_CONFIRMED
         PlaybackSourceAction.ManifestUnavailable -> PlaybackTraceEvent.ERROR
@@ -278,6 +293,7 @@ internal actual fun recordPlaybackSourceAction(action: PlaybackSourceAction) {
     }
     PlaybackAttemptTrace.userAction(event)
     LivePlaybackTrace.userAction(when (action) {
+        PlaybackSourceAction.StartTorrent, PlaybackSourceAction.TorrentFailed -> return
         PlaybackSourceAction.ReloadList -> LiveTraceEvent.ReloadSources
         PlaybackSourceAction.ConfirmSource -> LiveTraceEvent.ConfirmSource
         PlaybackSourceAction.ManifestUnavailable -> LiveTraceEvent.ManifestUnavailable

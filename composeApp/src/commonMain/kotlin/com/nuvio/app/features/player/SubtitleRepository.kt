@@ -115,7 +115,10 @@ object SubtitleRepository {
 
         _loadingProgress.value = SubtitleLoadingProgress(total = requests.size)
         loadAddonSubtitles(requests) { request, subtitles ->
-            _addonSubtitles.update { it + subtitles }
+            _addonSubtitles.update { current ->
+                val combined = current + subtitles
+                if (com.nuvio.app.isIos) combined else combined.distinctBy { it.url to it.language }
+            }
             _loadingProgress.update { progress ->
                 progress?.copy(completed = progress.completed + 1, addonName = request.addonName)
             }

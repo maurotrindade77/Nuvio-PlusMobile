@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries><provider android:authorities="com.nuvio.fixture.documents" /></queries>
     <application>
+        <activity android:name="androidx.activity.ComponentActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
         <activity
             android:name="com.nuvio.android.BackgroundDownloadTestActivity"
             android:exported="true"

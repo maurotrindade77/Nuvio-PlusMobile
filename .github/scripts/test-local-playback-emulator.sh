@@ -10,6 +10,14 @@ adb shell am instrument -w -r -e class "$classes" "$runner" > "$RUNNER_TEMP/play
 awk '/^INSTRUMENTATION_STATUS: test=/{testname=$0}
      /^INSTRUMENTATION_STATUS_CODE: 0/{print "::notice title=Android playback test::" testname}
      /^INSTRUMENTATION_STATUS: stack=/{print "::error title=Android playback failure::" substr($0,1,350)}' "$RUNNER_TEMP/playback-tests.log"
+adb shell am instrument -w -r -e class com.nuvio.android.PlaybackDocumentsTest "$runner" > "$RUNNER_TEMP/document.log"
+document_ok=false
+if grep -Eq '^OK \(1 test\)[[:space:]]*$' "$RUNNER_TEMP/document.log"; then
+    document_ok=true
+    echo "::notice title=Document lifecycle::PASS grant, play, seek while paused, rotate, resume, revoke, deny reopening"
+else
+    grep -oE '([[:alnum:]]+(Exception|Error)|PlaybackDocumentsTest.kt:[0-9]+)' "$RUNNER_TEMP/document.log" | head -8 | paste -sd " " | sed "s/^/::warning title=Document lifecycle::/" || true
+fi
 matrix_ok=true
 adb shell setprop log.tag.MpvTrial DEBUG
 echo "::notice title=Environment::API $(adb shell getprop ro.build.version.sdk) ABI $(adb shell getprop ro.product.cpu.abi) pages $(adb shell getconf PAGE_SIZE)"
@@ -47,7 +55,7 @@ for cell in "${cells[@]}"; do
   } >> "$RUNNER_TEMP/mpv-samples.txt"
 done
 done
-[[ $matrix_ok == true ]] || exit 1
+[[ $matrix_ok == true && $document_ok == true ]] || exit 1
 if grep -q 'OK (3 tests)' "$RUNNER_TEMP/playback-tests.log"; then
   echo '::notice title=Android playback tests::All three Media3 and MPV local playback tests passed.'
 else

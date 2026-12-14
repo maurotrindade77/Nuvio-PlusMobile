@@ -710,3 +710,10 @@ jobs:
         run: |
           echo '::warning title=Playback limitation::Local instrumented playback failed. See test details. The ARM64 Media3 job has independent acceptance checks.'
           echo 'Local playback failed. See test details above.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report MPV clock matrix
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/matrix-results" ]]; then
+            sed 's/^/::notice title=MPV matrix::/' "$RUNNER_TEMP/matrix-results"
+          fi

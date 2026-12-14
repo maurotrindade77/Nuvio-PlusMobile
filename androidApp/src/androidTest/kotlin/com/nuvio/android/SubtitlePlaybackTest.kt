@@ -56,6 +56,64 @@ class SubtitlePlaybackTest {
         }
     }
 
+    // Separate instrumentation invocation per cell. Retain the original timed cue test.
+    @Test fun mpvClockMatrix() {
+        val args = InstrumentationRegistry.getArguments()
+        val variant = args.getString("variant") ?: "none"
+        val paused = args.getString("paused") != "false"
+        val hardware = args.getString("hardware") == "true"
+        val gpu = AndroidLibmpvVideoOutput.valueOf(args.getString("gpu") ?: "GpuNext")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.cacheDir, "mpv-matrix").apply { mkdirs() }
+        fun asset(name: String): String {
+            val file = File(directory, name)
+            instrumentation.context.assets.open("subtitles/$name").use { input ->
+                file.outputStream().use(input::copyTo)
+            }
+            return Uri.fromFile(file).toString()
+        }
+        val movie = asset("video.mp4")
+        val captions = if (variant == "none") emptyList() else listOf(
+            StreamSubtitle(asset("captions.srt"), "en", "Captions"),
+            StreamSubtitle(asset("styled.ass"), "en", "Styled"),
+        )
+        PlayerSettingsRepository.ensureLoaded()
+        val old = PlayerSettingsRepository.uiState.value
+        var snapshot = PlayerPlaybackSnapshot()
+        var controller: PlayerEngineController? = null
+        try {
+            PlayerSettingsRepository.setAndroidLibmpvVideoOutput(gpu)
+            PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(hardware)
+            compose.setContent {
+                NuvioTheme {
+                    PlatformPlayerSurface(
+                        sourceUrl = movie, externalSubtitles = captions, modifier = Modifier.fillMaxSize(),
+                        playbackEngine = AndroidPlaybackEngine.Libmpv, playWhenReady = !paused,
+                        onControllerReady = { controller = it },
+                        onSnapshot = { snapshot = it },
+                        onError = { check(it == null) },
+                    )
+                }
+            }
+            compose.waitUntil(20_000) {
+                compose.runOnIdle { snapshot.durationMs > 15000 && controller?.getSubtitleTracks()?.size == captions.size }
+            }
+            if (paused) awaitMpvFrame()
+            val start = compose.runOnIdle {
+                val label = if (variant == "srt") "Captions" else "Styled"
+                if (variant != "none") controller!!.selectSubtitleTrack(if (variant == "off") -1 else
+                    controller!!.getSubtitleTracks().first { it.label.contains(label) }.index)
+                if (paused) controller!!.play()
+                snapshot.positionMs
+            }
+            compose.waitUntil(12_000) { compose.runOnIdle { snapshot.positionMs >= start + 500 } }
+        } finally {
+            android.util.Log.i("MpvTrial", "position=${snapshot.positionMs} playing=${snapshot.isPlaying} size=${snapshot.videoWidth}x${snapshot.videoHeight}")
+            PlayerSettingsRepository.setAndroidLibmpvVideoOutput(old.androidLibmpvVideoOutput)
+            PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(old.androidLibmpvHardwareDecodingEnabled)
+        }
+    }
+
     private var diagnostic: () -> String = { "" }
 
     private fun exercise(engine: AndroidPlaybackEngine) {

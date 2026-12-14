@@ -2666,6 +2666,10 @@ private class NuvioLibmpvView(
                 )
             }
             .toMillis()
+        if (android.util.Log.isLoggable("MpvTrial", android.util.Log.DEBUG)) {
+            Log.i("MpvTrial", "clock=$positionMs pause=$paused cache=$pausedForCache idle=$idle loaded=$fileLoaded " +
+                "surface=${hasReadySurface()} audio=${mpv.getPropertyDouble("audio-pts")} video=${mpv.getPropertyDouble("video-pts")}")
+        }
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
         val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
         val isLoading = pausedForCache ||

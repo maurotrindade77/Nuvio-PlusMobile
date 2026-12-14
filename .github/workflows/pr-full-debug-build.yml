@@ -103,6 +103,10 @@ jobs:
           [[ "$tested" =~ ^[a-f0-9]{64}$ ]]
           printf '%s  candidate.apk\n' "$tested" | sha256sum -c -
           echo "::notice title=Original ZIP::$revision $digest APK $(sha256sum candidate.apk) matches installed APK"
+          results=$(find "$RUNNER_TEMP/measurements" -name integrated-results.txt -type f)
+          [[ -f "$results" && "$revision" =~ ^[a-f0-9]{40}$ ]]
+          cd "$(dirname "$results")"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/review-playback.py" arm64 "$revision"
 
   full-debug-build:
     if: inputs.clock_run == '' && !inputs.native_only

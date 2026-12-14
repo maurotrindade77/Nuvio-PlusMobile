@@ -87,7 +87,7 @@ elif sys.argv[2] == "performance":
         for index, key in enumerate(("cpu", "java", "native", "pss"), 4):
             data = [float(r[index]) for r in runs if r[index] != "None"]
             if data:
-                notice(key, f"{group} n={len(data)} median={statistics.median(data)} max={max(data)}")
+                notice(key, f"{group} n={len(data)} median={statistics.median(data)} p95={sorted(data)[math.ceil(len(data)*.95)-1]} max={max(data)}")
 elif sys.argv[2] == "fixtures":
     for line in read("fixture-sha256.txt"):
         notice("Media", line)
@@ -106,7 +106,7 @@ elif sys.argv[2] == "intervals":
         if line.startswith("sample ") and "engine=Libmpv " in line:
             groups.setdefault(line.split()[1], []).append({k:int(v) for k,v in re.findall(r"(\w+)=(-?\d+)(?: |$)", line)})
     for route, samples in sorted(groups.items()):
-        active = [s for s in samples if 245000 <= s.get("position",0) <= 551999 and "audio" in s and "video" in s]
+        active = [s for s in samples if 245000 <= s.get("position",0) <= 551999 and s.get("audio",-1) >= 0 and s.get("video",-1) >= 0]
         if not active:
             continue
         delta = [abs(s["audio"] - s["position"]) for s in active]

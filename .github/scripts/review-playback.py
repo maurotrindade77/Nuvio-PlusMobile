@@ -66,11 +66,11 @@ def matrix(lines):
     return failed
 
 
-def signed():
+def signed(revision):
     failures = []
     raw = read("startup.jsonl")
     try:
-        failures.extend(startup([json.loads(line) for line in raw.splitlines()], os.environ["GITHUB_SHA"]))
+        failures.extend(startup([json.loads(line) for line in raw.splitlines()], revision))
     except (ValueError,TypeError,AttributeError):
         failures.append("invalid startup report")
     codecs = read("codec-results.txt").splitlines()
@@ -124,7 +124,9 @@ def review():
             assert re.search(r"android:" + key + r"\(.*?\)=\(type 0x12\)0x0\b", nodes[0])
         print("::notice title=CI component::Disabled, non-exported")
         return
-    failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed()
+    failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed(
+        sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"]
+    )
     result = "INCOMPLETE / FAILED " + str(failures) if failures else "PASS measured cases only"
     print(f"::{'warning' if failures else 'notice'} title=Technical acceptance {mode}::{result}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

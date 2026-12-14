@@ -12,7 +12,9 @@ import android.view.TextureView
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import `is`.xyz.mpv.MPV
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -28,11 +30,30 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         Thread(runnable, "NuvioLibmpv").apply { isDaemon = true }
     }.asCoroutineDispatcher()
     private val mpvScope = CoroutineScope(SupervisorJob() + mpvDispatcher)
-    protected val surfaceReady = CompletableDeferred<Unit>()
+    // Only the callback owner may invalidate its output. Native work runs in FIFO order.
+    @Volatile private var desired: Surface? = null
+    private data class Output(val surface: Surface? = null, val closed: Boolean = false)
+    private val ready = MutableStateFlow(Output())
+    private var bound: Surface? = null
+    private val createdAt = android.os.SystemClock.elapsedRealtime()
+    protected fun stage(label: String) {
+        if (Log.isLoggable("MpvTrial", Log.DEBUG))
+            Log.i("MpvTrial", "stage=$label elapsed=" + (android.os.SystemClock.elapsedRealtime() - createdAt))
+    }
+
+    protected suspend fun withOutput(block: () -> Unit) {
+        while (!released.get()) {
+            val surface = ready.first { it.surface != null || it.closed }.surface ?: return
+            val loaded = withContext(mpvDispatcher) {
+                if (released.get() || surface !== desired || surface !== bound) false
+                else { block(); true }
+            }
+            if (loaded) return
+        }
+    }
     protected val released = AtomicBoolean(false)
     private var destroyJob: Job? = null
-    @Volatile protected var surfaceAttached = false
-        private set
+    protected val surfaceAttached get() = ready.value.surface?.let { it === desired } == true
     private var activeOutput = vo
 
     /** Reconfigure the existing video output without closing the file or changing the saved preference. */
@@ -47,6 +68,7 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     protected abstract fun observeProperties()
 
     fun initialize(configDir: String, cacheDir: String) {
+        stage("initialize")
         mpv.setConfigDir(configDir)
         mpv.setCacheDir(cacheDir)
         mpv.setOptionString("vo", vo)
@@ -64,26 +86,43 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         }
     }
 
-    private fun attach(surface: Surface) = executeMpv {
-        mpv.attachSurface(surface)
-        surfaceAttached = true
-        mpv.setOptionString("force-window", "yes")
-        mpv.setPropertyString("vo", activeOutput)
-        surfaceReady.complete(Unit)
+    private fun attach(surface: Surface) {
+        if (released.get()) return
+        desired = surface
+        stage("created")
+        executeMpv {
+            if (surface !== desired || !surface.isValid) return@executeMpv
+            if (bound != null) detachSurface()
+            mpv.attachSurface(surface)
+            bound = surface
+            mpv.setOptionString("force-window", "yes")
+            mpv.setPropertyString("vo", activeOutput)
+            if (surface === desired && !released.get()) {
+                ready.value = Output(surface)
+                stage("bound")
+            }
+        }
     }
 
-    private fun resize(width: Int, height: Int) = executeMpv {
-        mpv.setPropertyString("android-surface-size", "${width}x$height")
+    private fun resize(surface: Surface, width: Int, height: Int) = executeMpv {
+        if (surface === desired && surface === bound)
+            mpv.setPropertyString("android-surface-size", "${width}x$height")
     }
 
-    private fun detach(releaseSurface: () -> Unit) {
-        val job = destroyJob ?: mpvScope.launch { detachSurface() }
+    private fun detach(surface: Surface, releaseSurface: () -> Unit) {
+        if (desired === surface) {
+            desired = null
+            ready.value = Output(closed = released.get())
+            stage("lost")
+        }
+        val job = destroyJob ?: mpvScope.launch { if (surface === bound) detachSurface() }
         job.invokeOnCompletion { releaseSurface() }
     }
 
     private fun detachSurface() {
-        if (!surfaceAttached) return
-        surfaceAttached = false
+        if (bound == null) return
+        bound = null
+        ready.value = Output(closed = released.get())
         runCatching {
             try {
                 mpv.setPropertyString("vo", "null")
@@ -96,7 +135,8 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     fun releaseMpv() {
         if (!released.compareAndSet(false, true)) return
-        surfaceReady.cancel()
+        desired = null
+        ready.value = Output(closed = released.get())
         destroyJob = mpvScope.launch {
             try {
                 detachSurface()
@@ -129,14 +169,14 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                 SurfaceControl.Transaction().use { it.setBufferSize(layer, width, height).apply() }
-                resize(width, height)
+                resize(output, width, height)
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 val oldLayer = layer
                 val oldOutput = output
                 SurfaceControl.Transaction().use { it.reparent(oldLayer, null).apply() }
-                detach {
+                detach(oldOutput) {
                     oldOutput.release()
                     oldLayer.release()
                 }
@@ -151,16 +191,16 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
             override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
                 output = Surface(texture)
                 attach(output)
-                resize(width, height)
+                resize(output, width, height)
             }
 
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
-                resize(width, height)
+                resize(output, width, height)
             }
 
             override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                 val oldOutput = output
-                detach {
+                detach(oldOutput) {
                     oldOutput.release()
                     texture.release()
                 }

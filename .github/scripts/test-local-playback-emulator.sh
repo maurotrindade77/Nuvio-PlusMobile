@@ -13,8 +13,12 @@ awk '/^INSTRUMENTATION_STATUS: test=/{testname=$0}
 matrix_ok=true
 adb shell setprop log.tag.MpvTrial DEBUG
 echo "::notice title=Environment::API $(adb shell getprop ro.build.version.sdk) ABI $(adb shell getprop ro.product.cpu.abi) pages $(adb shell getconf PAGE_SIZE)"
-for round in 1 2 3; do
-for cell in original none:true none:false off:true off:false srt:true srt:false ass:true ass:false srt:true:hw srt:true:gpu; do
+for round in {1..10}; do
+cells=(none:false off:false srt:false ass:false)
+if (( round <= 3 )); then
+  cells=(original none:true none:false off:true off:false srt:true srt:false ass:true ass:false srt:true:hw srt:true:gpu)
+fi
+for cell in "${cells[@]}"; do
   IFS=: read -r variant paused option <<< "$cell"
   paused=${paused:-true}
   hardware=false
@@ -29,7 +33,10 @@ for cell in original none:true none:false off:true off:false srt:true srt:false 
   timeout 150 adb shell am instrument -w -r -e variant "$variant" -e paused "$paused" -e hardware "$hardware" -e gpu "$gpu" \
     -e class "com.nuvio.android.SubtitlePlaybackTest#$method" "$runner" > "$raw" || true
   result=PASS
-  if ! grep -q 'OK (1 test)' "$raw"; then result=FAIL; matrix_ok=false; fi
+  if ! grep -Eq '^OK \(1 test\)[[:space:]]*$' "$raw"; then result=FAIL; matrix_ok=false; fi
+  if [[ $result == FAIL ]]; then
+    grep -oE '([[:alnum:]]+(Exception|Error)|[[:alnum:]]+[.]kt:[0-9]+|[[:alnum:]]+[.]java:[0-9]+)' "$raw" | head -15 | paste -sd ' ' | sed "s/^/::warning title=Failure $round $cell::/" || true
+  fi
   echo "$round $cell $result" >> "$RUNNER_TEMP/matrix-results"
   {
     echo "$round $cell $result"

@@ -812,7 +812,7 @@ jobs:
       - name: Exercise Media3 and MPV on Android 16
         id: playback-tests
         continue-on-error: true
-        timeout-minutes: 45
+        timeout-minutes: 65
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36

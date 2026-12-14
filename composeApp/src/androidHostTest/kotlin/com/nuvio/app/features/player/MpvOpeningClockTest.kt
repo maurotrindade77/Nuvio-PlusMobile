@@ -31,4 +31,19 @@ class MpvOpeningClockTest {
         assertTrue(clock.needsCompatibilityOutput(8000, 247000, true))
         assertFalse(clock.needsCompatibilityOutput(14000, 247000, true))
     }
+
+    @Test fun singleHalfSecondAdvanceDoesNotDisarmStallDetection() {
+        val clock = MpvOpeningClock()
+        assertFalse(clock.needsCompatibilityOutput(0, 0, true))
+        assertFalse(clock.needsCompatibilityOutput(500, 500, true))
+        assertTrue(clock.needsCompatibilityOutput(3500, 500, true))
+    }
+
+    @Test fun movingAudioWithFrozenVideoRequiresContinuousReadiness() {
+        val clock = MpvOpeningClock()
+        for (i in 0L..6L) {
+            assertFalse(clock.needsCompatibilityOutput(i * 500, i * 500, i != 2L, 1))
+        }
+        assertTrue(clock.needsCompatibilityOutput(4500, 4500, true, 1))
+    }
 }

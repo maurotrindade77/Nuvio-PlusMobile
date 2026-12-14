@@ -2045,17 +2045,21 @@ private fun LibmpvPlayerSurface(
             }
         }
         val errorLog = MpvErrorLog()
+        val observing = AtomicBoolean(true)
         val observer = object : MPV.EventObserver {
             override fun eventProperty(property: String) {
+                if (!observing.get()) return
                 if (property == "sub-text" || property == "sid" || property == "current-tracks/sub/codec") view.updateStyledSubtitle()
             }
             override fun eventProperty(property: String, value: Long) {
+                if (!observing.get()) return
                 if (property == "sid") view.updateStyledSubtitle()
                 if (property == "cache-buffering-state") {
                     dispatchSnapshot(updateKeepScreenOn = true)
                 }
             }
             override fun eventProperty(property: String, value: Boolean) {
+                if (!observing.get()) return
                 if (property == "idle-active") view.startupIdle = value
                 if (property == "eof-reached" && value) {
                     Log.w(
@@ -2080,9 +2084,11 @@ private fun LibmpvPlayerSurface(
                 }
             }
             override fun eventProperty(property: String, value: String) {
+                if (!observing.get()) return
                 if (property == "sub-text" || property == "sid" || property == "current-tracks/sub/codec") view.updateStyledSubtitle()
             }
             override fun eventProperty(property: String, value: Double) {
+                if (!observing.get()) return
                 if (property == "demuxer-cache-duration" && !view.hasLoadedFile() && value.isFinite()) {
                     view.startupCacheSeconds = value
                 }
@@ -2096,6 +2102,7 @@ private fun LibmpvPlayerSurface(
                 }
             }
             override fun eventProperty(property: String, value: MPVNode) {
+                if (!observing.get()) return
                 if (property == "track-list") {
                     view.refreshTracks(context)
                     view.updateStyledSubtitle()
@@ -2103,6 +2110,7 @@ private fun LibmpvPlayerSurface(
                 }
             }
             override fun event(eventId: Int, data: MPVNode) {
+                if (!observing.get()) return
                 when (eventId) {
                     MPV.mpvEvent.MPV_EVENT_START_FILE -> {
                         view.onFileStarted()
@@ -2114,6 +2122,7 @@ private fun LibmpvPlayerSurface(
                                 "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)}",
                         )
                         coroutineScope.launch(Dispatchers.Main.immediate) {
+                            if (!observing.get()) return@launch
                             latestOnError.value(null)
                             val snapshot = PlayerPlaybackSnapshot()
                             latestOnSnapshot.value(snapshot)
@@ -2140,6 +2149,7 @@ private fun LibmpvPlayerSurface(
                             view.attachStartupSubtitles(view.startupAttemptId())
                         }
                         coroutineScope.launch(Dispatchers.Main.immediate) {
+                            if (!observing.get()) return@launch
                             latestOnError.value(null)
                             val snapshot = view.snapshot()
                             Log.i(
@@ -2160,6 +2170,7 @@ private fun LibmpvPlayerSurface(
                         val endCode = data.nodeInt("error")
                         val endFileJson = data.toJson()
                         coroutineScope.launch(Dispatchers.Main.immediate) {
+                            if (!observing.get()) return@launch
                             val snapshot = view.snapshot()
                             Log.w(
                                 PLAYER_DIAGNOSTIC_TAG,
@@ -2225,6 +2236,7 @@ private fun LibmpvPlayerSurface(
         view.mpv.addObserver(observer)
         view.mpv.addLogObserver(logObserver)
         onDispose {
+            observing.set(false)
             view.mpv.removeObserver(observer)
             view.mpv.removeLogObserver(logObserver)
         }
@@ -2348,7 +2360,9 @@ private fun LibmpvPlayerSurface(
         var previousCacheSeconds = 0.0
         var attemptId = view.startupAttemptId()
         while (isActive) {
-            delay(MpvStartupWatchdogPolicy.POLL_INTERVAL_MS)
+            // The Compose frame clock may advance while Android is still creating a
+            // Surface. Only count real elapsed intervals against the startup budget.
+            withContext(Dispatchers.Default) { delay(MpvStartupWatchdogPolicy.POLL_INTERVAL_MS) }
             val observedAttempt = view.startupAttemptId()
             if (observedAttempt != attemptId) {
                 attemptId = observedAttempt
@@ -2377,6 +2391,8 @@ private fun LibmpvPlayerSurface(
             ) continue
 
             playbackDiagnostics.trace.record(PlaybackTraceEvent.ERROR)
+            if (Log.isLoggable("MpvTrial", Log.DEBUG))
+                Log.i("MpvTrial", "stage=watchdog reason=${step.action} attempt=$attemptId")
             view.stopStartup(attemptId)
             val ticks = if (step.action == MpvStartupWatchdogPolicy.Action.StallTimeout) {
                 limits.stallTicks
@@ -2590,8 +2606,7 @@ private class NuvioLibmpvView(
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
         playWhenReady: Boolean,
     ) {
-        surfaceReady.await()
-        withContext(mpvDispatcher) {
+        withOutput {
             if (!released.get()) {
                 val sameSource =
                     currentSourceUrl == sourceUrl &&
@@ -2628,6 +2643,7 @@ private class NuvioLibmpvView(
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
         fileLoaded = false
+        stage("load")
         mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
         currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.let { sourceAudioUrl ->
             mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
@@ -2653,6 +2669,7 @@ private class NuvioLibmpvView(
 
     fun onFileLoaded() {
         fileLoaded = true
+        stage("loaded")
     }
 
     private var attachedFor = -1
@@ -2677,7 +2694,8 @@ private class NuvioLibmpvView(
         }
 
     fun setPaused(paused: Boolean) {
-        executeMpv { setPausedNow(paused) }
+        requestedPause = paused
+        executeMpv { if (startupAttempt.get() > 0) setPausedNow(paused) }
     }
 
     fun seekToMs(positionMs: Long) {
@@ -2763,8 +2781,9 @@ private class NuvioLibmpvView(
             ?: 0
         // A first-frame stall also occurs with subtitles off and after a resume.
         // Require an unchanged native clock, not an unchanged Compose state or loading position.
+        val estimated = mpv.getPropertyInt("estimated-frame-number")
         if (!compatibilityOutput && openingClock.needsCompatibilityOutput(
-                SystemClock.elapsedRealtime(), positionMs,
+                SystemClock.elapsedRealtime(), positionMs, frame = estimated,
                 ready = fileLoaded && hasReadySurface() && !requestedPause && !paused && !ended &&
                     !seeking && !pausedForCache && !startupIdle && videoWidth > 0 && videoHeight > 0 &&
                     (currentSourceUrl?.startsWith("file:") == true || (!idle && !isCacheBuffering &&
@@ -2790,7 +2809,7 @@ private class NuvioLibmpvView(
             videoHeight = videoHeight,
             droppedFrames = mpv.getPropertyInt("frame-drop-count") ?: -1,
             audioPtsMs = mpv.getPropertyDouble("audio-pts")?.let { (it * 1000).toLong() },
-            estimatedFrame = mpv.getPropertyInt("estimated-frame-number"),
+            estimatedFrame = estimated,
             softwareVideo = mpv.getPropertyString("hwdec-current") == "no",
         )
     }

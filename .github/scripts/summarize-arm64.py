@@ -115,3 +115,18 @@ elif sys.argv[2] == "intervals":
         if len(active) > 60:
             points = [min(active, key=lambda s: abs(s["position"]-p)) for p in range(247000,547001,60000)]
             notice(route + " drops", [(s["position"],s.get("dropped"),s["t"]) for s in points])
+    # Preserve the strict acceptance verdict. Localize missing counter samples,
+    # including the terminal one, separately from any discontinuities in position.
+    for route, rows in sorted(groups.items()):
+        if route != "tierLocal":
+            continue
+        required = {"t", "position", "audio", "video"}
+        if not all(required <= row.keys() for row in rows):
+            notice("Continuity", "incomplete sample fields")
+            continue
+        failures = [i for i, (a, b) in enumerate(zip(rows, rows[1:]), 1)
+                    if any(b[key] <= a[key] for key in required) or b["t"] - a["t"] > 5000]
+        notice("Continuity", f"{len(rows)} readings, non-progress or gap indices (0-based) {failures[:20]}, last two {rows[-2:]}")
+        crossing = [s for s in rows if 243000 <= s["position"] <= 251000]
+        notice("Crossing", str(crossing))
+        notice("Linkage", [s for s in read("recovery-samples.txt") if s.startswith("linked ")])

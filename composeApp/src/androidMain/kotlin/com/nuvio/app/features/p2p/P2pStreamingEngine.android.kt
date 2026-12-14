@@ -653,6 +653,13 @@ actual object P2pStreamingEngine {
                     val nowMs = SystemClock.elapsedRealtime()
                     if (nowMs >= nextDiagnosticSampleAtMs) {
                         nextDiagnosticSampleAtMs = nowMs + DIAGNOSTIC_SAMPLE_INTERVAL_MS
+                        if (route != null && isCurrentGeneration(generation)) {
+                            com.nuvio.app.features.player.PlaybackAttemptTrace.torrent(
+                                route.deliveredBytes.toLong(), aggregate.downloadRateBytesPerSecond.toLong(),
+                                aggregate.pendingPieceReads.toInt(), aggregate.peerConnectEvents.toLong(),
+                                aggregate.peerDisconnectEvents.toLong(),
+                            )
+                        }
                         Log.i(
                             DIAGNOSTIC_TAG,
                             "sample request=$requestSequence elapsedMs=${elapsedSince(startedAtMs)} " +

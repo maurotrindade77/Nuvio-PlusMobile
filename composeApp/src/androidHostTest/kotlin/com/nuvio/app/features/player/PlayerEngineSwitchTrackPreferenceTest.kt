@@ -430,6 +430,28 @@ class PlayerEngineSwitchTrackPreferenceTest {
         assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
     }
 
+    @Test
+    fun torrentNeedsBothOwnerAndMatchingRouteAndRetainsHdrPriority() {
+        val runtime = failoverRuntime()
+        val url = "http://127.0.0.1:3456/stream/item"
+        runtime.activeTorrentInfoHash = "fixture"
+        runtime.activeTorrentFileIdx = 3
+        runtime.p2pResolvedSourceUrl = url
+        runtime.p2pStreamingState = com.nuvio.app.features.p2p.P2pStreamingState.Streaming(
+            url, 0L, 0L, 1, 1, 0f, 0f,
+        )
+        assertFalse(runtime.ownsTorrentRoute())
+        runtime.p2pRouteOwner = runtime.sourcePlaybackKey
+        fun auto(title: String) = resolveAutoPlaybackEngine(AndroidPlaybackEngine.Auto, "kitsu:1", null,
+            null, null, title, emptyList(), null, url, runtime.ownsTorrentRoute())
+        assertEquals(AndroidPlaybackEngine.Libmpv, auto("SDR"))
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, auto("Dolby Vision"))
+        runtime.activeTorrentFileIdx = 4
+        assertFalse(runtime.ownsTorrentRoute())
+        assertEquals(AndroidPlaybackEngine.ExoPlayer, auto("SDR"))
+        assertFalse(runtime.maybeFailoverPlaybackEngine(true))
+    }
+
     private fun failoverRuntime(): PlayerScreenRuntime = runtime().apply {
         playerController = FakeController(playbackEngine = AndroidPlaybackEngine.ExoPlayer)
         playerSettingsUiState = playerSettingsUiState.copy(autoSwitchPlaybackEngineOnError = true)

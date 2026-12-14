@@ -83,7 +83,7 @@ internal object PlaybackAttemptTrace {
         val cloudflare: Boolean,
         private val id: String = UUID.randomUUID().toString(),
         private val session: String = id,
-        private val origin: String = "local",
+        val origin: String = "local",
         private val clock: () -> Long,
     ) {
         private val samples = mutableListOf<Sample>()
@@ -132,7 +132,7 @@ internal object PlaybackAttemptTrace {
 
         fun listener() = object : EventListener() {
             private var began: Long? = null
-            private var kind = "sistema"
+            private var kind = "indeterminado"
             private var connecting = false
             private fun resource(call: Call) = when (call.request().url.pathSegments.last().substringAfterLast('.').lowercase()) {
                 "mpd", "m3u8" -> "manifesto"
@@ -143,7 +143,7 @@ internal object PlaybackAttemptTrace {
             }
             override fun dnsStart(call: Call, domainName: String) {
                 began = clock()
-                kind = if (domainName == "localhost") "loopback" else "sistema"
+                kind = if (domainName == "localhost") "loopback" else if (cloudflare) "indeterminado" else "sistema"
                 LookupEvidence.begin { observed -> if (kind != "cache") kind = observed }
                 record(PlaybackTraceEvent.DNS)
             }
@@ -199,6 +199,15 @@ internal object PlaybackAttemptTrace {
         val profile = profileKey()
         attempts.removeAll { it.profile != profile || it.expired(SystemClock.elapsedRealtime()) }
         return (attempts.asReversed().map(Attempt::summary) + read(profile)).distinctBy { it.id }.take(MAX_ATTEMPTS)
+    }
+
+    @Synchronized
+    fun torrent(delivered: Long, rate: Long, waiting: Int, connects: Long, disconnects: Long) {
+        val profile = profileKey()
+        attempts.lastOrNull()?.takeIf { it.profile == profile && it.origin == "loopback" }?.record(
+            PlaybackTraceEvent.P2P,
+            detail = "P2P • entregues $delivered B • $rate B/s • leituras pendentes $waiting • conexões $connects • quedas $disconnects",
+        )
     }
 
     @Synchronized

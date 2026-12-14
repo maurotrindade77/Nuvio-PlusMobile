@@ -123,6 +123,51 @@ class CloudflareDnsTest {
         check(0, 60, listOf("9".repeat(60)))
     }
 
+    @Test fun ageAlsoAppliesToNodataAndPartialResults() {
+        for (partial in listOf(false, true)) {
+            var now = 0L
+            val count = AtomicInteger()
+            val dns = CloudflareDns({ _, wire, _, metadata ->
+                metadata.ageSeconds = 35
+                if (Message(wire).question.type == Type.A) count.incrementAndGet()
+                if (partial) {
+                    if (Message(wire).question.type == Type.AAAA) throw IOException()
+                    dnsReply(wire, ttl = 37)
+                } else {
+                    Message(dnsReply(wire, ttl = 60, code = Rcode.NXDOMAIN, soaMinimum = 40)).apply {
+                        header.rcode = Rcode.NOERROR
+                    }.toWire()
+                }
+            }, now = { now }).also(resolvers::add)
+            fun lookup() {
+                if (partial) assertEquals(1, dns.lookup(host).size)
+                else assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+            }
+            lookup()
+            now = if (partial) 1999L else 4999L
+            lookup()
+            assertEquals(1, count.get())
+            now++
+            lookup()
+            assertEquals(2, count.get())
+        }
+    }
+
+    @Test fun circularAliasIsRejectedAndNextRouteCanRecover() {
+        val sent = AtomicInteger()
+        val dns = resolver(send = { route, wire, _ ->
+            sent.incrementAndGet()
+            if (route == 0) {
+                Message(dnsReply(wire, empty = true)).apply {
+                    addRecord(org.xbill.DNS.CNAMERecord(question.name, question.dClass, 60, question.name),
+                        org.xbill.DNS.Section.ANSWER)
+                }.toWire()
+            } else dnsReply(wire)
+        })
+        assertEquals(2, dns.lookup(host).size)
+        assertEquals(4, sent.get())
+    }
+
     @Test fun noSendFailureCannotOutliveFirstAvailableRoute() {
         var now = 0L
         val sent = AtomicInteger()

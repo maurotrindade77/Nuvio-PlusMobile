@@ -2404,8 +2404,8 @@ private class NuvioLibmpvView(
     private var latestSnapshot = PlayerPlaybackSnapshot()
     /** mpv has opened the current file and read its tracks. */
     @Volatile
-    @Volatile var formatFailure = false
     private var fileLoaded = false
+    @Volatile var formatFailure = false
     private val startupAttempt = AtomicInteger()
     @Volatile var startupIdle = false
     @Volatile var startupCacheSeconds = 0.0

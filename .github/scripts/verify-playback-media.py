@@ -285,7 +285,7 @@ def exercise(scenario):
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
     screen = scenario.startswith("tier") or scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
-    deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 110 if scenario.startswith("round") else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
+    deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
     next_capture = time.monotonic() + 18
     while time.monotonic() < deadline:
         messages = events()
@@ -304,7 +304,7 @@ def exercise(scenario):
         if any(line.startswith(("PASS", "FAIL", "DIRECT")) for line in messages):
             break
         time.sleep(1)
-    if scenario.startswith("round"):
+    if scenario.startswith(("mpv", "round")):
         with (fixture.parent / "transfer-samples.txt").open("a") as report:
             print(*messages, sep="\n", file=report)
         return next((line for line in messages if line.startswith(("PASS", "FAIL", "DIRECT"))), "FAIL " + scenario + " timeout")
@@ -376,7 +376,7 @@ if __name__ == "__main__":
     if os.getenv("SIDE_BY_SIDE") == "true":
         for clip in ("video.mp4", "captions.srt", "styled.ass"):
             adb("push", "testFixtures/subtitles/" + clip, downloads + "/" + clip)
-    for clip in ("vod.mp4", "fixture.nut"):
+    for clip in (("vod.mp4","fixture.nut","sustained.mp4") if os.getenv("SIDE_BY_SIDE") == "true" else ("vod.mp4","fixture.nut")):
         adb("push", str(fixture / clip), downloads + "/" + clip)
     adb("shell", f"chown -R {uid}:{uid} {downloads} && restorecon -R {downloads}")
     if os.getenv("SIDE_BY_SIDE") == "true":
@@ -439,6 +439,15 @@ if __name__ == "__main__":
                 result = f"FAIL {case} {type(failure).__name__}"
             with (fixture.parent / "integrated-results.txt").open("a") as out:
                 print(result, file=out)
+        for attempt in range(1,11):
+            for mode in ("None", "Off", "Srt", "Ass"):
+                case = "mpv" + mode + ("Long" if attempt == 1 else "")
+                try:
+                    result = exercise(case)
+                except Exception as failure:
+                    result = f"FAIL {case} {type(failure).__name__}"
+                with (fixture.parent / "immediate-results.txt").open("a") as out:
+                    print(attempt, result, file=out)
         for clip in ("low.mkv", "episodes.torrent"):
             if clip == "episodes.torrent":
                 subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture, "tier"], check=True)

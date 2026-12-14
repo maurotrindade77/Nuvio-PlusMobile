@@ -43,6 +43,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         val scenario = intent.getStringExtra("scenario")
         val mode = when (scenario) {
             "roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident",
+            "mpvNone", "mpvOff", "mpvSrt", "mpvAss", "mpvNoneLong", "mpvOffLong", "mpvSrtLong", "mpvAssLong",
             "captionPaused", "captionImmediate",
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
@@ -63,6 +64,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
+            if (scenario.startsWith("mpv")) {
+                ImmediateFixture(scenario)
+                return@setContent
+            }
             if (scenario.startsWith("round")) {
                 TransferFixture(scenario)
                 return@setContent
@@ -294,6 +299,82 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 }
             }
             report("FAIL caption paused=$paused first=$first position=${snapshot.positionMs} selected=$selected")
+        }
+    }
+
+    @Composable
+    private fun ImmediateFixture(scenario: String) {
+        val long = scenario.endsWith("Long")
+        val variant = scenario.removeSuffix("Long")
+        fun asset(name: String) = android.net.Uri.fromFile(java.io.File(filesDir, "downloads/$name")).toString()
+        val tracks = remember {
+            if (variant == "mpvNone") emptyList() else listOf(
+                StreamSubtitle(asset("captions.srt"), "en", "Captions"), StreamSubtitle(asset("styled.ass"), "en", "Styled")
+            )
+        }
+        var shown by remember { mutableStateOf(false) }
+        var cue by remember { mutableStateOf(false) }
+        val output: (StyledSubtitleCues) -> Unit = remember {
+            { cues ->
+                shown = cues.blocks.isNotEmpty()
+                cue = cues.blocks.any { it.text.text.contains("First caption") }
+            }
+        }
+        NuvioTheme {
+            CompositionLocalProvider(LocalMpvCueProbe provides output, LocalSoftwareRecovery provides true) {
+                PlatformPlayerSurface(
+                    sourceUrl = asset(if (long) "sustained.mp4" else "video.mp4"), externalSubtitles = tracks,
+                    modifier = Modifier.fillMaxSize(), playbackEngine = AndroidPlaybackEngine.Libmpv, playWhenReady = true,
+                    onControllerReady = {
+                        controller = it
+                        it.applySubtitleStyle(SubtitleStyleState(fontSizeSp = 28, appearance = SubtitleAppearance("serif", 16, true, 80, 3)))
+                    },
+                    onSnapshot = { snapshot = it }, onError = { if (it != null) failed = true },
+                )
+            }
+        }
+        LaunchedEffect(Unit) {
+            var selected = false
+            var first = -1L
+            var delta = -1L
+            var last: PlayerPlaybackSnapshot? = null
+            var initial = -1L
+            var bad = 0
+            var leaked = false
+            val began = android.os.SystemClock.elapsedRealtime()
+            repeat(if (long) 860 else 190) {
+                delay(100)
+                val sample = snapshot
+                val current = controller ?: return@repeat
+                if (!selected && sample.durationMs > 15000 && sample.videoWidth > 0) {
+                    val loaded = current.getSubtitleTracks()
+                    if (loaded.size != tracks.size) return@repeat
+                    val label = if (variant == "mpvSrt") "Captions" else "Styled"
+                    if (tracks.isNotEmpty()) current.selectSubtitleTrack(if (variant == "mpvOff") -1
+                        else loaded.firstOrNull { it.label.contains(label) }?.index ?: return@repeat)
+                    selected = true
+                }
+                if (cue && first < 0) {
+                    first = sample.positionMs
+                    delta = sample.audioPtsMs?.let { kotlin.math.abs(first - it) } ?: -1L
+                }
+                if (selected && sample.positionMs > 1200 && shown && variant in setOf("mpvNone","mpvOff")) leaked = true
+                if (sample.isPlaying && initial < 0) initial = sample.positionMs
+                val elapsed = android.os.SystemClock.elapsedRealtime() - began
+                if (it % 30 == 0 && initial >= 0) {
+                    val old = last
+                    if (old != null && (sample.positionMs <= old.positionMs ||
+                        (sample.audioPtsMs ?: -1L) <= (old.audioPtsMs ?: -1L) ||
+                        (sample.estimatedFrame ?: -1) <= (old.estimatedFrame ?: -1))) bad++
+                    last = sample
+                }
+                if (failed || initial >= 0 && sample.positionMs - initial >= (if (long) 60500 else 5700)) {
+                    val ok = !failed && selected && !leaked && bad == 0 && (sample.audioPtsMs ?: 0) > 4000 &&
+                        (variant != "mpvSrt" || first in 1500..4999 && !cue && delta in 0..500)
+                    return@LaunchedEffect report("${if (ok) "PASS" else "FAIL"} $scenario elapsed=$elapsed first=$first delta=$delta audio=${sample.audioPtsMs} position=${sample.positionMs} leaks=$leaked stalls=$bad")
+                }
+            }
+            report("FAIL $scenario timeout position=${snapshot.positionMs}")
         }
     }
 
@@ -655,7 +736,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     controller?.getAudioTracks()?.any { it.isSelected } == true
                 ) {
                     times += android.os.SystemClock.elapsedRealtime() - start
-                    report("format=$index position=${frame.positionMs} elapsed=${times.last()}")
+                    val samples = PlaybackAttemptTrace.recent().firstOrNull()?.samples.orEmpty()
+                    val firstFrame = samples.firstOrNull { it.event == PlaybackTraceEvent.FIRST_FRAME }?.ms
+                    val firstAudio = samples.firstOrNull { it.event == PlaybackTraceEvent.AUDIO_ADVANCES }?.ms
+                    report("format=$index position=${frame.positionMs} elapsed=${times.last()} frameMs=$firstFrame audioMs=$firstAudio")
                     if (index == files.lastIndex) return@LaunchedEffect report("PASS formats position=${frame.positionMs} elapsedMs=$times")
                     val next = files[index + 1]
                     // Local grants are provided by FileProvider, never by a remote add-on.

@@ -60,7 +60,10 @@ def ticks(package):
     except Exception:
         return None
 
-hz = int(adb("shell", "getconf", "CLK_TCK"))
+try:
+    hz = int(adb("shell", "getconf", "CLK_TCK"))
+except Exception:
+    hz = None
 for iteration in range(20):
     for package in (baseline, candidate, candidate, baseline):
         cold = iteration % 2 == 0
@@ -85,10 +88,13 @@ for iteration in range(20):
             time.sleep(.25)
         after = ticks(package)
         cpu = (100*(after-before)/hz/(time.monotonic()-began)
-               if after is not None and before is not None and after > before else None)
+               if hz and after is not None and before is not None and after > before else None)
         row = dict(revision="f63143359c99eaada641b750dd525451481423f1" if package==baseline else os.environ["GITHUB_SHA"],
                    scenario="hls", mode="cold" if cold else "warm", environment="arm64-translated-api36",
                    attempt=len(samples.get((package,cold),[]))+1, metric="checkpoint2600", ms=result, cpu=cpu)
+        timing = re.search(r"frameMs=(\d+) audioMs=(\d+)", " ".join(events))
+        if timing:
+            row.update(firstFrame=int(timing[1]),firstAudio=int(timing[2]))
         with (fixture.parent/"startup.jsonl").open("a") as out:
             print(json.dumps(row),file=out)
         try:

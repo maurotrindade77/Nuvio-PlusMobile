@@ -82,6 +82,14 @@ def signed():
                 print(f"::notice title=Isolated decoder failure::{cells[0]}")
             elif len(cells)!=1 or not re.match(r"PASS \S+ seek=\d+ end=\d+ frames=[1-9]\d* audio=[1-9]\d*",cells[0]):
                 failures.append(name)
+    immediate = read("immediate-results.txt").splitlines()
+    for mode in ("None","Off","Srt","Ass"):
+        for n in range(1,11):
+            label = f"{n} PASS mpv{mode}" + ("Long" if n==1 else "") + " "
+            if sum(line.startswith(label) and line.endswith("leaks=false stalls=0") for line in immediate)!=1:
+                failures.append("mpv"+mode+str(n))
+    if len(immediate)!=40:
+        failures.append("signed count")
     lines = read("integrated-results.txt").splitlines()
     for name in sorted(RECOVERY):
         cells = [line for line in lines if line.split()[1:2] == [name]]

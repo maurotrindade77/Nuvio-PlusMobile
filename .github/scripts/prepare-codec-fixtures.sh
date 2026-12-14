@@ -75,3 +75,5 @@ print(f"::notice title=Main tier::{name} {v['profile']} {v['level']} {data['form
 PY
     sha256sum "$name.mkv" >> fixture-sha256.txt
 done
+
+ffmpeg -nostdin -loglevel error -y -stream_loop 5 -i "$GITHUB_WORKSPACE/testFixtures/subtitles/video.mp4" -t 82 -c copy sustained.mp4

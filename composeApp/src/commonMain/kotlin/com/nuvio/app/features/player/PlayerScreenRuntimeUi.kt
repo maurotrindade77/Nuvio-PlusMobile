@@ -216,11 +216,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 commitHorizontalSeekState = gestureCallbacks.commitHorizontalSeek,
             ),
     ) {
-        val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
+        val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl?.takeIf { p2pRouteOwner == sourcePlaybackKey } else activeSourceUrl
         val playbackKey = activePlaybackKey
         val initialPositionRequestKey = currentInitialPositionRequestKey()
 
-        val resolvedAutoEngineState = remember(sourcePlaybackKey) {
+        val resolvedAutoEngineState = remember(sourcePlaybackKey, playerSurfaceSourceUrl, playerSettingsUiState.androidPlaybackEngine) {
             mutableStateOf<AndroidPlaybackEngine?>(null)
         }
         if (!initialLoadCompleted || resolvedAutoEngineState.value == null) {
@@ -234,6 +234,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 genres = playerMeta?.genres.orEmpty(),
                 country = playerMeta?.country,
                 sourceUrl = playerSurfaceSourceUrl,
+                ownedTorrent = ownsTorrentRoute(),
             )
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
@@ -289,6 +290,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             if (active.value && playbackKey == activePlaybackKey) {
                                 playerController = controller
                                 playerControllerSourceUrl = activeSourceUrl
+                                switchSpeed?.let { speed ->
+                                    controller.setPlaybackSpeed(speed)
+                                    switchSpeed = null
+                                }
                             }
                         },
                         onSnapshot = { snapshot ->
@@ -318,26 +323,23 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                 message != retryAfterError && message != drmError && message != mediaResourceError &&
                                 playbackHttpStatus(message) !in setOf(401, 403, 429)
                             engineAlternative = null
-                            if (sourceFailure) {
-                                val current = playerController?.playbackEngine
-                                if (current == AndroidPlaybackEngine.Libmpv ||
-                                    (playerController?.failedOnMediaFormat == true && canOpenNatively())
-                                ) engineAlternative = current?.switchTarget
-                                if (playerController?.failedOnMediaFormat == true && resolvedAutoEngine != null &&
-                                    maybeFailoverPlaybackEngine(resolvedAutoEngine, formatFailure = true)
-                                ) return@PlatformPlayerSurface
+                            // An identified codec/container error belongs to this file. Never
+                            // renew a URL, discard a torrent or advance to another source for it.
+                            val formatFailure = message != null && playerController?.failedOnMediaFormat == true
+                            if (formatFailure) {
+                                engineAlternative = compatibleAlternative()
+                                if (maybeFailoverPlaybackEngine(formatFailure)) return@PlatformPlayerSurface
+                            } else if (sourceFailure) {
                                 if (tryRefreshExpiredLinkAfterError(message) ||
                                     tryNextUsenetReleaseAfterError(message) ||
-                                    tryFallbackToNextSourceAfterError(message) ||
-                                    // Engine failover runs after the engine's decoder and MIME retries.
-                                    (resolvedAutoEngine != null && maybeFailoverPlaybackEngine(resolvedAutoEngine))
+                                    tryFallbackToNextSourceAfterError(message)
                                 ) return@PlatformPlayerSurface
                             }
                             errorMessage = message
                             if (message != null) {
                                 scrubbingPositionMs = null
                                 controlsVisible = !playerControlsLocked
-                                if (sourceFailure) removeFailedStreamFromCache()
+                                if (sourceFailure && !formatFailure) removeFailedStreamFromCache()
                             }
                         },
                     )
@@ -548,7 +550,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
-            onSwitchEngineClick = if (playerController?.playbackEngine != null) {
+            onSwitchEngineClick = if (compatibleAlternative() != null) {
                 { showSwitchEngineConfirm = true }
             } else {
                 null
@@ -940,7 +942,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         addonSubtitle = selectedAddonSubtitle.takeIf { useCustomSubtitles },
         onDismiss = { showStreamInfo = false },
     )
-    val switchEngineTarget = playerController?.playbackEngine?.switchTarget
+    val switchEngineTarget = compatibleAlternative()
     if (switchEngineTarget != null) {
         NuvioStatusModal(
             isVisible = showSwitchEngineConfirm,

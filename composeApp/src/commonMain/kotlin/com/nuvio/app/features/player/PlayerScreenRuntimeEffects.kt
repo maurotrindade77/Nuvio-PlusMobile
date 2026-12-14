@@ -180,12 +180,15 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     LaunchedEffect(
+        sourcePlaybackKey,
         activeTorrentInfoHash,
         activeTorrentFileIdx,
         activeTorrentFilename,
         activeTorrentTrackers,
         p2pSettingsUiState.p2pEnabled,
     ) {
+        val routeOwner = sourcePlaybackKey
+        p2pRouteOwner = null
         val infoHash = activeTorrentInfoHash
         if (infoHash == null) {
             p2pResolvedSourceUrl = null
@@ -217,10 +220,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                     trackers = requestedTrackers,
                 ),
             )
-            if (activeTorrentInfoHash == infoHash && activeTorrentFileIdx == requestedFileIdx) {
+            if (sourcePlaybackKey == routeOwner && activeTorrentFilename == requestedFilename) {
                 activeSourceAudioUrl = null
                 activeSourceHeaders = emptyMap()
                 activeSourceResponseHeaders = emptyMap()
+                p2pRouteOwner = routeOwner
                 p2pResolvedSourceUrl = localUrl
             }
         } catch (error: CancellationException) {

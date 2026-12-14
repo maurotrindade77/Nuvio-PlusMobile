@@ -377,4 +377,4 @@ internal fun PlayerScreenRuntime.rememberSurfaceGestureCallbacks(): PlayerSurfac
     )
 }
 
-private val PendingSeekWindow = 1_500.milliseconds
+internal val PendingSeekWindow = 1_500.milliseconds

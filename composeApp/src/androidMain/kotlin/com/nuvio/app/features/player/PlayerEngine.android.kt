@@ -2126,6 +2126,7 @@ private fun LibmpvPlayerSurface(
                     MPV.mpvEvent.MPV_EVENT_END_FILE -> {
                         val endReason = data.nodeString("reason")
                         val fileError = data.nodeString("file_error")
+                        val endCode = data.nodeInt("error")
                         val endFileJson = data.toJson()
                         coroutineScope.launch(Dispatchers.Main.immediate) {
                             val snapshot = view.snapshot()
@@ -2151,6 +2152,10 @@ private fun LibmpvPlayerSurface(
                                 )
                                 val logLine = errorLog.logLine()
                                 val httpCode = mpvHttpStatusCode(logLine)
+                                // MPV_ERROR_VO_INIT_FAILED, UNKNOWN_FORMAT and UNSUPPORTED.
+                                // libmpv may expose only its stable English file_error field.
+                                view.formatFailure = httpCode == null && (endCode in setOf(-15, -17, -18) ||
+                                    fileError in setOf("video output initialization failed", "unrecognized file format", "unsupported file format"))
                                 val codecContext = if (httpCode == null) {
                                     runCatching { mpvCodecContextLine(view.mpv, logLine.orEmpty()) }.getOrNull()
                                 } else {
@@ -2389,6 +2394,7 @@ private class NuvioLibmpvView(
     private var latestSnapshot = PlayerPlaybackSnapshot()
     /** mpv has opened the current file and read its tracks. */
     @Volatile
+    @Volatile var formatFailure = false
     private var fileLoaded = false
     private val startupAttempt = AtomicInteger()
     @Volatile var startupIdle = false
@@ -2540,6 +2546,7 @@ private class NuvioLibmpvView(
 
     private fun loadCurrentSourceNow(playWhenReady: Boolean) {
         val sourceUrl = currentSourceUrl ?: return
+        formatFailure = false
         startupIdle = false
         startupCacheSeconds = 0.0
         startupAttempt.incrementAndGet()
@@ -2725,6 +2732,7 @@ private class NuvioLibmpvView(
     ): PlayerEngineController =
         object : PlayerEngineController {
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
+            override val failedOnMediaFormat get() = formatFailure
 
             override fun play() = setPaused(false)
 

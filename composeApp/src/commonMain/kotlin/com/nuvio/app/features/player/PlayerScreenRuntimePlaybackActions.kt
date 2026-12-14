@@ -143,6 +143,10 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     val sourceIdentity = sourcePlaybackKey
     if (lastResetSourcePlaybackIdentity != sourceIdentity) {
         lastResetSourcePlaybackIdentity = sourceIdentity
+        shouldPlay = true
+        pendingSeekTarget = null
+        switchSpeed = null
+        engineAlternative = null
         engineFailoverTriggered = false
         engineFailoverDisarmed = false
         engineFailoverSourceIdentity = null
@@ -153,7 +157,6 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     val identity = activePlaybackKey
     if (lastResetPlaybackIdentity != identity) {
         lastResetPlaybackIdentity = identity
-        shouldPlay = true
         initialLoadCompleted = false
         speedBoostRestoreSpeed = null
         isHoldToSpeedGestureActive = false
@@ -497,21 +500,44 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
-internal fun PlayerScreenRuntime.canOpenNatively() =
-    !activeSourceUrl.startsWith("content:", true) && activeSourceHeaders.keys.all {
-        it.lowercase() in setOf("user-agent", "accept", "accept-language", "accept-encoding", "icy-metadata")
-    }
+private val loopback = Regex("""http://(?:127[.]0[.]0[.]1|localhost|\[::1]):[0-9]{1,5}/[^\s]+""")
+internal fun isEngineLoopback(url: String) = loopback.matches(url)
 
-internal fun PlayerScreenRuntime.switchPlaybackEngine() {
-    val target = playerController?.playbackEngine?.switchTarget ?: return
-    flushWatchProgress()
-    if (initialSeekApplied) {
-        activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+internal fun PlayerScreenRuntime.ownsTorrentRoute(): Boolean {
+    val url = p2pResolvedSourceUrl ?: return false
+    val state = p2pStreamingState as? com.nuvio.app.features.p2p.P2pStreamingState.Streaming ?: return false
+    return activeTorrentInfoHash != null && p2pRouteOwner == sourcePlaybackKey &&
+        url == state.localUrl && isEngineLoopback(url)
+}
+
+internal fun PlayerScreenRuntime.compatibleAlternative(): AndroidPlaybackEngine? {
+    val current = playerController?.playbackEngine ?: return null
+    if (current == AndroidPlaybackEngine.Auto) return null
+    val local = activeTorrentInfoHash == null && (activeSourceUrl.startsWith("file:///") ||
+        activeSourceUrl.startsWith("/") && !activeSourceUrl.startsWith("//"))
+    if (!local && !ownsTorrentRoute()) return null
+    if (!activeSourceAudioUrl.isNullOrBlank() || activeSourceHeaders.isNotEmpty() ||
+        activeSourceResponseHeaders.isNotEmpty()) return null
+    return current.switchTarget
+}
+
+private fun PlayerScreenRuntime.prepareEngineSwitch(target: AndroidPlaybackEngine) {
+    val pending = pendingSeekTarget?.takeIf { it.second.elapsedNow() < PendingSeekWindow }?.first
+    val position = pending ?: scrubbingPositionMs ?: playbackSnapshot.positionMs.takeIf { initialSeekApplied && it > 0 }
+    if (playbackSnapshot.positionMs > 0 && pending == null) flushWatchProgress()
+    if (position != null) {
+        activeInitialPositionMs = position.coerceAtLeast(0L)
         activeInitialProgressFraction = null
     }
-    // Capture the current track selection so it can be restored on the new engine.
+    switchSpeed = speedBoostRestoreSpeed ?: playbackSnapshot.playbackSpeed
+    pendingSeekTarget = null
     rememberCurrentTrackPreferenceForEngineSwitch(target)
     playbackEngineOverride = target
+}
+
+internal fun PlayerScreenRuntime.switchPlaybackEngine() {
+    val target = compatibleAlternative() ?: return
+    prepareEngineSwitch(target)
     // A manual switch is an explicit user decision: never let the automatic engine
     // failover drag the user back to the engine they just switched away from.
     engineFailoverDisarmed = true
@@ -532,35 +558,14 @@ internal fun PlayerScreenRuntime.switchPlaybackEngine() {
  * @return true when the failover was started and the caller should swallow the error.
  */
 internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
-    resolvedAutoEngine: AndroidPlaybackEngine?,
-    formatFailure: Boolean = false,
+    formatFailure: Boolean,
 ): Boolean {
-    if (!playerSettingsUiState.autoSwitchPlaybackEngineOnError && !(formatFailure && resolvedAutoEngine != null)) return false
-    if (engineFailoverDisarmed) return false
-    val sourceIdentity = activePlaybackIdentity
-    if (engineFailoverSourceIdentity == sourceIdentity) return false
-
-    val current = playerController?.playbackEngine
-        ?: playbackEngineOverride
-        ?: resolvedAutoEngine
-        ?: playerSettingsUiState.androidPlaybackEngine
-    val target = if (current == AndroidPlaybackEngine.Libmpv) {
-        AndroidPlaybackEngine.ExoPlayer
-    } else {
-        AndroidPlaybackEngine.Libmpv
-    }
-
-    if (target == AndroidPlaybackEngine.Libmpv && !canOpenNatively()) return false
+    if (!formatFailure || !playerSettingsUiState.autoSwitchPlaybackEngineOnError || engineFailoverDisarmed) return false
+    if (engineFailoverSourceIdentity == activePlaybackIdentity) return false
+    val target = compatibleAlternative() ?: return false
     engineFailoverTriggered = true
-    engineFailoverSourceIdentity = sourceIdentity
-    flushWatchProgress()
-    if (initialSeekApplied) {
-        activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
-        activeInitialProgressFraction = null
-    }
-    // Capture the current track selection so it can be restored on the new engine.
-    rememberCurrentTrackPreferenceForEngineSwitch(target)
-    playbackEngineOverride = target
+    engineFailoverSourceIdentity = activePlaybackIdentity
+    prepareEngineSwitch(target)
     showGestureFeedback(
         GestureFeedbackState(
             messageRes = Res.string.player_engine_switching_automatic_message,

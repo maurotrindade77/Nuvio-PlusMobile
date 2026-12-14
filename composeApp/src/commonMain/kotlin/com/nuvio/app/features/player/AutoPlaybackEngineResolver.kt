@@ -17,6 +17,7 @@ internal fun resolveAutoPlaybackEngine(
     genres: List<String>,
     country: String?,
     sourceUrl: String? = null,
+    ownedTorrent: Boolean = false,
 ): AndroidPlaybackEngine? {
     if (playbackEngineSetting != AndroidPlaybackEngine.Auto) return null
 
@@ -24,7 +25,7 @@ internal fun resolveAutoPlaybackEngine(
     // The bundled native reader cannot do that for redirects or nested resources.
     val scheme = sourceUrl?.substringBefore(':')?.lowercase()
     if (scheme in nativeMediaSchemes) return AndroidPlaybackEngine.Libmpv
-    if (scheme in setOf("http", "https", "content", "rtsp")) return AndroidPlaybackEngine.ExoPlayer
+    if (!(ownedTorrent && sourceUrl != null && isEngineLoopback(sourceUrl)) && scheme in setOf("http", "https", "content", "rtsp")) return AndroidPlaybackEngine.ExoPlayer
 
     val streamMetadataText = buildString {
         streamFilename?.let { appendLine(it) }

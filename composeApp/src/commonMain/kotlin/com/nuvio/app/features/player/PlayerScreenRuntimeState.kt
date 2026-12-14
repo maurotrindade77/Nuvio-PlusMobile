@@ -128,6 +128,8 @@ internal class PlayerScreenRuntime(
     var activeTorrentFilename by mutableStateOf(torrentFilename)
     var activeSourceFilename by mutableStateOf(args.sourceFilename ?: torrentFilename)
     var activeTorrentTrackers by mutableStateOf(torrentTrackers)
+    var p2pRouteOwner by mutableStateOf<PlaybackKey?>(null)
+    var switchSpeed: Float? = null
     var p2pResolvedSourceUrl by mutableStateOf<String?>(null)
     var activeSourceIdentityKey by mutableStateOf(
         torrentInfoHash?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.let { hash ->

@@ -248,7 +248,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     onError = { error ->
                         if (error != null && engine == (runtime.playbackEngineOverride ?: auto)) {
                             val incorrectFormat = runtime.playerController?.failedOnMediaFormat == true
-                            if (!incorrectFormat || !runtime.maybeFailoverPlaybackEngine(auto, formatFailure = true)) failed = true
+                            if (!incorrectFormat || !runtime.maybeFailoverPlaybackEngine(formatFailure = true)) failed = true
                             else report("Media3 format error, switching to MPV")
                         }
                     },

@@ -91,7 +91,7 @@ class PlayerEngineSwitchTrackPreferenceTest {
         runtime.resetAddonSubtitlesIfSourceChanged()
         assertEquals(fetchKey, runtime.autoFetchedAddonSubtitlesForKey)
 
-        runtime.activeSourceUrl = "https://example.com/other.mp4"
+        runtime.activeSourceUrl = "file:///other.mp4"
         runtime.resetIdentityStateIfNeeded()
         runtime.resetAddonSubtitlesIfSourceChanged()
         assertNull(runtime.autoFetchedAddonSubtitlesForKey)
@@ -188,7 +188,7 @@ class PlayerEngineSwitchTrackPreferenceTest {
 
         runtime.rememberCurrentTrackPreferenceForEngineSwitch(AndroidPlaybackEngine.Libmpv)
 
-        runtime.activeSourceUrl = "https://example.com/other.mp4"
+        runtime.activeSourceUrl = "file:///other.mp4"
         val newEngine = FakeController(
             playbackEngine = AndroidPlaybackEngine.Libmpv,
             exposedAudioTracks = listOf(
@@ -309,7 +309,7 @@ class PlayerEngineSwitchTrackPreferenceTest {
             autoSwitchPlaybackEngineOnError = true,
         )
 
-        val failedOver = runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.ExoPlayer)
+        val failedOver = runtime.maybeFailoverPlaybackEngine(formatFailure = true)
 
         assertTrue(failedOver)
         assertEquals(AndroidPlaybackEngine.Libmpv, runtime.playbackEngineOverride)
@@ -323,8 +323,8 @@ class PlayerEngineSwitchTrackPreferenceTest {
         val runtime = failoverRuntime()
         runtime.resetIdentityStateIfNeeded()
 
-        val first = runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.ExoPlayer)
-        val second = runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.Libmpv)
+        val first = runtime.maybeFailoverPlaybackEngine(formatFailure = true)
+        val second = runtime.maybeFailoverPlaybackEngine(formatFailure = true)
 
         assertTrue(first)
         assertFalse(second)
@@ -337,26 +337,26 @@ class PlayerEngineSwitchTrackPreferenceTest {
         val runtime = failoverRuntime()
         runtime.resetIdentityStateIfNeeded()
 
-        assertTrue(runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.ExoPlayer))
+        assertTrue(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
         runtime.resetIdentityStateIfNeeded()
 
         assertEquals(AndroidPlaybackEngine.Libmpv, runtime.playbackEngineOverride)
         assertTrue(runtime.engineFailoverTriggered)
-        assertFalse(runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.Libmpv))
+        assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
     }
 
     @Test
     fun sourceChangeClearsFailoverLock() {
         val runtime = failoverRuntime()
         runtime.resetIdentityStateIfNeeded()
-        assertTrue(runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.ExoPlayer))
+        assertTrue(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
 
-        runtime.activeSourceUrl = "https://example.com/other.mp4"
+        runtime.activeSourceUrl = "file:///other.mp4"
         runtime.resetIdentityStateIfNeeded()
 
         assertNull(runtime.playbackEngineOverride)
         assertFalse(runtime.engineFailoverTriggered)
-        assertTrue(runtime.maybeFailoverPlaybackEngine(resolvedAutoEngine = AndroidPlaybackEngine.ExoPlayer))
+        assertTrue(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
         assertEquals(AndroidPlaybackEngine.Libmpv, runtime.playbackEngineOverride)
     }
 
@@ -386,6 +386,50 @@ class PlayerEngineSwitchTrackPreferenceTest {
         assertNull(runtime.pendingEngineSwitchTrackPreference)
     }
 
+    @Test
+    fun disabledAlsoAppliesToAutoFormatFailures() {
+        val runtime = failoverRuntime()
+        runtime.activeSourceUrl = "file:///movie.mkv"
+        runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(autoSwitchPlaybackEngineOnError = false)
+        assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
+    }
+
+    @Test
+    fun fixedPlayersRecoverOnceWithoutLosingPauseOrSeek() {
+        for (engine in listOf(AndroidPlaybackEngine.ExoPlayer, AndroidPlaybackEngine.Libmpv)) {
+            val runtime = failoverRuntime()
+            runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(androidPlaybackEngine = engine)
+            runtime.playerController = FakeController(engine)
+            runtime.resetIdentityStateIfNeeded()
+            runtime.shouldPlay = false
+            runtime.pendingSeekTarget = 247000L to kotlin.time.TimeSource.Monotonic.markNow()
+            assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = false))
+            assertTrue(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
+            runtime.resetIdentityStateIfNeeded()
+            assertEquals(engine.switchTarget, runtime.playbackEngineOverride)
+            assertEquals(247000L, runtime.activeInitialPositionMs)
+            assertFalse(runtime.shouldPlay)
+            assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
+        }
+    }
+
+    @Test
+    fun remoteAndUnownedLoopbackCannotBypassTransportPolicy() {
+        for (url in listOf("https://example.com/video.mp4", "http://127.0.0.1:1234/media", "content://media/1")) {
+            val runtime = failoverRuntime()
+            runtime.activeSourceUrl = url
+            assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
+        }
+    }
+
+    @Test
+    fun userChoiceDisarmsReverseSwitch() {
+        val runtime = failoverRuntime()
+        runtime.switchPlaybackEngine()
+        runtime.playerController = FakeController(AndroidPlaybackEngine.Libmpv)
+        assertFalse(runtime.maybeFailoverPlaybackEngine(formatFailure = true))
+    }
+
     private fun failoverRuntime(): PlayerScreenRuntime = runtime().apply {
         playerController = FakeController(playbackEngine = AndroidPlaybackEngine.ExoPlayer)
         playerSettingsUiState = playerSettingsUiState.copy(autoSwitchPlaybackEngineOnError = true)
@@ -395,7 +439,7 @@ class PlayerEngineSwitchTrackPreferenceTest {
         PlayerScreenArgs(
             profileId = 1,
             title = "Title",
-            sourceUrl = "https://example.com/video.mp4",
+            sourceUrl = "file:///video.mp4",
             sourceAudioUrl = null,
             sourceHeaders = emptyMap(),
             sourceResponseHeaders = emptyMap(),

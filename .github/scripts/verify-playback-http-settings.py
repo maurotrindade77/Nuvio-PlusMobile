@@ -20,7 +20,24 @@ GUEST_ID = '5ac29056-c99e-49e6-bace-a5a6f78a9e50'
 
 
 def adb(*args, data=None):
-    return subprocess.check_output(['adb', *args], timeout=20, input=data)
+    if args not in (("root",), ("unroot",)):
+        return subprocess.check_output(["adb", *args], timeout=20, input=data)
+    # Restarting adbd can close the socket before the command acknowledgement.
+    # Verify the new daemon's identity before continuing. Never replay UI input.
+    for attempt in range(4):
+        try:
+            adb("wait-for-device")
+            expected = args == ("root",)
+            if (adb("shell", "id", "-u").strip() == b"0") == expected:
+                return b""
+            subprocess.check_output(["adb", *args], timeout=20)
+        except subprocess.SubprocessError:
+            print(f"Waiting for emulator transport after {args[0]} (attempt {attempt + 1})")
+        time.sleep(2)
+    adb("wait-for-device")
+    if (adb("shell", "id", "-u").strip() == b"0") != expected:
+        raise RuntimeError("Emulator adbd did not reach requested identity")
+    return b""
 
 
 def launch():

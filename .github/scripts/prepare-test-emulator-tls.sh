@@ -2,8 +2,13 @@
 # Test-only system trust in the disposable Actions AVD. Never change a physical device.
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$SIDE_BY_SIDE" == true ]]
-adb root
-adb wait-for-device
+# adbd can detach before returning the root acknowledgement.
+for attempt in 1 2 3; do
+    timeout 30 adb wait-for-device && adb root && break
+    sleep 2
+done
+sleep 2
+timeout 30 adb wait-for-device
 [[ "$(adb get-serialno)" == emulator-* ]]
 [[ "$(adb shell getprop ro.boot.qemu | tr -d '\r')" == 1 || "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$(adb shell id -u | tr -d '\r')" == 0 ]]

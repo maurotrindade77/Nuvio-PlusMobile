@@ -13,7 +13,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,10 +83,11 @@ internal fun JellyTabRow(
                         }
                     }
                     Box(Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction)) {
-                        Text(
+                        BasicText(
                             text = item.label,
-                            color = color,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = if (compactSize) 12.sp else 13.sp),
                             style = TextStyle(
+                                color = color,
                                 fontSize = if (compactSize) 12.sp else 13.sp,
                                 lineHeight = if (compactSize) 14.sp else 16.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
@@ -93,7 +95,7 @@ internal fun JellyTabRow(
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = if (items.size >= 5) 1.dp else 4.dp),
                         )
                     }
                 }

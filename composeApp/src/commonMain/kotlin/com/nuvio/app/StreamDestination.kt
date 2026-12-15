@@ -160,6 +160,9 @@ internal fun StreamDestination(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
 
+    val reuseLastLink = playerSettings.streamReuseLastLinkEnabled &&
+        launch.parentMetaId?.startsWith(LIVE_PREFIX) != true
+
     fun p2pSentinelUrl(infoHash: String, fileIdx: Int?): String =
         "torrent://$infoHash${fileIdx?.let { "?index=$it" }.orEmpty()}"
 
@@ -193,7 +196,7 @@ internal fun StreamDestination(
     ) {
         val infoHash = stream.p2pInfoHash ?: return
         val sentinelUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
-        if (playerSettings.streamReuseLastLinkEnabled) {
+        if (reuseLastLink) {
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
                 videoId = effectiveVideoId,
@@ -304,12 +307,12 @@ internal fun StreamDestination(
 
     var reuseHandled by rememberSaveable(launch.videoId, effectiveVideoId) { mutableStateOf(false) }
     var reuseNavigated by remember { mutableStateOf(false) }
-    LaunchedEffect(effectiveVideoId, hasResolvedVideoId, playerSettings.streamReuseLastLinkEnabled, launch.manualSelection) {
+    LaunchedEffect(effectiveVideoId, hasResolvedVideoId, reuseLastLink, launch.manualSelection) {
         if (!hasResolvedVideoId) return@LaunchedEffect
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
         if (launch.manualSelection) return@LaunchedEffect
-        if (!playerSettings.streamReuseLastLinkEnabled) return@LaunchedEffect
+        if (!reuseLastLink) return@LaunchedEffect
         val cacheKey = StreamLinkCacheRepository.contentKey(
             type = launch.type,
             videoId = effectiveVideoId,
@@ -494,6 +497,7 @@ internal fun StreamDestination(
 
     val streamsUiState by StreamsRepository.uiState.collectAsStateWithLifecycle()
     val expectedStreamsRequestToken = StreamsRepository.requestToken(
+        parentMetaId = launch.parentMetaId,
         type = launch.type,
         videoId = effectiveVideoId,
         season = launch.seasonNumber,
@@ -622,7 +626,7 @@ internal fun StreamDestination(
         autoPlayHandled = true
         val serverResumeMs = serverResumePositionMs(stream)
         // An engine link ends with its session, so it is never kept for reuse.
-        if (playerSettings.streamReuseLastLinkEnabled && UsenetPlayback.isEngineUrl(sourceUrl)) {
+        if (reuseLastLink && UsenetPlayback.isEngineUrl(sourceUrl)) {
             // The release is kept instead, to open again with today's providers.
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
@@ -633,7 +637,7 @@ internal fun StreamDestination(
             )
             UsenetPlayback.rememberForReuse(cacheKey, selectedStream, resolveLaunchContentLanguage())
         }
-        if (playerSettings.streamReuseLastLinkEnabled && stream.serverTarget == null && !UsenetPlayback.isEngineUrl(sourceUrl)) {
+        if (reuseLastLink && stream.serverTarget == null && !UsenetPlayback.isEngineUrl(sourceUrl)) {
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
                 videoId = effectiveVideoId,
@@ -747,7 +751,7 @@ internal fun StreamDestination(
                     UsenetPlayback.prepareWithFallback(session, stream, launch.seasonNumber, launch.episodeNumber) { message ->
                         usenetFallbackMessage = message
                     }.also {
-                        if (saveForReuse && playerSettings.streamReuseLastLinkEnabled) {
+                        if (saveForReuse && reuseLastLink) {
                             // The release that opened, which fallback may have chosen in place of [stream].
                             val cacheKey = StreamLinkCacheRepository.contentKey(
                                 type = launch.type,
@@ -879,7 +883,7 @@ internal fun StreamDestination(
             return
         }
         val sourceUrl = stream.playableDirectUrl ?: return
-        if (saveForReuse && playerSettings.streamReuseLastLinkEnabled && stream.serverTarget == null) {
+        if (saveForReuse && reuseLastLink && stream.serverTarget == null) {
             val cacheKey = StreamLinkCacheRepository.contentKey(
                 type = launch.type,
                 videoId = effectiveVideoId,

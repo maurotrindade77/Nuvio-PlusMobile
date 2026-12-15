@@ -45,13 +45,14 @@ internal object MobileUsage : MobilePlayback {
     @Volatile private var lastNetworkChange = -1L
     @Volatile var foreground = false
     private var ready = false
+    private var lastSaved: UsageLedger? = null
 
     fun initialize(app: Context) {
         context = app
         mobilePlayback = this
         worker.execute {
             file = AtomicFile(File(app.noBackupFilesDir, "mobile-usage.json"))
-            if (file.baseFile.exists()) {
+            if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
                 ledger = runCatching { Json.decodeFromString<UsageLedger>(file.readFully().decodeToString()) }
                     .getOrNull() ?: return@execute
             }
@@ -103,12 +104,15 @@ internal object MobileUsage : MobilePlayback {
                     profile.copy(pending = profile.pending + (day to ((profile.pending[day] ?: Volume()) + bytes)))
                 }
             }
-            data.value = snapshot
+            // Never publish an uncommitted baseline if the disk is temporarily unavailable.
+            if (snapshot == lastSaved) return
             val encoded = Json.encodeToString(snapshot).encodeToByteArray()
             val output = file.startWrite()
             try {
                 output.write(encoded)
                 file.finishWrite(output)
+                lastSaved = snapshot
+                data.value = snapshot
             } catch (error: Exception) {
                 file.failWrite(output)
                 throw error
@@ -180,14 +184,15 @@ internal object MobileUsage : MobilePlayback {
     private class Session(
         val owner: String, val item: Visit, val channel: TvChannel?, val local: Boolean,
     ) : PlaybackUsage {
-        private val counters = Array(3) { AtomicLong() }
+        private val counters = Array(6) { AtomicLong() }
         private val elapsed = AtomicLong()
         val unconfirmed = mutableMapOf<String, Volume>()
         private var promoted = false
         private val payload = PayloadCounter()
-        private var previous: PlayerPlaybackSnapshot? = null
-        private var engine: Any? = null
-        private var observedAt = 0L
+        private val sent = PayloadCounter()
+        @Volatile private var torrentMeasured = false
+        @Volatile private var partial = false
+        private val clock = PlaybackClock()
         private var lastDay = civilDay(item.started)
         @Volatile private var confirmed = false
 
@@ -196,27 +201,20 @@ internal object MobileUsage : MobilePlayback {
             if (bytes > 0) counters[transport].addAndGet(bytes)
         }
 
-        override fun torrent(route: String, received: Long, exclusive: Boolean) {
-            receive(payload.accept(route, received, exclusive))
+        override fun torrent(generation: Long, received: Long, uploaded: Long, exclusive: Boolean) {
+            val key = generation.toString()
+            val bytes = payload.accept(key, received, exclusive)
+            val outgoing = sent.accept(key, uploaded, exclusive)
+            if (!exclusive) partial = true
+            if (exclusive) torrentMeasured = true
+            receive(bytes)
+            val transport = if (AppDns.networkChanges.value.toLong() == lastNetworkChange) network else 0
+            counters[3 + transport].addAndGet(outgoing)
         }
 
         override fun observe(snapshot: PlayerPlaybackSnapshot, generation: Any) {
-            val now = SystemClock.elapsedRealtime()
-            val last = previous
-            val delta = now - observedAt
-            val same = engine == generation
-            previous = snapshot
-            engine = generation
-            observedAt = now
-            if (last == null || !same || delta !in 1..5000 || !last.isPlaying || !snapshot.isPlaying ||
-                last.isLoading || snapshot.isLoading || snapshot.sourceInterrupted) return
-            val progress = snapshot.positionMs - last.positionMs
-            if (progress <= 0 || progress > delta * snapshot.playbackSpeed + 1200) return
-            val video = snapshot.renderedFrames > maxOf(0, last.renderedFrames) ||
-                (snapshot.estimatedFrame ?: 0) > (last.estimatedFrame ?: 0)
-            val sound = snapshot.renderedAudio > maxOf(0, last.renderedAudio) ||
-                (snapshot.audioPtsMs ?: 0) > (last.audioPtsMs ?: 0)
-            if (!video || !sound && (snapshot.renderedAudio >= 0 || snapshot.audioPtsMs != null)) return
+            val delta = clock.advance(snapshot, generation, SystemClock.elapsedRealtime())
+            if (delta == 0L) return
             elapsed.addAndGet(delta)
             if (!confirmed && playbackOwner() == owner) {
                 confirmed = true
@@ -244,9 +242,17 @@ internal object MobileUsage : MobilePlayback {
             val wifi = counters[1].getAndSet(0)
             val mobile = counters[2].getAndSet(0)
             val count = unknown + wifi + mobile
-            if (time == 0L && count == 0L && (promoted || !confirmed)) return
-            val bytes = Volume(if (local || count > 0) count else null, if (local && count == 0L) 0L else null,
-                day != lastDay, wifi, mobile, unknown)
+            val unknownTx = counters[3].getAndSet(0)
+            val wifiTx = counters[4].getAndSet(0)
+            val mobileTx = counters[5].getAndSet(0)
+            val outgoing = unknownTx + wifiTx + mobileTx
+            if (time == 0L && count == 0L && outgoing == 0L && (promoted || !confirmed)) return
+            val bytes = Volume(
+                rx = if (local || torrentMeasured || count > 0) count else null,
+                tx = if (torrentMeasured || local && count == 0L) outgoing else null,
+                gap = day != lastDay || partial,
+                wifi = wifi + wifiTx, mobile = mobile + mobileTx, unknown = unknown + unknownTx,
+            )
             lastDay = day
             if (!promoted) {
                 unconfirmed[day] = (unconfirmed[day] ?: Volume()) + bytes
@@ -263,5 +269,31 @@ internal object MobileUsage : MobilePlayback {
                 ledger = ledger.update(owner) { it.add(item, day, bytes, time) }
             }
         }
+    }
+}
+
+
+internal class PlaybackClock {
+    private var previous: PlayerPlaybackSnapshot? = null
+    private var engine: Any? = null
+    private var observedAt = 0L
+
+    fun advance(snapshot: PlayerPlaybackSnapshot, generation: Any, now: Long): Long {
+        val last = previous
+        val delta = now - observedAt
+        val same = engine == generation
+        previous = snapshot
+        engine = generation
+        observedAt = now
+        if (last == null || !same || delta !in 1..5000 || !last.isPlaying || !snapshot.isPlaying ||
+            last.isLoading || snapshot.isLoading || snapshot.sourceInterrupted) return 0L
+        val progress = snapshot.positionMs - last.positionMs
+        if (progress <= 0 || progress > delta * snapshot.playbackSpeed + 1200) return 0L
+        val video = snapshot.renderedFrames > maxOf(0, last.renderedFrames) ||
+            (snapshot.estimatedFrame ?: 0) > (last.estimatedFrame ?: 0)
+        val sound = snapshot.renderedAudio > maxOf(0, last.renderedAudio) ||
+            (snapshot.audioPtsMs ?: 0) > (last.audioPtsMs ?: 0)
+        if (!video || !sound && (snapshot.renderedAudio >= 0 || snapshot.audioPtsMs != null)) return 0L
+        return delta
     }
 }

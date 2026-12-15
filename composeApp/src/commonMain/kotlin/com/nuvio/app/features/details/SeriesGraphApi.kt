@@ -59,6 +59,8 @@ private suspend fun requestSeasonRatings(
             url = "$resolvedBaseUrl/api/shows/$showId/season-ratings",
             headers = mapOf("Accept" to "application/json"),
             body = "",
+            followRedirects = false,
+            maxResponseBodyBytes = 8 * 1024 * 1024,
         ) } ?: run {
             seriesGraphLog.w { "Ratings request timed out" }
             return emptyList()
@@ -79,7 +81,7 @@ private suspend fun requestSeasonRatings(
 // The current API also returns community_avg and vote_average. Neither proves IMDb provenance.
 internal fun parseImdbSeasons(payload: String): List<SeriesGraphSeasonRatingsDto> =
     seriesGraphJson.parseToJsonElement(payload).jsonArray.map { season ->
-        SeriesGraphSeasonRatingsDto(season.jsonObject["episodes"]!!.jsonArray.mapNotNull { item ->
+        SeriesGraphSeasonRatingsDto(requireNotNull(season.jsonObject["episodes"]).jsonArray.mapNotNull { item ->
             val row = item.jsonObject
             fun field(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull
             val votes = field("imdb_votes")

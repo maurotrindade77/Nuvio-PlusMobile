@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.tvOrigin
+
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.addons.AddonRepository
@@ -227,7 +229,9 @@ object PlayerStreamsRepository {
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
     ) {
-        val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
+        val origin = parentMetaId?.takeIf { type == "tv" && it.startsWith(com.nuvio.app.LIVE_PREFIX) }
+            ?.removePrefix(com.nuvio.app.LIVE_PREFIX)
+        val pluginUiState = if (origin == null && AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
         } else {
@@ -246,7 +250,7 @@ object PlayerStreamsRepository {
         }
 
         val streamBadgeRules = StreamBadgeSettingsRepository.snapshot()
-        val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
+        val embeddedStreams = if (origin != null) emptyList() else MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
             beginRequest(PanelRequest(requestToken, "embedded"))
             log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
@@ -270,13 +274,18 @@ object PlayerStreamsRepository {
         }
 
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
+        val serverSources = if (origin != null) emptyList() else ServerStreams.sources(type, videoId, season, episode, forceRefresh)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
-        val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
+        val enabled = AddonRepository.uiState.value.addons.enabledAddons()
+        val installedAddons = when {
+            origin != null -> enabled.filter { it.tvOrigin() == origin }
+            isNativeServerRequest -> emptyList()
+            else -> enabled
+        }
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
         val debridSettings = DebridSettingsRepository.snapshot()
-        val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
+        val pluginScrapers = if (origin == null && AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
             PluginRepository.getEnabledScrapersForType(type)
         } else {
             emptyList()
@@ -286,7 +295,7 @@ object PlayerStreamsRepository {
             groupByRepository = pluginUiState.groupStreamsByRepository,
         )
         // The same targets as the stream screen, so both share one search.
-        val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
+        val usenetSource = if (origin != null || isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
 
         val streamAddons = installedAddons
             .mapNotNull { addon ->

@@ -31,7 +31,7 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
     }
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
     if (initialLoadCompleted) {
-        activeInitialPositionMs = if (playbackSnapshot.isLive) 0L else playbackSnapshot.positionMs.coerceAtLeast(0L)
+        activeInitialPositionMs = if (playbackSnapshot.isLive || parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) 0L else playbackSnapshot.positionMs.coerceAtLeast(0L)
         activeInitialProgressFraction = null
     }
     if (!playbackSnapshot.sourceInterrupted) flushWatchProgress()

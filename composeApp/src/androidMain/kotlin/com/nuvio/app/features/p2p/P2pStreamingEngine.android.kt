@@ -242,7 +242,9 @@ actual object P2pStreamingEngine {
             phase.set("ensure_engine")
             val resolvedEngine = ensureEngine()
             activeEngine = resolvedEngine
-            payloadDownloadBaseline = resolvedEngine.stats.value.totalPayloadDownloadBytes
+            val baseline = resolvedEngine.stats.value
+            payloadDownloadBaseline = baseline.totalPayloadDownloadBytes
+            val uploadBaseline = baseline.totalPayloadUploadBytes
             ensureCurrentGeneration(generation)
             logPhase(requestSequence, startedAtMs, phase.get())
             startupStatsJob = startStartupStatsPolling(
@@ -310,6 +312,7 @@ actual object P2pStreamingEngine {
                 requestSequence = requestSequence,
                 startedAtMs = startedAtMs,
                 payloadDownloadBaseline = payloadDownloadBaseline,
+                uploadBaseline = uploadBaseline,
             )
             val initialAggregate = resolvedEngine.stats.value
             if (!publishStreamingIfCurrent(
@@ -323,7 +326,10 @@ actual object P2pStreamingEngine {
                         seeds = initialAggregate.connectedSeeds,
                         bufferProgress = 0f,
                         totalProgress = 0f,
-                        exclusivePayload = initialAggregate.activeTorrents.toInt() == 1,
+                        payloadGeneration = generation,
+                        uploadedBytes = (initialAggregate.totalPayloadUploadBytes - uploadBaseline).coerceAtLeast(0L),
+                        exclusivePayload = initialAggregate.activeTorrents.toInt() == 1 &&
+                            initialAggregate.activeStreams.toInt() == 1,
                         downloadedBytes = (initialAggregate.totalPayloadDownloadBytes -
                             payloadDownloadBaseline).coerceAtLeast(0L),
                     ),
@@ -642,6 +648,7 @@ actual object P2pStreamingEngine {
         requestSequence: Long,
         startedAtMs: Long,
         payloadDownloadBaseline: Long,
+        uploadBaseline: Long,
     ) {
         statsJob?.cancel()
         statsJob = scope.launch {
@@ -726,7 +733,9 @@ actual object P2pStreamingEngine {
                             seeds = aggregate.connectedSeeds,
                             bufferProgress = route?.bufferProgress ?: latestState.bufferProgress,
                             totalProgress = route?.fileProgress ?: latestState.totalProgress,
-                            exclusivePayload = aggregate.activeTorrents.toInt() == 1,
+                            payloadGeneration = generation,
+                            uploadedBytes = (aggregate.totalPayloadUploadBytes - uploadBaseline).coerceAtLeast(0L),
+                            exclusivePayload = aggregate.activeTorrents.toInt() == 1 && aggregate.activeStreams.toInt() == 1,
                             downloadedBytes = (aggregate.totalPayloadDownloadBytes -
                                 payloadDownloadBaseline).coerceAtLeast(0L),
                             verifiedBytes = route?.verifiedFileBytes ?: latestState.verifiedBytes,

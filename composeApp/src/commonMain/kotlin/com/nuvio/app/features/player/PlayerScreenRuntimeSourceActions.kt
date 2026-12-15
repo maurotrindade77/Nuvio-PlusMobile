@@ -221,6 +221,7 @@ internal fun PlayerScreenRuntime.saveP2pStreamForReuse(
 ) {
     if (!playerSettingsUiState.streamReuseLastLinkEnabled || videoId == null) return
     val infoHash = stream.p2pInfoHash ?: return
+    if (parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) return
     val cacheKey = StreamLinkCacheRepository.contentKey(
         type = contentType ?: parentMetaType,
         videoId = videoId,
@@ -733,6 +734,7 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
     episode: Int?,
 ) {
     if (stream.serverTarget != null || UsenetPlayback.isEngineUrl(url)) return
+    if (parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) return
     val cacheKey = StreamLinkCacheRepository.contentKey(
         type = contentType ?: parentMetaType,
         videoId = videoId,

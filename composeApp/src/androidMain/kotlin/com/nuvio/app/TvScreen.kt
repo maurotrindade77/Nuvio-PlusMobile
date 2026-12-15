@@ -69,6 +69,10 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
     val profile = ledger.profile(owner)
     val sources = remember(addons) { tvCatalogs(addons.addons) }
     val providers = remember(sources) { sources.distinctBy { it.origin } }
+    val activeByOrigin = remember(addons) {
+        addons.addons.filter { it.isActive }.associateBy { it.tvOrigin() }
+    }
+    val starKeys = remember(profile.stars) { profile.stars.mapTo(mutableSetOf()) { it.key } }
     val all = stringResource(Res.string.tv_all)
     var origin by rememberSaveable { mutableStateOf("") }
     var catalog by rememberSaveable { mutableStateOf("") }
@@ -180,8 +184,8 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
                     item { Text(stringResource(Res.string.tv_empty)) }
                 }
                 items(channels, key = { it.key }) { channel ->
-                    val addon = addons.addons.firstOrNull { it.isActive && it.tvOrigin() == channel.origin }
-                    val favorite = profile.stars.any { it.key == channel.key }
+                    val addon = activeByOrigin[channel.origin]
+                    val favorite = channel.key in starKeys
                     val starLabel = stringResource(Res.string.tv_favorite)
                     Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 3.dp) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

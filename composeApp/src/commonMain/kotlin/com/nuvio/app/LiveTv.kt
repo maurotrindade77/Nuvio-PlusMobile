@@ -24,7 +24,7 @@ internal fun ManagedAddon.tvOrigin() = opaque("$manifestUrl|"+manifest?.id)
 internal interface PlaybackUsage {
     fun receive(bytes: Long)
     fun observe(snapshot: PlayerPlaybackSnapshot, generation: Any)
-    fun torrent(route: String, received: Long, exclusive: Boolean)
+    fun torrent(generation: Long, received: Long, uploaded: Long, exclusive: Boolean)
     fun flush()
 }
 
@@ -37,4 +37,3 @@ internal interface MobilePlayback {
 internal var mobilePlayback: MobilePlayback? = null
 internal val tvReselect = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal const val LIVE_PREFIX = "live-tv:"
-

@@ -202,6 +202,7 @@ fun MetaDetailsScreen(
         EpisodeShuffleRepository.uiState
     }.collectAsStateWithLifecycle()
     val shuffleProfileId = ProfileRepository.activeProfileId
+    val ratingsProfile by ProfileRepository.state.collectAsStateWithLifecycle()
     var shuffleVisit by remember(type, id, shuffleProfileId) { mutableStateOf(WatchProgressClock.nowEpochMs()) }
     var shuffleWasInactive by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
     var showShuffle by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
@@ -281,7 +282,7 @@ fun MetaDetailsScreen(
         mutableStateOf<PendingTrackingMembershipRemoval?>(null)
     }
     val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
-    var episodeImdbRatings by remember(type, id, shuffleProfileId, tmdbSettingsUiState) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
+    var episodeImdbRatings by remember(type, id, ratingsProfile.activeProfile, tmdbSettingsUiState) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
     var deferredMetaWorkAllowed by remember(type, id) { mutableStateOf(false) }
 
     LaunchedEffect(
@@ -377,7 +378,7 @@ fun MetaDetailsScreen(
         displayedMeta?.id,
         displayedMeta?.videos,
         displayedMeta?.imdbId,
-        shuffleProfileId,
+        ratingsProfile.activeProfile,
         tmdbSettingsUiState,
         metaScreenSettingsUiState.episodeRatingsVisibility,
     ) {
@@ -398,6 +399,7 @@ fun MetaDetailsScreen(
         episodeImdbRatings = ImdbEpisodeRatingsRepository.getEpisodeRatings(
             imdbId = imdbId,
             tmdbId = tmdbId,
+            owner = com.nuvio.app.playbackOwner(),
             addonEpisodes = metaForRatings.videos.map {
                 AddonEpisodeAirDate(it.season, it.episode, it.released,
                     it.imdbId?.takeUnless { value -> value == imdbId }, it.imdbSeason, it.imdbEpisode)

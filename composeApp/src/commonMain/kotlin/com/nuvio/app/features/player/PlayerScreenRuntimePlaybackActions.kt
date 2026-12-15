@@ -526,7 +526,7 @@ private fun PlayerScreenRuntime.prepareEngineSwitch(target: AndroidPlaybackEngin
         playerController?.playbackEngine == AndroidPlaybackEngine.ExoPlayer &&
         playbackSnapshot.renderedFrames <= 0 && !playbackSnapshot.isPlaying
     val observed = playbackSnapshot.positionMs.takeIf { initialSeekApplied && !unrenderedStart && it > 0 }
-    val position = pending ?: scrubbingPositionMs ?: observed
+    val position = if (parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) 0L else pending ?: scrubbingPositionMs ?: observed
     if (observed != null && pending == null) flushWatchProgress()
     if (position != null) {
         activeInitialPositionMs = position.coerceAtLeast(0L)

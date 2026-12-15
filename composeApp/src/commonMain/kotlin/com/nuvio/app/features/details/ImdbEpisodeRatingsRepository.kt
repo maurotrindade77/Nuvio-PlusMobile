@@ -30,23 +30,25 @@ object ImdbEpisodeRatingsRepository {
         imdbId: String?,
         tmdbId: Int?,
         addonEpisodes: List<AddonEpisodeAirDate>,
+        owner: String = "",
         resolveTmdb: suspend () -> Int? = { null },
         publish: (Map<Pair<Int, Int>, Double>) -> Unit = {},
     ): Map<Pair<Int, Int>, Double> {
         val primaryId = normalizeImdbId(imdbId)
         val primary = if (primaryId != null) {
-            alignRequestedRatings(addonEpisodes, getExternalEpisodes(primaryId, null))
+            alignRequestedRatings(addonEpisodes, getExternalEpisodes(owner, primaryId, null))
         } else emptyMap()
         publish(primary)
         if (primary.isNotEmpty() && addonEpisodes.all { it.season != null && it.episode != null && primary.containsKey(it.season to it.episode) }) return primary
         val secondaryId = tmdbId?.takeIf { it > 0 } ?: resolveTmdb() ?: return primary
-        val secondary = alignRequestedRatings(addonEpisodes, getExternalEpisodes(null, secondaryId))
+        val secondary = alignRequestedRatings(addonEpisodes, getExternalEpisodes(owner, null, secondaryId))
         val merged = secondary + primary
         log.i { "IMDb matches: primary=${primary.size}, additional=${merged.size - primary.size}" }
         return merged
     }
 
     private suspend fun getExternalEpisodes(
+        owner: String,
         imdbId: String?,
         tmdbId: Int?,
     ): List<ExternalEpisodeRating> {
@@ -54,7 +56,7 @@ object ImdbEpisodeRatingsRepository {
         val normalizedTmdbId = tmdbId?.takeIf { it > 0 }
         if (normalizedImdbId == null && normalizedTmdbId == null) return emptyList()
 
-        val cacheKey = "imdb:$normalizedImdbId|tmdb:$normalizedTmdbId"
+        val cacheKey = "$owner|imdb:$normalizedImdbId|tmdb:$normalizedTmdbId"
         val deferred = mutex.withLock {
             val requestedGeneration = generation.value
             if (requestedGeneration != cacheGeneration) {

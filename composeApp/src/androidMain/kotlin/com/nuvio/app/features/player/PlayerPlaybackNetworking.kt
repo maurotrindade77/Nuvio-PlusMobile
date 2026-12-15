@@ -183,7 +183,7 @@ internal object PlayerPlaybackNetworking {
             val response = chain.proceed(chain.request())
             val peer = chain.connection()?.socket()?.inetAddress
             if (peer?.isLoopbackAddress == true || isLoopbackHost(response.request.url.host)) {
-                returncomposeApp/src/androidMain/kotlin/com/nuvio/appddNetworkInterceptor response
+                return@addNetworkInterceptor response
             }
             val body = response.body
             val measured = object : okhttp3.ResponseBody() {

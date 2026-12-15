@@ -253,7 +253,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         if (isP2pPlaybackActive && p2pStats != null && p2pRouteOwner == sourcePlaybackKey &&
             p2pStats.localUrl == playerSurfaceSourceUrl) {
             androidx.compose.runtime.SideEffect {
-                liveChannel.usage?.torrent(p2pStats.localUrl, p2pStats.downloadedBytes, p2pStats.exclusivePayload)
+                liveChannel.usage?.torrent(p2pStats.payloadGeneration, p2pStats.downloadedBytes,
+                    p2pStats.uploadedBytes, p2pStats.exclusivePayload)
             }
         }
         if (playerSurfaceSourceUrl != null) {

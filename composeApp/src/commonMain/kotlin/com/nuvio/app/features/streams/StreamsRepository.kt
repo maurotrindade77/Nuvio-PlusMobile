@@ -60,8 +60,13 @@ object StreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         manualSelection: Boolean = false,
-    ): String =
-        "$type::$videoId::$season::$episode::$manualSelection"
+        parentMetaId: String? = null,
+    ): String {
+        val token = "$type::$videoId::$season::$episode::$manualSelection"
+        return if (type == "tv" && parentMetaId?.startsWith(LIVE_PREFIX) == true) {
+            "$token::$parentMetaId::${com.nuvio.app.playbackOwner()}"
+        } else token
+    }
 
     fun load(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false) {
         PluginRepository.setLocalPluginSearchPaused(false)
@@ -98,6 +103,7 @@ object StreamsRepository {
             PluginsUiState(pluginsEnabled = false)
         }
         val requestToken = requestToken(
+            parentMetaId = parentMetaId,
             type = type,
             videoId = videoId,
             season = season,

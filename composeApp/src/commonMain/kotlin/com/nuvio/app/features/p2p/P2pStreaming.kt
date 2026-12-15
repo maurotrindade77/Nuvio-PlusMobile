@@ -233,6 +233,8 @@ sealed class P2pStreamingState {
         val deliveredBytes: Long = 0L,
         val selectedFileIndex: Int? = null,
         val exclusivePayload: Boolean = false,
+        val payloadGeneration: Long = 0,
+        val uploadedBytes: Long = 0,
     ) : P2pStreamingState()
 
     data class Error(val message: String) : P2pStreamingState()

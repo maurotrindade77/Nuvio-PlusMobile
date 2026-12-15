@@ -126,7 +126,7 @@ internal fun UsagePanel(close: () -> Unit) {
                         Text("$kind · ${part.label()}")
                     }
                     Text("Sem início confirmado · ${profile.pending.sumPeriod(start, today).label()}")
-                    Text("Dados de mídia observados no player. Envio HTTP e P2P, pré-carga, reprodutores externos e algumas rotas nativas têm cobertura limitada.")
+                    Text("Dados de mídia observados no player. Envio HTTP, torrents simultâneos, pré-carga, reprodutores externos e algumas rotas nativas têm cobertura limitada.")
                 } else {
                     Text("Estimativa do Android desde o início da coleta. Inclui capas, catálogos, tentativas e possível tráfego local ou de VPN.")
                 }

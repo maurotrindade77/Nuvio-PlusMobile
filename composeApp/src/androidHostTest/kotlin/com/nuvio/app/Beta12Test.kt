@@ -58,6 +58,23 @@ class Beta12Test {
         assertEquals(250 * mb, late.history.first().volume.total)
     }
 
+    @Test fun engineConfirmationRequiresProgressAcrossSamples() {
+        val clock = PlaybackClock()
+        val start = com.nuvio.app.features.player.PlayerPlaybackSnapshot(
+            isPlaying = true, isLoading = false, renderedFrames = 1, renderedAudio = 1)
+        val second = start.copy(positionMs = 1000, renderedFrames = 25, renderedAudio = 45)
+        assertEquals(0L, clock.advance(start, 1, 0))
+        assertEquals(0L, clock.advance(second.copy(isLoading = true), 1, 1000))
+        assertEquals(0L, clock.advance(start, 2, 1500))
+        assertEquals(1000L, clock.advance(second, 2, 2500))
+        assertEquals(0L, clock.advance(second.copy(positionMs = 1100), 2, 2600))
+        assertEquals(0L, clock.advance(second.copy(positionMs = 90000, renderedFrames = 80, renderedAudio = 81), 2, 2700))
+        val mpv = start.copy(renderedFrames = -1, renderedAudio = -1, estimatedFrame = 2, audioPtsMs = 50)
+        assertEquals(0L, clock.advance(mpv, 3, 3000))
+        assertEquals(0L, clock.advance(mpv.copy(estimatedFrame = 8, positionMs = 400), 3, 3400))
+        assertEquals(500L, clock.advance(mpv.copy(estimatedFrame = 20, positionMs = 900, audioPtsMs = 890), 3, 3900))
+    }
+
     @Test fun countersRequireContinuity() {
         val start = Reading(1, 200, 1, 1, day, 100, 100, 1, "UTC")
         val end = start.copy(rx = 11000000100, tx = 148)
@@ -107,6 +124,26 @@ class Beta12Test {
         assertEquals(10, cleared.history.size)
         assertEquals(cleared, Json.decodeFromString<ProfileUsage>(Json.encodeToString(cleared)))
         assertFalse(safeTvId("https://private.invalid/token"))
+    }
+
+    @Test fun twoInstallationsWithSearchOnlyAndBrowsableCatalogs() {
+        val manifest = """{"id":"sample","name":"Test","version":"1.0","types":["tv"],
+            "resources":["catalog","stream"],"catalogs":[
+            {"id":"local","type":"tv","extra":[{"name":"genre","isRequired":true,"options":["Esportes"]},{"name":"skip"}]},
+            {"id":"search","type":"tv","extra":[{"name":"search","isRequired":true}]},
+            {"id":"film","type":"movie"}]}"""
+        fun installed(path: String): ManagedAddon {
+            val url = "https://example.invalid/$path/manifest.json"
+            return ManagedAddon(url, AddonManifestParser.parse(url, manifest))
+        }
+        val first = installed("a")
+        val second = installed("b")
+        val sources = tvCatalogs(listOf(first, second, installed("c").copy(enabled = false)))
+        assertEquals(2, sources.size)
+        assertEquals(listOf("Esportes"), sources.first().genre?.options)
+        assertNotEquals(sources.first().origin, sources.last().origin)
+        assertEquals(first.tvOrigin(), first.copy(userSetName = "Renamed").tvOrigin())
+        assertTrue(tvCatalogs(emptyList()).isEmpty())
     }
 
     @Test fun ratingsExcludeCommunityAndInvalidVotes() {

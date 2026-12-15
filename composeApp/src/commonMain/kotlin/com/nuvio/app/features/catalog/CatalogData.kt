@@ -1,5 +1,7 @@
 package com.nuvio.app.features.catalog
 
+import com.nuvio.app.tvOrigin
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonCatalog
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
@@ -78,6 +80,9 @@ suspend fun fetchCatalogPage(
     maxItems: Int? = null,
     forceRefresh: Boolean = false,
 ): CatalogPage {
+    val liveOrigin = if (type == "tv" && com.nuvio.app.mobilePlayback != null) {
+        AddonRepository.uiState.value.addons.firstOrNull { it.isActive && it.manifest?.transportUrl == manifestUrl }?.tvOrigin()
+    } else null
     val url = buildCatalogUrl(
         manifestUrl = manifestUrl,
         type = type,
@@ -99,7 +104,7 @@ suspend fun fetchCatalogPage(
         null
     }
     return CatalogPage(
-        items = parsed.items,
+        items = if (liveOrigin == null) parsed.items else parsed.items.map { it.copy(liveOrigin = liveOrigin) },
         rawItemCount = parsed.rawItemCount,
         nextSkip = nextSkip,
     )

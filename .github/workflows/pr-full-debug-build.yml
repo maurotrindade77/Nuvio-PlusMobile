@@ -705,6 +705,7 @@ jobs:
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side; fi
             if [ "$ARM64_INTERNAL" = true ] || [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-ui.py; fi
+            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.12::Incomplete UI scenarios"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/prepare-test-emulator-tls.sh; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-live-manifest.py; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/compare-startup.py || echo "::warning title=Comparison::Incomplete performance measurements"; fi

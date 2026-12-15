@@ -39,6 +39,7 @@ internal object CatalogLaunchStore {
 
 internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
     if (mobilePlayback != null && meta.type == "tv" && meta.liveOrigin != null) {
+        com.nuvio.app.features.streams.StreamsRepository.clear()
         val launch = com.nuvio.app.features.streams.StreamLaunch(
             profileId = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId,
             type = "tv", videoId = meta.id, title = meta.name,

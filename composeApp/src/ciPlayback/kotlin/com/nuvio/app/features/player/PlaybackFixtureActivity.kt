@@ -560,6 +560,9 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     return@repeat
                 }
                 val anchor = if (sought) 247000L else target
+                if (scenario == "tierLocal" && sample.positionMs >= 1429000) {
+                    report("terminal t=$elapsed position=${sample.positionMs} duration=${sample.durationMs} audio=${sample.audioPtsMs} video=${sample.estimatedFrame} ended=${sample.isEnded} playing=${sample.isPlaying}")
+                }
                 if (scenario == "tierLocal" && sample.isPlaying) {
                     if (sample.positionMs < 247000) lastBefore = sample.positionMs
                     else if (lastBefore >= 245000 && sample.positionMs < 249000) crossed = true
@@ -615,6 +618,15 @@ class PlaybackFixtureActivity : ComponentActivity() {
                         !switched && original < 0 -> "DIRECT"
                         !switched || !linked || !reason.startsWith("Media3 400") || transition < 0 -> "FAIL"
                         else -> "PASS"
+                    }
+                    // Keep the strict checkpoint verdict. Observe the actual native EOF separately.
+                    if (scenario == "tierLocal") {
+                        for (tick in 0..20) {
+                            val end = snapshot
+                            report("eof tick=$tick position=${end.positionMs} duration=${end.durationMs} audio=${end.audioPtsMs} video=${end.estimatedFrame} ended=${end.isEnded}")
+                            if (end.isEnded) break
+                            delay(250)
+                        }
                     }
                     return@LaunchedEffect report("$status $scenario engine=$engine linked=$linked seek=$seek position=$position missing=$missing stalls=$stalled crossed=$crossed target=$anchor reason=$reason errorMs=$original switchMs=$transition avMs=$first tookMs=$elapsed")
                 }

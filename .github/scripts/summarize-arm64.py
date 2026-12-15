@@ -6,6 +6,7 @@ import math
 import statistics
 import sys
 import atexit
+from startup_evidence import verified_labels
 
 root = Path(sys.argv[1])
 
@@ -75,7 +76,7 @@ elif sys.argv[2] == "controls":
         if "avc" in line or "eac3" in line or "file-" not in line and "range-" not in line:
             notice("Control", line)
 elif sys.argv[2] == "performance":
-    records = [json.loads(line) for line in read("startup.jsonl")]
+    records = verified_labels([json.loads(line) for line in read("startup.jsonl")], read("startup-samples.txt"))
     for key in ("ms","firstFrame","firstAudio","cpu"):
         for group in sorted({(r["revision"][:8],r["mode"]) for r in records}):
             data = sorted(r[key] for r in records if (r["revision"][:8],r["mode"]) == group and r.get(key) is not None)

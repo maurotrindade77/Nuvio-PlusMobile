@@ -54,7 +54,12 @@ internal object MobileUsage : MobilePlayback {
             file = AtomicFile(File(app.noBackupFilesDir, "mobile-usage.json"))
             if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) {
                 ledger = runCatching { Json.decodeFromString<UsageLedger>(file.readFully().decodeToString()) }
-                    .getOrNull() ?: return@execute
+                    .getOrElse {
+                        // Preserve unreadable data for recovery and resume collection in a separate file.
+                        file = AtomicFile(File(app.noBackupFilesDir, "mobile-usage-recovered.json"))
+                        runCatching { Json.decodeFromString<UsageLedger>(file.readFully().decodeToString()) }
+                            .getOrElse { UsageLedger() }
+                    }
             }
             ready = true
             save()
@@ -293,7 +298,7 @@ internal class PlaybackClock {
             (snapshot.estimatedFrame ?: 0) > (last.estimatedFrame ?: 0)
         val sound = snapshot.renderedAudio > maxOf(0, last.renderedAudio) ||
             (snapshot.audioPtsMs ?: 0) > (last.audioPtsMs ?: 0)
-        if (!video || !sound && (snapshot.renderedAudio >= 0 || snapshot.audioPtsMs != null)) return 0L
+        if (!video || !sound && (snapshot.renderedAudio >= 0 || snapshot.audioPtsMs != null || last.audioPtsMs != null)) return 0L
         return delta
     }
 }

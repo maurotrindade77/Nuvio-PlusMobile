@@ -32,13 +32,13 @@ object ImdbEpisodeRatingsRepository {
         addonEpisodes: List<AddonEpisodeAirDate>,
         owner: String = "",
         resolveTmdb: suspend () -> Int? = { null },
-        publish: (Map<Pair<Int, Int>, Double>) -> Unit = {},
-    ): Map<Pair<Int, Int>, Double> {
+        publish: (Map<Pair<Int, Int>, ExternalEpisodeRating>) -> Unit = {},
+    ): Map<Pair<Int, Int>, ExternalEpisodeRating> {
         val primaryId = normalizeImdbId(imdbId)
         val primary = if (primaryId != null) {
             alignRequestedRatings(addonEpisodes, getExternalEpisodes(owner, primaryId, null))
         } else emptyMap()
-        publish(primary)
+        if (primary.isNotEmpty()) publish(primary)
         if (primary.isNotEmpty() && addonEpisodes.all { it.season != null && it.episode != null && primary.containsKey(it.season to it.episode) }) return primary
         val secondaryId = tmdbId?.takeIf { it > 0 } ?: resolveTmdb() ?: return primary
         val secondary = alignRequestedRatings(addonEpisodes, getExternalEpisodes(owner, null, secondaryId))

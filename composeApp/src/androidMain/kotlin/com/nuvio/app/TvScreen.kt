@@ -59,7 +59,10 @@ internal fun TvScreen(open: (MetaPreview) -> Unit, manage: () -> Unit) {
     val auth by AuthRepository.state.collectAsStateWithLifecycle()
     val profiles by ProfileRepository.state.collectAsStateWithLifecycle()
     val owner = remember(auth, profiles.activeProfile) { playbackOwner() }
-    key(owner) { TvLists(owner, open, manage) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground) {
+        key(owner) { TvLists(owner, open, manage) }
+    }
 }
 
 @Composable

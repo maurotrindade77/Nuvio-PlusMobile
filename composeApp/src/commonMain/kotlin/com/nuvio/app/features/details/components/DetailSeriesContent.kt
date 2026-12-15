@@ -81,6 +81,7 @@ import com.nuvio.app.features.details.SeasonViewModeStorage
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
 import com.nuvio.app.features.details.groupedEpisodesForDisplay
 import com.nuvio.app.features.details.preferredEpisodeNumberForSeason
+import com.nuvio.app.features.details.ExternalEpisodeRating
 import com.nuvio.app.features.details.seasonSortKey
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
@@ -97,7 +98,7 @@ import com.nuvio.app.core.i18n.localizedEpisodeTitle
 private val log = Logger.withTag("SeriesContent")
 
 @Composable
-fun DetailSeriesContent(
+internal fun DetailSeriesContent(
     meta: MetaDetails,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
@@ -107,7 +108,7 @@ fun DetailSeriesContent(
     episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal,
     progressByVideoId: Map<String, WatchProgressEntry> = emptyMap(),
     watchedKeys: Set<String> = emptySet(),
-    episodeRatings: Map<Pair<Int, Int>, Double> = emptyMap(),
+    episodeRatings: Map<Pair<Int, Int>, ExternalEpisodeRating> = emptyMap(),
     episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
     blurUnwatchedEpisodes: Boolean = false,
     onEpisodeClick: ((MetaVideo) -> Unit)? = null,
@@ -319,7 +320,7 @@ internal fun DetailSeriesListEpisode(
     episode: MetaVideo,
     progressByVideoId: Map<String, WatchProgressEntry>,
     watchedKeys: Set<String>,
-    episodeRatings: Map<Pair<Int, Int>, Double>,
+    episodeRatings: Map<Pair<Int, Int>, ExternalEpisodeRating>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
     onEpisodeClick: ((MetaVideo) -> Unit)?,
@@ -708,7 +709,7 @@ private fun EpisodeHorizontalRow(
     watchedKeys: Set<String>,
     fallbackImage: String?,
     progressByVideoId: Map<String, WatchProgressEntry>,
-    episodeRatings: Map<Pair<Int, Int>, Double>,
+    episodeRatings: Map<Pair<Int, Int>, ExternalEpisodeRating>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
     preferredEpisodeNumber: Int? = null,
@@ -784,7 +785,7 @@ private fun EpisodeHorizontalCard(
     video: MetaVideo,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
-    imdbRating: Double?,
+    imdbRating: ExternalEpisodeRating?,
     isWatched: Boolean,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
@@ -794,7 +795,7 @@ private fun EpisodeHorizontalCard(
 ) {
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
     val ratingLabel = remember(imdbRating, video.rating, episodeRatingsVisibility, isWatched) {
-        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && it <= 10.0 && episodeRatingsVisibility.showRating(isWatched) }
+        (imdbRating?.rating ?: video.rating)?.takeIf { it > 0.0 && it <= 10.0 && episodeRatingsVisibility.showRating(isWatched) }
             ?.let(::formatEpisodeRating)
     }
     val formattedDate = remember(video.released) { video.released?.let { formatCompactReleaseDate(it) } }
@@ -930,7 +931,7 @@ private fun EpisodeHorizontalCard(
                     }
                     ratingLabel?.let { rating ->
                         EpisodeRatingBadge(
-                            fromAddon = imdbRating == null && !com.nuvio.app.isIos,
+                            source = imdbRating,
                             rating = rating,
                             logoWidth = metrics.imdbLogoWidth,
                             logoHeight = metrics.imdbLogoHeight,
@@ -1130,12 +1131,13 @@ private fun EpisodeCodeBadge(
 
 @Composable
 private fun EpisodeRatingBadge(
-    fromAddon: Boolean,
+    source: ExternalEpisodeRating?,
     rating: String,
     logoWidth: Dp,
     logoHeight: Dp,
     textSize: androidx.compose.ui.unit.TextUnit,
 ) {
+    val fromAddon = source?.rating == null && !com.nuvio.app.isIos
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1179,7 +1181,7 @@ private fun EpisodeListCard(
     video: MetaVideo,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
-    imdbRating: Double?,
+    imdbRating: ExternalEpisodeRating?,
     isWatched: Boolean,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
     blurUnwatchedEpisodes: Boolean,
@@ -1191,7 +1193,7 @@ private fun EpisodeListCard(
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
     val ratingLabel = remember(imdbRating, video.rating, episodeRatingsVisibility, isWatched) {
-        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && it <= 10.0 && episodeRatingsVisibility.showRating(isWatched) }
+        (imdbRating?.rating ?: video.rating)?.takeIf { it > 0.0 && it <= 10.0 && episodeRatingsVisibility.showRating(isWatched) }
             ?.let(::formatEpisodeRating)
     }
     val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
@@ -1320,7 +1322,7 @@ private fun EpisodeListCard(
                         }
                         ratingLabel?.let { rating ->
                             EpisodeRatingBadge(
-                                fromAddon = imdbRating == null && !com.nuvio.app.isIos,
+                                source = imdbRating,
                                 rating = rating,
                                 logoWidth = 24.dp,
                                 logoHeight = 12.dp,

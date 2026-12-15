@@ -40,7 +40,7 @@ internal fun rememberNativeMediaSession(
     val channel = LocalLivePlaybackChannel.current
     val torrent = LocalOwnedTorrent.current
     val error by rememberUpdatedState(onError)
-    val key = listOf(url, audio, headers, tracks, policy, torrent)
+    val key = listOf(url, audio, headers, tracks, policy, torrent, channel?.usage)
     var session by remember(key) { mutableStateOf<NativeMediaSession?>(null) }
     val consent = remember(key) { CompletableDeferred<Boolean>() }
     var pending by remember(key) { mutableStateOf(false) }

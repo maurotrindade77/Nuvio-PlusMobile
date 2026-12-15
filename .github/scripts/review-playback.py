@@ -4,6 +4,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from startup_evidence import BASE, verified_labels
 
 
 def read(name):
@@ -11,7 +12,6 @@ def read(name):
     return file.read_text() if file.is_file() else ""
 
 
-BASE = "f63143359c99eaada641b750dd525451481423f1"
 IMMEDIATE = {"none:false","off:false","srt:false","ass:false"}
 COMPLETE = IMMEDIATE | {"original","none:true","off:true","srt:true","ass:true","srt:true:hw","srt:true:gpu"}
 RECOVERY = {"screenLocal","screenRemote","screenRedirect","screenTorrent",
@@ -70,8 +70,9 @@ def signed(revision):
     failures = []
     raw = read("startup.jsonl")
     try:
-        failures.extend(startup([json.loads(line) for line in raw.splitlines()], revision))
-    except (ValueError,TypeError,AttributeError):
+        rows = verified_labels([json.loads(line) for line in raw.splitlines()], read("startup-samples.txt").splitlines())
+        failures.extend(startup(rows, revision))
+    except (ValueError, TypeError, AttributeError, KeyError):
         failures.append("invalid startup report")
     codecs = read("codec-results.txt").splitlines()
     for route in ("file-", "range-"):

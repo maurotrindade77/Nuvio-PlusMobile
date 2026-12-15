@@ -1,0 +1,28 @@
+"""Validate the package trace before interpreting the first beta.12 control labels."""
+
+BASE = "e587f98c3be77299605785fee2694bd6bb64d855"
+CANDIDATE = "b5e24957741e8b330eb5e441b45668285addfb05"
+OLD_LABEL = "f63143359c99eaada641b750dd525451481423f1"
+
+
+def verified_labels(rows, samples):
+    # Only the original b5e24957 comparison used beta.11 with the beta.10 JSONL label.
+    if {row.get("revision") for row in rows} != {OLD_LABEL, CANDIDATE}:
+        return rows
+    if len(rows) != 80 or len(samples) != 80:
+        raise ValueError("Incomplete package trace")
+    result = []
+    for index, (row, sample) in enumerate(zip(rows, samples)):
+        iteration, slot = divmod(index, 4)
+        control = slot in (0, 3)
+        cold = iteration % 2 == 0
+        package = "com.nuvio.plus.performance.beta11" if control else "com.nuvio.plus.performance.beta12"
+        fields = sample.split()
+        if (len(fields) != 8 or fields[:5] != [package, str(iteration), str(cold), str(row["ms"]), str(row["cpu"])]
+                or row["revision"] != (OLD_LABEL if control else CANDIDATE)
+                or row["mode"] != ("cold" if cold else "warm")
+                or row["attempt"] != 2 * (iteration // 2) + (1 if slot < 2 else 2)):
+            raise ValueError("Package trace and startup observations disagree")
+        result.append(dict(row, revision=BASE) if control else row)
+    print("b5e24957: verified all 80 raw package observations. Control is beta.11 (e587f98c), mislabeled f6314335 in JSONL.")
+    return result

@@ -80,8 +80,8 @@ private fun UsageChart(days: Map<String, Volume>, start: String, end: String, da
             }
         }
     }
-    val (first, last) = ranges[selected]
-    Text("${first.brDate()} a ${last.brDate()} · ${bars[selected].label()}")
+    val (first, last) = ranges[selected.coerceIn(ranges.indices)]
+    Text("${first.brDate()} a ${last.brDate()} · ${bars[selected.coerceIn(bars.indices)].label()}")
 }
 
 @Composable
@@ -128,7 +128,7 @@ internal fun UsagePanel(close: () -> Unit) {
                     Text("Sem início confirmado · ${profile.pending.sumPeriod(start, today).label()}")
                     Text("Dados de mídia observados no player. Envio HTTP, torrents simultâneos, pré-carga, reprodutores externos e algumas rotas nativas têm cobertura limitada.")
                 } else {
-                    Text("Estimativa do Android desde o início da coleta. Inclui capas, catálogos, tentativas e possível tráfego local ou de VPN.")
+                    Text("Estimativa do Android para esta instalação. Inclui capas, catálogos, tentativas e possível tráfego local ou de VPN. Não some ao consumo por perfil.")
                 }
                 HorizontalDivider()
                 Text("Últimos 10 conteúdos deste perfil", style = MaterialTheme.typography.titleMedium)

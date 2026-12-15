@@ -94,8 +94,10 @@ private fun parseAirDay(value: String?): Long? =
 internal fun alignRequestedRatings(
     requested: List<AddonEpisodeAirDate>,
     rows: List<ExternalEpisodeRating>,
-): Map<Pair<Int, Int>, Double> {
-    if (requested.isEmpty()) return alignEpisodeRatings(requested, rows)
+): Map<Pair<Int, Int>, ExternalEpisodeRating> {
+    if (requested.isEmpty()) return rows.groupBy { it.season to it.episode }
+        .mapNotNull { (key, group) -> group.singleOrNull()?.takeIf { it.rating != null }?.let { key to it } }
+        .toMap()
     val byId = rows.filter { it.episodeId != null }.groupBy { it.episodeId }
     val byNumber = rows.groupBy { it.season to it.episode }
     val days = requested.groupingBy { parseAirDay(it.released) }.eachCount()
@@ -115,7 +117,7 @@ internal fun alignRequestedRatings(
             } ?: continue
             if (knownId != null && candidate.episodeId != null && candidate.episodeId != knownId) continue
             if ((number.first == 0) != (candidate.season == 0)) continue
-            candidate.rating?.let { put(season to episode, it) }
+            if (candidate.rating != null) put(season to episode, candidate)
         }
     }
 }

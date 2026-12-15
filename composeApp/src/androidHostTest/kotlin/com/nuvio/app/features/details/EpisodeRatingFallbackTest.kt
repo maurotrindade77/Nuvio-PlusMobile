@@ -20,6 +20,28 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class EpisodeRatingFallbackTest {
     @Test
+    fun matchedEpisodeKeepsItsProvenanceAcrossAnimeNumbering() {
+        val original = ExternalEpisodeRating(2, 1, "2026-01-01", 8.1, "tt42", "SeriesGraph", "100")
+        val other = original.copy(episode = 2, episodeId = "tt43", rating = 6.4)
+        val requested = AddonEpisodeAirDate(1, 13, "2026-01-01", imdbSeason = 2, imdbEpisode = 1)
+        val result = alignRequestedRatings(listOf(requested), listOf(other, original))
+        assertEquals(original, result[1 to 13])
+        val byId = requested.copy(episodeId = "tt43")
+        assertEquals(other, alignRequestedRatings(listOf(byId), listOf(original, other))[1 to 13])
+        assertTrue(alignRequestedRatings(listOf(byId), listOf(original)).isEmpty())
+        assertTrue(alignRequestedRatings(listOf(requested), listOf(original, original)).isEmpty())
+    }
+
+    @Test
+    fun ambiguousDatesAndSpecialsNeverFillARegularCard() {
+        val card = AddonEpisodeAirDate(1, 1, "2026-01-01")
+        val row = ExternalEpisodeRating(2, 1, card.released, 8.1)
+        assertTrue(alignRequestedRatings(listOf(card), listOf(row, row.copy(episode = 2))).isEmpty())
+        assertTrue(alignRequestedRatings(listOf(card), listOf(row.copy(season = 0))).isEmpty())
+        assertTrue(alignRequestedRatings(listOf(card, card.copy(episode = 2)), listOf(row)).isEmpty())
+    }
+
+    @Test
     fun fullBuildHasPublicEpisodeProviders() {
         assertTrue(ImdbEpisodeRatingsConfig.IMDB_RATINGS_API_BASE_URL.startsWith("https://"))
         assertTrue(ImdbEpisodeRatingsConfig.IMDB_TAPFRAME_API_BASE_URL.startsWith("https://"))
@@ -39,22 +61,27 @@ class EpisodeRatingFallbackTest {
             coEvery { SeriesGraphApi.getSeasonRatings(52814) } returns
                 listOf(SeriesGraphSeasonRatingsDto(listOf(first.copy(voteAverage = 6.0), second)))
             repeat(2) {
-                assertEquals(mapOf((1 to 1) to 7.7, (1 to 2) to 7.1),
-                    repo.getEpisodeRatings("tt2934286", 52814, requested))
+                val actual = repo.getEpisodeRatings("tt2934286", 52814, requested)
+                assertEquals(7.7, actual[1 to 1]?.rating)
+                assertEquals("Tapframe", actual[1 to 1]?.provider)
+                assertEquals("tt8631904", actual[1 to 1]?.episodeId)
+                assertEquals(7.1, actual[1 to 2]?.rating)
+                assertEquals("SeriesGraph", actual[1 to 2]?.provider)
+                assertEquals("52814", actual[1 to 2]?.seriesId)
             }
             coVerify(exactly = 1) { ImdbTapframeApi.getSeasonRatings("tt2934286") }
             coVerify(exactly = 1) { SeriesGraphApi.getSeasonRatings(52814) }
             repo.clearCache()
             coEvery { ImdbTapframeApi.getSeasonRatings("tt2934286") } returns
                 listOf(SeriesGraphSeasonRatingsDto(listOf(second, first)))
-            assertEquals(7.1, repo.getEpisodeRatings("tt2934286", 52814, requested)[1 to 2])
+            assertEquals(7.1, repo.getEpisodeRatings("tt2934286", 52814, requested)[1 to 2]?.rating)
             coVerify(exactly = 1) { SeriesGraphApi.getSeasonRatings(52814) }
             repo.clearCache()
             coEvery { ImdbTapframeApi.getSeasonRatings("tt2934286") } returns
                 listOf(SeriesGraphSeasonRatingsDto(listOf(first)))
             coEvery { SeriesGraphApi.getSeasonRatings(52814) } returns
                 listOf(SeriesGraphSeasonRatingsDto(listOf(second.copy(seasonNumber = 2))))
-            assertEquals(mapOf((1 to 1) to 7.7), repo.getEpisodeRatings("tt2934286", 52814, requested))
+            assertEquals(7.7, repo.getEpisodeRatings("tt2934286", 52814, requested).values.single().rating)
         } finally {
             repo.clearCache()
             unmockkObject(ImdbTapframeApi, SeriesGraphApi)
@@ -82,7 +109,7 @@ class EpisodeRatingFallbackTest {
                 val second = async { repository.getEpisodeRatings("tt123", 456, emptyList()) }
                 kotlinx.coroutines.yield()
                 resume.complete(Unit)
-                assertEquals(mapOf((2 to 4) to 8.5), first.await())
+                assertEquals(8.5, first.await()[2 to 4]?.rating)
                 assertEquals(first.await(), second.await())
                 assertEquals(first.await(), repository.getEpisodeRatings("tt123", 456, emptyList()))
                 coVerify(exactly = 1) { ImdbTapframeApi.getSeasonRatings("tt123") }

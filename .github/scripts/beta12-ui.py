@@ -44,10 +44,17 @@ try:
     adb("shell", "settings", "put", "system", "font_scale", "1.3")
     time.sleep(2)
     capture("tv-large")
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    for size, label in [("600x1335","320"), ("675x1440","360"), ("773x1520","412"),
+                        ("1440x720","landscape"), ("1600x2100","tablet")]:
+        adb("shell", "wm", "size", size)
+        time.sleep(2)
+        capture("tv-" + label)
 except Exception as error:
     print("::warning title=TV evidence::" + str(error)[:120])
     capture("tv-stopped")
 finally:
+    adb("shell", "wm", "size", "720x1440")
     adb("shell", "settings", "put", "system", "font_scale", "1.0")
 
 try:

@@ -7,6 +7,7 @@ import re
 import runpy
 import statistics
 import time
+from startup_evidence import BASE
 
 media = runpy.run_path(str(Path(__file__).with_name("verify-playback-media.py")))
 adb, fixture, candidate = media["adb"], media["fixture"], media["package"]
@@ -89,7 +90,7 @@ for iteration in range(20):
         after = ticks(package)
         cpu = (100*(after-before)/hz/(time.monotonic()-began)
                if hz and after is not None and before is not None and after > before else None)
-        row = dict(revision="f63143359c99eaada641b750dd525451481423f1" if package==baseline else os.environ["GITHUB_SHA"],
+        row = dict(revision=BASE if package==baseline else os.environ["GITHUB_SHA"],
                    scenario="hls", mode="cold" if cold else "warm", environment="arm64-translated-api36",
                    attempt=len(samples.get((package,cold),[]))+1, metric="checkpoint2600", ms=result, cpu=cpu)
         timing = re.search(r"frameMs=(\d+) audioMs=(\d+)", " ".join(events))

@@ -55,10 +55,10 @@ for cell in "${cells[@]}"; do
   } >> "$RUNNER_TEMP/mpv-samples.txt"
 done
 done
-[[ $matrix_ok == true && $document_ok == true ]] || exit 1
 if grep -q 'OK (3 tests)' "$RUNNER_TEMP/playback-tests.log"; then
   echo '::notice title=Android playback tests::All three Media3 and MPV local playback tests passed.'
 else
   echo '::error title=Android playback tests::Playback suite incomplete.'
   exit 1
 fi
+[[ $matrix_ok == true && $document_ok == true ]] || exit 1

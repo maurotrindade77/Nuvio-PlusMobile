@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
@@ -81,10 +82,14 @@ class SubtitlePlaybackTest {
         val old = PlayerSettingsRepository.uiState.value
         var snapshot = PlayerPlaybackSnapshot()
         var controller: PlayerEngineController? = null
+        // Install the empty composition first. The player should be entered by a normal
+        // recomposition after the test activity has finished dispatching its initial lifecycle.
+        val mounted = mutableStateOf(false)
         try {
             PlayerSettingsRepository.setAndroidLibmpvVideoOutput(gpu)
             PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(hardware)
             compose.setContent {
+                if (!mounted.value) return@setContent
                 NuvioTheme {
                     PlatformPlayerSurface(
                         sourceUrl = movie, externalSubtitles = captions, modifier = Modifier.fillMaxSize(),
@@ -95,6 +100,7 @@ class SubtitlePlaybackTest {
                     )
                 }
             }
+            compose.runOnIdle { mounted.value = true }
             compose.waitUntil(20_000) {
                 compose.runOnIdle { snapshot.durationMs > 15000 && controller?.getSubtitleTracks()?.size == captions.size }
             }
@@ -109,6 +115,8 @@ class SubtitlePlaybackTest {
             compose.waitUntil(12_000) { compose.runOnIdle { snapshot.positionMs >= start + 500 } }
         } finally {
             android.util.Log.i("MpvTrial", "position=${snapshot.positionMs} playing=${snapshot.isPlaying} size=${snapshot.videoWidth}x${snapshot.videoHeight}")
+            compose.runOnIdle { mounted.value = false }
+            compose.waitForIdle()
             PlayerSettingsRepository.setAndroidLibmpvVideoOutput(old.androidLibmpvVideoOutput)
             PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(old.androidLibmpvHardwareDecodingEnabled)
         }

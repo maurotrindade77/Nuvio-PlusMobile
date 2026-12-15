@@ -37,6 +37,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         com.nuvio.app.features.home.components.prefetchContinueWatching =
             base.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == false
         AppDns.initialize(base)
+        MobileUsage.initialize(base)
         LivePlaybackTrace.initialize(base)
         com.nuvio.app.features.player.PlaybackAttemptTrace.initialize(base)
         val playbackHttp = base.getSharedPreferences("playback_http", Context.MODE_PRIVATE)

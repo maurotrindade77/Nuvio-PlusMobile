@@ -30,8 +30,21 @@ object ImdbEpisodeRatingsRepository {
         imdbId: String?,
         tmdbId: Int?,
         addonEpisodes: List<AddonEpisodeAirDate>,
-    ): Map<Pair<Int, Int>, Double> =
-        alignEpisodeRatings(addonEpisodes, getExternalEpisodes(imdbId, tmdbId))
+        resolveTmdb: suspend () -> Int? = { null },
+        publish: (Map<Pair<Int, Int>, Double>) -> Unit = {},
+    ): Map<Pair<Int, Int>, Double> {
+        val primaryId = normalizeImdbId(imdbId)
+        val primary = if (primaryId != null) {
+            alignRequestedRatings(addonEpisodes, getExternalEpisodes(primaryId, null))
+        } else emptyMap()
+        publish(primary)
+        if (primary.isNotEmpty() && addonEpisodes.all { it.season != null && it.episode != null && primary.containsKey(it.season to it.episode) }) return primary
+        val secondaryId = tmdbId?.takeIf { it > 0 } ?: resolveTmdb() ?: return primary
+        val secondary = alignRequestedRatings(addonEpisodes, getExternalEpisodes(null, secondaryId))
+        val merged = secondary + primary
+        log.i { "IMDb matches: primary=${primary.size}, additional=${merged.size - primary.size}" }
+        return merged
+    }
 
     private suspend fun getExternalEpisodes(
         imdbId: String?,
@@ -93,27 +106,24 @@ object ImdbEpisodeRatingsRepository {
         imdbId: String?,
         tmdbId: Int?,
     ): List<ExternalEpisodeRating> {
-        if (!imdbId.isNullOrBlank()) {
-            val primary = toEpisodeRatings(ImdbTapframeApi.getSeasonRatings(imdbId))
-            if (primary.any { it.rating != null }) return primary
-            log.w { "Primary episode ratings empty for imdbId=$imdbId, trying fallback" }
+        return when {
+            imdbId != null -> toEpisodeRatings(ImdbTapframeApi.getSeasonRatings(imdbId), "Tapframe", imdbId)
+            tmdbId != null -> toEpisodeRatings(SeriesGraphApi.getSeasonRatings(tmdbId), "SeriesGraph", tmdbId.toString())
+            else -> emptyList()
         }
-
-        if (tmdbId != null) {
-            return toEpisodeRatings(SeriesGraphApi.getSeasonRatings(tmdbId))
-        }
-
-        return emptyList()
     }
 
-    private fun toEpisodeRatings(payload: List<SeriesGraphSeasonRatingsDto>): List<ExternalEpisodeRating> =
+    private fun toEpisodeRatings(payload: List<SeriesGraphSeasonRatingsDto>, provider: String, seriesId: String): List<ExternalEpisodeRating> =
         payload.flatMap { season ->
             season.episodes.orEmpty().mapNotNull { episode ->
                 ExternalEpisodeRating(
                     season = episode.seasonNumber ?: return@mapNotNull null,
                     episode = episode.episodeNumber ?: return@mapNotNull null,
                     airDate = episode.airDate,
-                    rating = episode.voteAverage?.takeIf { it > 0.0 },
+                    rating = episode.voteAverage?.takeIf { it > 0.0 && it <= 10.0 },
+                    episodeId = episode.tconst?.takeUnless { it == seriesId },
+                    provider = provider,
+                    seriesId = seriesId,
                 )
             }
         }
@@ -122,11 +132,11 @@ object ImdbEpisodeRatingsRepository {
         value
             ?.trim()
             ?.substringBefore(':')
-            ?.takeIf { it.startsWith("tt", ignoreCase = true) }
+            ?.takeIf { it.matches(Regex("tt[0-9]+")) }
 
     private fun currentTimeMs(): Long = LibraryClock.nowEpochMs()
 
     private const val MAX_CACHE = 64
-    private const val EMPTY_TTL_MS = 2L * 60 * 1000
-    private const val CACHE_TTL_MS = 30L * 60L * 1000L
+    private const val EMPTY_TTL_MS = 20_000L
+    private const val CACHE_TTL_MS = 5L * 60L * 1000L
 }

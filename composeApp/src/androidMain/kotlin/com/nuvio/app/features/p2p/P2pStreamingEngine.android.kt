@@ -323,6 +323,7 @@ actual object P2pStreamingEngine {
                         seeds = initialAggregate.connectedSeeds,
                         bufferProgress = 0f,
                         totalProgress = 0f,
+                        exclusivePayload = initialAggregate.activeTorrents.toInt() == 1,
                         downloadedBytes = (initialAggregate.totalPayloadDownloadBytes -
                             payloadDownloadBaseline).coerceAtLeast(0L),
                     ),
@@ -725,6 +726,7 @@ actual object P2pStreamingEngine {
                             seeds = aggregate.connectedSeeds,
                             bufferProgress = route?.bufferProgress ?: latestState.bufferProgress,
                             totalProgress = route?.fileProgress ?: latestState.totalProgress,
+                            exclusivePayload = aggregate.activeTorrents.toInt() == 1,
                             downloadedBytes = (aggregate.totalPayloadDownloadBytes -
                                 payloadDownloadBaseline).coerceAtLeast(0L),
                             verifiedBytes = route?.verifiedFileBytes ?: latestState.verifiedBytes,

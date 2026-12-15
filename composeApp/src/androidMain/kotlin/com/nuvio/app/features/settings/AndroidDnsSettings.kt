@@ -42,6 +42,8 @@ internal fun AndroidDnsSettings(
     diagnostics: StateFlow<DnsDiagnostic.Snapshot> = AppDns.diagnostic,
     runDiagnostic: () -> Unit = AppDns::test,
 ) {
+    var showUsage by rememberSaveable { mutableStateOf(false) }
+    if (showUsage) com.nuvio.app.UsagePanel { showUsage = false }
     val requested by AppDns.requestedCloudflare.collectAsStateWithLifecycle()
     val active = AppDns.activeCloudflare
     val scope = rememberCoroutineScope()
@@ -58,6 +60,13 @@ internal fun AndroidDnsSettings(
     }
 
     SettingsGroup(isTablet = isTablet) {
+        SettingsNavigationRow(
+            title = "Consumo de internet",
+            description = "Aplicativo e reproduções deste perfil",
+            isTablet = isTablet,
+            onClick = { showUsage = true },
+        )
+        SettingsGroupDivider(isTablet = isTablet)
         SettingsSwitchRow(
             title = stringResource(Res.string.dns_cloudflare),
             description = modeInfo,

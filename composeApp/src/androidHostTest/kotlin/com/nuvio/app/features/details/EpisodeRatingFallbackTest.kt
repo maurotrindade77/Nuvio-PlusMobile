@@ -20,6 +20,48 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class EpisodeRatingFallbackTest {
     @Test
+    fun fullBuildHasPublicEpisodeProviders() {
+        assertTrue(ImdbEpisodeRatingsConfig.IMDB_RATINGS_API_BASE_URL.startsWith("https://"))
+        assertTrue(ImdbEpisodeRatingsConfig.IMDB_TAPFRAME_API_BASE_URL.startsWith("https://"))
+    }
+
+    @Test
+    fun partialSeasonIsCompletedOnceWithoutReplacingTheFirstRating() = runBlocking {
+        val repo = ImdbEpisodeRatingsRepository
+        val first = SeriesGraphEpisodeRatingDto(1, 1, 7.7, tconst = "tt8631904")
+        val second = SeriesGraphEpisodeRatingDto(1, 2, 7.1, tconst = "tt8631908")
+        val requested = (1..2).map { AddonEpisodeAirDate(1, it, null) }
+        mockkObject(ImdbTapframeApi, SeriesGraphApi)
+        try {
+            repo.clearCache()
+            coEvery { ImdbTapframeApi.getSeasonRatings("tt2934286") } returns
+                listOf(SeriesGraphSeasonRatingsDto(listOf(first)))
+            coEvery { SeriesGraphApi.getSeasonRatings(52814) } returns
+                listOf(SeriesGraphSeasonRatingsDto(listOf(first.copy(voteAverage = 6.0), second)))
+            repeat(2) {
+                assertEquals(mapOf((1 to 1) to 7.7, (1 to 2) to 7.1),
+                    repo.getEpisodeRatings("tt2934286", 52814, requested))
+            }
+            coVerify(exactly = 1) { ImdbTapframeApi.getSeasonRatings("tt2934286") }
+            coVerify(exactly = 1) { SeriesGraphApi.getSeasonRatings(52814) }
+            repo.clearCache()
+            coEvery { ImdbTapframeApi.getSeasonRatings("tt2934286") } returns
+                listOf(SeriesGraphSeasonRatingsDto(listOf(second, first)))
+            assertEquals(7.1, repo.getEpisodeRatings("tt2934286", 52814, requested)[1 to 2])
+            coVerify(exactly = 1) { SeriesGraphApi.getSeasonRatings(52814) }
+            repo.clearCache()
+            coEvery { ImdbTapframeApi.getSeasonRatings("tt2934286") } returns
+                listOf(SeriesGraphSeasonRatingsDto(listOf(first)))
+            coEvery { SeriesGraphApi.getSeasonRatings(52814) } returns
+                listOf(SeriesGraphSeasonRatingsDto(listOf(second.copy(seasonNumber = 2))))
+            assertEquals(mapOf((1 to 1) to 7.7), repo.getEpisodeRatings("tt2934286", 52814, requested))
+        } finally {
+            repo.clearCache()
+            unmockkObject(ImdbTapframeApi, SeriesGraphApi)
+        }
+    }
+
+    @Test
     fun unavailablePrimaryCoalescesOneFallbackAndReusesItUntilCleared() = runBlocking {
         val repository = ImdbEpisodeRatingsRepository
         repository.clearCache()

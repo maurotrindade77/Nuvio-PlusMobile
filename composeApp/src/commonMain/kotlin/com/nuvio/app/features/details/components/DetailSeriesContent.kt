@@ -794,7 +794,7 @@ private fun EpisodeHorizontalCard(
 ) {
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
     val ratingLabel = remember(imdbRating, video.rating, episodeRatingsVisibility, isWatched) {
-        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && episodeRatingsVisibility.showRating(isWatched) }
+        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && it <= 10.0 && episodeRatingsVisibility.showRating(isWatched) }
             ?.let(::formatEpisodeRating)
     }
     val formattedDate = remember(video.released) { video.released?.let { formatCompactReleaseDate(it) } }
@@ -1191,7 +1191,7 @@ private fun EpisodeListCard(
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val cardShape = RoundedCornerShape(cornerRadius)
     val ratingLabel = remember(imdbRating, video.rating, episodeRatingsVisibility, isWatched) {
-        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && episodeRatingsVisibility.showRating(isWatched) }
+        (imdbRating ?: video.rating)?.takeIf { it > 0.0 && it <= 10.0 && episodeRatingsVisibility.showRating(isWatched) }
             ?.let(::formatEpisodeRating)
     }
     val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }

@@ -7,6 +7,7 @@ enum class AppScreenTab {
     Search,
     Library,
     Settings,
+    LiveTv,
     ;
 
     companion object {
@@ -16,6 +17,7 @@ enum class AppScreenTab {
 }
 
 internal fun AppScreenTab.toNativeNavigationTab(): NativeNavigationTab = when (this) {
+    AppScreenTab.LiveTv -> NativeNavigationTab.Home // Native navigation is iOS only.
     AppScreenTab.Home -> NativeNavigationTab.Home
     AppScreenTab.Search -> NativeNavigationTab.Search
     AppScreenTab.Library -> NativeNavigationTab.Library

@@ -38,6 +38,18 @@ internal object CatalogLaunchStore {
 }
 
 internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
+    if (mobilePlayback != null && meta.type == "tv" && meta.liveOrigin != null) {
+        val launch = com.nuvio.app.features.streams.StreamLaunch(
+            profileId = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId,
+            type = "tv", videoId = meta.id, title = meta.name,
+            parentMetaId = LIVE_PREFIX + meta.liveOrigin, parentMetaType = "tv",
+            startFromBeginning = true,
+        )
+        navigate(com.nuvio.app.navigation.StreamRoute(
+            launchId = com.nuvio.app.features.streams.StreamLaunchStore.put(launch), title = meta.name,
+        ))
+        return
+    }
     val collection = ServerCatalog.collectionTarget(meta)
     if (collection == null) {
         navigate(DetailRoute(type = meta.type, id = meta.id, title = meta.name))

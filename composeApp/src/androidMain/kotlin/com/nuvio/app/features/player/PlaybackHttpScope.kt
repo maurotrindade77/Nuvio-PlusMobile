@@ -9,6 +9,7 @@ internal class PlaybackHttpScope(
     private val temporaryConsentAllowed: Boolean = true,
     private val currentConfiguration: () -> PlaybackHttpConfiguration = { PlaybackHttpPolicy.state.value },
 ) : AutoCloseable {
+    var usage: com.nuvio.app.PlaybackUsage? = null
     private val closed = AtomicBoolean(false)
     private val approved = AtomicBoolean(false)
     private val declined = AtomicBoolean(false)
@@ -47,6 +48,7 @@ internal class PlaybackHttpScope(
 internal fun initialHttpMode(packageName: String) = when (packageName) {
     "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste",
     "com.nuvio.plus.performance.teste166", "com.nuvio.plus.performance.preview",
-    "com.nuvio.plus.performance.beta10", "com.nuvio.plus.performance.beta11" -> PlaybackHttpMode.AlwaysAllow
+    "com.nuvio.plus.performance.beta10", "com.nuvio.plus.performance.beta11",
+    "com.nuvio.plus.performance.beta12" -> PlaybackHttpMode.AlwaysAllow
     else -> PlaybackHttpMode.Ask
 }

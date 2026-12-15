@@ -64,7 +64,7 @@ internal fun rememberNativeMediaSession(
     val trace = remember(key) { PlaybackTraceHandle() }
     LaunchedEffect(key) {
         trace.start("libmpv", channel, url)
-        val scope = PlaybackHttpScope(policy)
+        val scope = PlaybackHttpScope(policy).apply { usage = channel?.usage }
         var bridge: MpvSessionTransport? = null
         var descriptor: android.os.ParcelFileDescriptor? = null
         try {

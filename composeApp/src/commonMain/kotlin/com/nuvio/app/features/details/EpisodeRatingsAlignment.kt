@@ -8,6 +8,9 @@ internal data class AddonEpisodeAirDate(
     val season: Int?,
     val episode: Int?,
     val released: String?,
+    val episodeId: String? = null,
+    val imdbSeason: Int? = null,
+    val imdbEpisode: Int? = null,
 )
 
 internal data class ExternalEpisodeRating(
@@ -15,6 +18,9 @@ internal data class ExternalEpisodeRating(
     val episode: Int,
     val airDate: String?,
     val rating: Double?,
+    val episodeId: String? = null,
+    val provider: String? = null,
+    val seriesId: String? = null,
 )
 
 private data class DatedEpisode(
@@ -83,3 +89,33 @@ private fun buildAlignedRatings(
 
 private fun parseAirDay(value: String?): Long? =
     parseIsoCalendarDate(value?.trim()?.take(10))?.let(::isoEpochDay)
+
+/** Match only requested cards. Never infer an episode from its position in a response. */
+internal fun alignRequestedRatings(
+    requested: List<AddonEpisodeAirDate>,
+    rows: List<ExternalEpisodeRating>,
+): Map<Pair<Int, Int>, Double> {
+    if (requested.isEmpty()) return alignEpisodeRatings(requested, rows)
+    val byId = rows.filter { it.episodeId != null }.groupBy { it.episodeId }
+    val byNumber = rows.groupBy { it.season to it.episode }
+    val days = requested.groupingBy { parseAirDay(it.released) }.eachCount()
+    val byDay = rows.filter { it.season > 0 }.groupBy { parseAirDay(it.airDate) }
+    return buildMap {
+        for (video in requested) {
+            val season = video.season ?: continue
+            val episode = video.episode ?: continue
+            val number = (video.imdbSeason ?: season) to (video.imdbEpisode ?: episode)
+            val day = parseAirDay(video.released)
+            val knownId = video.episodeId
+            val candidate = when {
+                knownId != null && knownId in byId -> byId[knownId]?.singleOrNull()
+                number in byNumber -> byNumber[number]?.singleOrNull()
+                season > 0 && day != null && days[day] == 1 -> byDay[day]?.singleOrNull()
+                else -> null
+            } ?: continue
+            if (knownId != null && candidate.episodeId != null && candidate.episodeId != knownId) continue
+            if ((number.first == 0) != (candidate.season == 0)) continue
+            candidate.rating?.let { put(season to episode, it) }
+        }
+    }
+}

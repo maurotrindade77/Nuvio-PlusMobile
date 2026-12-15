@@ -44,6 +44,8 @@ import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
+import nuvio.composeapp.generated.resources.compose_nav_tv
+import nuvio.composeapp.generated.resources.sidebar_tv_play
 import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_search
 import org.jetbrains.compose.resources.stringResource
@@ -93,7 +95,7 @@ internal fun MainTabsDestination(
             if (observesBackdropMotion && tab != selectedTab) backdropState.onContentMovement()
             onTabSelected(tab)
         }
-        val floatingNavigationItems = listOf(
+        val floatingNavigationItems = listOfNotNull(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
                 onClick = { selectFloatingTab(AppScreenTab.Home) },
@@ -106,6 +108,12 @@ internal fun MainTabsDestination(
                 drawable = Res.drawable.sidebar_search,
                 label = stringResource(Res.string.compose_nav_search),
             ),
+            if (mobilePlayback != null) FloatingNavigationItem(
+                selected = selectedTab == AppScreenTab.LiveTv,
+                onClick = { selectFloatingTab(AppScreenTab.LiveTv) },
+                drawable = Res.drawable.sidebar_tv_play,
+                label = stringResource(Res.string.compose_nav_tv),
+            ) else null,
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Library,
                 onClick = { selectFloatingTab(AppScreenTab.Library) },
@@ -149,6 +157,12 @@ internal fun MainTabsDestination(
                             onClick = { onTabSelected(AppScreenTab.Search) },
                             icon = Res.drawable.sidebar_search,
                             contentDescription = stringResource(Res.string.compose_nav_search),
+                        )
+                        if (mobilePlayback != null) NavItem(
+                            selected = selectedTab == AppScreenTab.LiveTv,
+                            onClick = { onTabSelected(AppScreenTab.LiveTv) },
+                            icon = Res.drawable.sidebar_tv_play,
+                            contentDescription = stringResource(Res.string.compose_nav_tv),
                         )
                         NavItem(
                             selected = selectedTab == AppScreenTab.Library,

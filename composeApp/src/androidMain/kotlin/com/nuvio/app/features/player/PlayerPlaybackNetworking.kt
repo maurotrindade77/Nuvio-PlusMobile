@@ -21,6 +21,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 
 internal object PlayerPlaybackNetworking {
     internal const val DEFAULT_USER_AGENT =
@@ -73,6 +75,7 @@ internal object PlayerPlaybackNetworking {
         val baseClient = if (useLongReadTimeout) loopbackPlaybackHttpClient else playbackHttpClient
         val client = baseClient.newBuilder()
             .eventListenerFactory(eventListenerFactory)
+            .apply { measureRemoteBody(httpScope) }
             .apply {
                 if (origin != null) interceptors().add(0, MediaSourceOrigin(origin, scopeInitialHeaders))
                 applyPlaybackScope(httpScope)
@@ -129,6 +132,7 @@ internal object PlayerPlaybackNetworking {
         val client = playbackHttpClient.newBuilder().apply {
             sourceUrl?.toHttpUrlOrNull()?.let { interceptors().add(0, MediaSourceOrigin(it, scopeHeaders = false)) }
             applyPlaybackScope(httpScope)
+            measureRemoteBody(httpScope)
         }.build()
         return client.newCall(request).readPlaybackResponse { response ->
             if (!response.isSuccessful) throw IOException("Subtitle HTTP ${response.code}")
@@ -148,6 +152,7 @@ internal object PlayerPlaybackNetworking {
     internal fun sessionClient(scope: PlaybackHttpScope, trace: PlaybackTraceHandle): OkHttpClient =
         playbackHttpClient.newBuilder().apply {
             applyPlaybackScope(scope)
+            measureRemoteBody(scope)
             eventListenerFactory { trace.listener() }
             // Check literal addresses too. OkHttp may bypass DNS for those.
             socketFactory(SessionSocketFactory())
@@ -170,6 +175,32 @@ internal object PlayerPlaybackNetworking {
         .cookieJar(CookieJar.NO_COOKIES)
         .apply { applyPlaybackScope(httpScope) }
         .build()
+
+    // This runs upstream of Media3 caches and the MPV manifest rewriter.
+    private fun OkHttpClient.Builder.measureRemoteBody(scope: PlaybackHttpScope?) {
+        val session = scope?.usage ?: return
+        addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val peer = chain.connection()?.socket()?.inetAddress
+            if (peer?.isLoopbackAddress == true || isLoopbackHost(response.request.url.host)) {
+                returncomposeApp/src/androidMain/kotlin/com/nuvio/appddNetworkInterceptor response
+            }
+            val body = response.body
+            val measured = object : okhttp3.ResponseBody() {
+                private val stream = object : ForwardingSource(body.source()) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        val count = super.read(sink, byteCount)
+                        if (count > 0) session.receive(count)
+                        return count
+                    }
+                }.buffer()
+                override fun contentType() = body.contentType()
+                override fun contentLength() = body.contentLength()
+                override fun source() = stream
+            }
+            response.newBuilder().body(measured).build()
+        }
+    }
 
     private fun OkHttpClient.Builder.applyPlaybackScope(scope: PlaybackHttpScope?) {
         if (scope == null) return

@@ -81,6 +81,18 @@ import com.nuvio.app.features.watchprogress.WatchProgressStorage
 open class MainActivity : AppCompatActivity() {
     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
 
+    override fun onStart() {
+        super.onStart()
+        MobileUsage.foreground = true
+        MobileUsage.flush()
+    }
+
+    override fun onStop() {
+        MobileUsage.foreground = false
+        MobileUsage.flush()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge(

@@ -10,10 +10,10 @@ import time
 
 media = runpy.run_path(str(Path(__file__).with_name("verify-playback-media.py")))
 adb, fixture, candidate = media["adb"], media["fixture"], media["package"]
-baseline = "com.nuvio.plus.performance.beta10"
+baseline = "com.nuvio.plus.performance.beta11"
 component = "/com.nuvio.app.features.player.PlaybackFixtureActivity"
-if baseline == candidate or not list((fixture.parent/"beta10").glob("*.apk")):
-    print("::warning title=Comparison::Missing independent installed beta.10")
+if baseline == candidate or not list((fixture.parent/"beta11").glob("*.apk")):
+    print("::warning title=Comparison::Missing independent installed beta.11")
     raise SystemExit(0)
 
 adb("root")
@@ -47,7 +47,7 @@ try:
         except Exception as failure:
             result = "FAIL " + type(failure).__name__
         with (fixture.parent/"codec-reference-results.txt").open("a") as report:
-            print(f"::notice title=Original beta.10 {route}::{result}", file=report)
+            print(f"::notice title=Original beta.11 {route}::{result}", file=report)
 finally:
     original["package"] = candidate
 

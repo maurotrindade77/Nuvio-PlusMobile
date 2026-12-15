@@ -294,7 +294,10 @@ private fun ExoPlayerSurface(
         initialPositionRequestKey.orEmpty(),
     )
     val httpConfiguration = PlaybackHttpPolicy.state.collectAsState().value
-    val httpScope = remember(playerSourceKey, httpConfiguration) { PlaybackHttpScope(httpConfiguration) }
+    val meter = LocalLivePlaybackChannel.current?.usage
+    val httpScope = remember(playerSourceKey, httpConfiguration, meter) {
+        PlaybackHttpScope(httpConfiguration).apply { usage = meter }
+    }
     DisposableEffect(httpScope) { onDispose { httpScope.close() } }
     LaunchedEffect(httpScope) {
         PlaybackHttpPolicy.state.first { it != httpConfiguration }

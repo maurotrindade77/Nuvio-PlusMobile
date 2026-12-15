@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.tvOrigin
+import com.nuvio.app.LIVE_PREFIX
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 
 import co.touchlab.kermit.Logger
@@ -88,7 +90,8 @@ object StreamsRepository {
     }
 
     private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean) {
-        val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
+        val origin = parentMetaId?.takeIf { type == "tv" && it.startsWith(LIVE_PREFIX) }?.removePrefix(LIVE_PREFIX)
+        val pluginUiState = if (origin == null && AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
         } else {
@@ -105,7 +108,7 @@ object StreamsRepository {
         val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}::http=${httpConfiguration.revision}"
         val currentState = _uiState.value
         if (
-            !forceRefresh &&
+            origin == null && !forceRefresh &&
             activeRequestKey == requestKey &&
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
@@ -156,7 +159,7 @@ object StreamsRepository {
             )
         }
 
-        val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
+        val embeddedStreams = if (origin != null) emptyList() else MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
             log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
             val group = AddonStreamGroup(
@@ -180,10 +183,15 @@ object StreamsRepository {
         }
 
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
+        val serverSources = if (origin != null) emptyList() else ServerStreams.sources(type, videoId, season, episode, forceRefresh)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
-        val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
-        val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
+        val enabled = AddonRepository.uiState.value.addons.enabledAddons()
+        val installedAddons = when {
+            origin != null -> enabled.filter { it.tvOrigin() == origin }
+            isNativeServerRequest -> emptyList()
+            else -> enabled
+        }
+        val pluginScrapers = if (origin == null && AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
             PluginRepository.getEnabledScrapersForType(type)
         } else {
             emptyList()
@@ -193,7 +201,7 @@ object StreamsRepository {
             groupByRepository = pluginUiState.groupStreamsByRepository,
         )
         // Built-in sources are searched on play, so a title can play even with no addon installed.
-        val usenetSource = if (isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
+        val usenetSource = if (origin != null || isNativeServerRequest) null else UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
 
         if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(
@@ -462,7 +470,7 @@ object StreamsRepository {
             StreamSearchSessions.search(
                 profileId = ProfileRepository.activeProfileId,
                 targets = searchTargets,
-                forceRefresh = forceRefresh,
+                forceRefresh = origin != null || forceRefresh,
             ).collect { completion ->
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {

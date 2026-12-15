@@ -281,7 +281,7 @@ fun MetaDetailsScreen(
         mutableStateOf<PendingTrackingMembershipRemoval?>(null)
     }
     val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
-    var episodeImdbRatings by remember(type, id) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
+    var episodeImdbRatings by remember(type, id, shuffleProfileId, tmdbSettingsUiState) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
     var deferredMetaWorkAllowed by remember(type, id) { mutableStateOf(false) }
 
     LaunchedEffect(
@@ -376,7 +376,9 @@ fun MetaDetailsScreen(
     LaunchedEffect(
         displayedMeta?.id,
         displayedMeta?.videos,
-        deferredMetaWorkAllowed,
+        displayedMeta?.imdbId,
+        shuffleProfileId,
+        tmdbSettingsUiState,
         metaScreenSettingsUiState.episodeRatingsVisibility,
     ) {
         if (!metaScreenSettingsUiState.episodeRatingsVisibility.showRatings) {
@@ -384,7 +386,6 @@ fun MetaDetailsScreen(
             return@LaunchedEffect
         }
         val metaForRatings = displayedMeta
-        if (!deferredMetaWorkAllowed) return@LaunchedEffect
         if (metaForRatings == null || !metaForRatings.isSeriesLikeForEpisodeRatings()) {
             episodeImdbRatings = emptyMap()
             return@LaunchedEffect
@@ -393,18 +394,18 @@ fun MetaDetailsScreen(
         val imdbId = extractImdbId(metaForRatings.id) ?: extractImdbId(id) ?: metaForRatings.imdbId
         val tmdbId = extractTmdbId(metaForRatings.id)
             ?: extractTmdbId(id)
-            ?: TmdbService.ensureTmdbId(metaForRatings.id, metaForRatings.type, fallbackImdbId = metaForRatings.imdbId)?.toIntOrNull()
-            ?: TmdbService.ensureTmdbId(id, type, fallbackImdbId = metaForRatings.imdbId)?.toIntOrNull()
-
-        if (imdbId == null && tmdbId == null) {
-            episodeImdbRatings = emptyMap()
-            return@LaunchedEffect
-        }
 
         episodeImdbRatings = ImdbEpisodeRatingsRepository.getEpisodeRatings(
             imdbId = imdbId,
             tmdbId = tmdbId,
-            addonEpisodes = metaForRatings.videos.map { AddonEpisodeAirDate(it.season, it.episode, it.released) },
+            addonEpisodes = metaForRatings.videos.map {
+                AddonEpisodeAirDate(it.season, it.episode, it.released,
+                    it.imdbId?.takeUnless { value -> value == imdbId }, it.imdbSeason, it.imdbEpisode)
+            },
+            resolveTmdb = {
+                TmdbService.ensureTmdbId(metaForRatings.id, metaForRatings.type, fallbackImdbId = imdbId)?.toIntOrNull()
+            },
+            publish = { episodeImdbRatings = it },
         )
     }
 

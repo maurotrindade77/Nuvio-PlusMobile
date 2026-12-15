@@ -241,9 +241,21 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvedAutoEngine = resolvedAutoEngineState.value
 
         val liveChannel = remember(profileId, activeVideoId, activeSeasonNumber, activeEpisodeNumber) {
-            LivePlaybackChannel(profileId)
+            val local = activeSourceUrl.startsWith("file:") || activeSourceUrl.startsWith("content:")
+            LivePlaybackChannel(profileId, com.nuvio.app.mobilePlayback?.start(args.launchId, playbackSession, local))
         }
-        DisposableEffect(liveChannel) { onDispose { finishLivePlaybackChannel(liveChannel) } }
+        DisposableEffect(liveChannel) {
+            onDispose {
+                liveChannel.usage?.flush()
+                finishLivePlaybackChannel(liveChannel)
+            }
+        }
+        if (isP2pPlaybackActive && p2pStats != null && p2pRouteOwner == sourcePlaybackKey &&
+            p2pStats.localUrl == playerSurfaceSourceUrl) {
+            androidx.compose.runtime.SideEffect {
+                liveChannel.usage?.torrent(p2pStats.localUrl, p2pStats.downloadedBytes, p2pStats.exclusivePayload)
+            }
+        }
         if (playerSurfaceSourceUrl != null) {
             val actions = remember(profileId, playbackKey, liveInterruptedError) {
                 val session = renewedManifest?.takeIf { it.first == playbackKey }?.second ?: LiveManifestSession()
@@ -303,6 +315,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         onSnapshot = { snapshot ->
                             val wasInterrupted = playbackSnapshot.sourceInterrupted
                             if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
+                            liveChannel.usage?.observe(snapshot, playbackKey)
                             credentialRenewal.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLoading)
                             if (snapshot.sourceInterrupted) {
                                 val interruptedError = if (snapshot.liveInterrupted) liveInterruptedError else vodInterruptedError

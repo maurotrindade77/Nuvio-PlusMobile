@@ -1,0 +1,19 @@
+<resources>
+    <string name="compose_nav_tv">Tv Ao Vivo</string>
+    <string name="tv_channels">Canais</string>
+    <string name="tv_stars">Favoritos</string>
+    <string name="tv_recent">Recentes</string>
+    <string name="tv_all">Todos</string>
+    <string name="tv_search">Buscar canais</string>
+    <string name="tv_manage">Gerenciar add-ons</string>
+    <string name="tv_clear_question">Limpar canais recentes?</string>
+    <string name="tv_retry">Tentar novamente</string>
+    <string name="tv_more">Mais</string>
+    <string name="tv_empty">Nenhum canal aqui</string>
+    <string name="tv_unavailable">Indisponível</string>
+    <string name="tv_clear">Limpar</string>
+    <string name="tv_cancel">Cancelar</string>
+    <string name="tv_favorite">Favorito</string>
+    <string name="tv_category">Categoria</string>
+    <string name="tv_setup">Configure um add-on de TV para começar.</string>
+</resources>

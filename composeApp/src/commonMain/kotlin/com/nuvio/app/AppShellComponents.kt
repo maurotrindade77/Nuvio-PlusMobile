@@ -140,6 +140,10 @@ internal fun AppTabHost(
                 )
             }
 
+            AppScreenTab.LiveTv -> mobilePlayback?.Channels(
+                open = { actions.onPosterClick?.invoke(it) },
+                manage = actions.onAddonsSettingsClick,
+            ) ?: Unit
             AppScreenTab.Library -> {
                 LibraryScreen(
                     modifier = Modifier.fillMaxSize(),

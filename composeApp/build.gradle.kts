@@ -51,6 +51,12 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:Input
     abstract val tmdbApiKey: Property<String>
 
+    @get:Input
+    abstract val ratingsOrigin: Property<String>
+
+    @get:Input
+    abstract val tapframeOrigin: Property<String>
+
     @TaskAction
     fun generate() {
         val props = Properties()
@@ -162,8 +168,8 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.details
                 |
                 |object ImdbEpisodeRatingsConfig {
-                |    const val IMDB_RATINGS_API_BASE_URL = "${props.getProperty("IMDB_RATINGS_API_BASE_URL", "")}" 
-                |    const val IMDB_TAPFRAME_API_BASE_URL = "${props.getProperty("IMDB_TAPFRAME_API_BASE_URL", "")}" 
+                |    const val IMDB_RATINGS_API_BASE_URL = "${ratingsOrigin.get()}"
+                |    const val IMDB_TAPFRAME_API_BASE_URL = "${tapframeOrigin.get()}"
                 |}
                 """.trimMargin()
             )
@@ -321,8 +327,15 @@ fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
         else -> default
     }
 
+fun ratingsBase(key: String, default: String): String {
+    val value = runtimeConfigValue(key, if (androidDistribution == "full") default else "").trimEnd('/')
+    return value.takeIf { it.matches(Regex("https://[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+")) }.orEmpty()
+}
+
 val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
     outputDir.set(generatedRuntimeConfigDir)
+    ratingsOrigin.set(ratingsBase("IMDB_RATINGS_API_BASE_URL", "https://seriesgraph.com"))
+    tapframeOrigin.set(ratingsBase("IMDB_TAPFRAME_API_BASE_URL", "https://imdb.tapframe.space"))
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)

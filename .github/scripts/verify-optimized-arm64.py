@@ -12,6 +12,7 @@ from zipfile import ZipFile
 prefix = "lib/arm64-v8a/"
 inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_text())
 controls = {
+    "beta11": ("com.nuvio.plus.performance.beta11", 169, "35bc30121a09bbe31ed084e7196a99a9197f22eea5c37633e94666c8a4be74c5"),
     "beta10": ("com.nuvio.plus.performance.beta10", 168, "8b1a16da1239fa8d64fd8d76858cdeeb526298c79a83cce878bd8dde593e7ddd"),
     "installed-reference": ("com.nuvio.plus.performance", 163, "32150f7ff25dca47c6aa3bcba0719958f0c5871294a12d321e46911d6489fe1f"),
     "beta7": ("com.nuvio.plus.performance.teste", 165, "a0be9064f9520b425681cde212610edd5a1ca0d743fe94a4cd96a0c6634665dd"),
@@ -91,6 +92,9 @@ def references(root):
         if folder == "beta10":
             assert cert == "12165e7b5dd59c69f5d99e0622fa651a2732d4105709461cfb3e38ad374c5b28"
             assert apk.stat().st_size == 68284882
+        if folder == "beta11":
+            assert cert == "a035a39bfefe3dded0cb3137e08312f9846bcf3e33f27a6c5d26658ab586b5b7"
+            assert apk.stat().st_size == 68302734
             if cert == os.environ["APK_SIGNING_CERT_SHA256"]:
                 with open(os.environ["GITHUB_ENV"], "a") as env:
                     print("TRIAL_PACKAGE=" + package, file=env)

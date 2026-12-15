@@ -1329,6 +1329,7 @@ object WatchProgressRepository {
         persist: Boolean,
         syncRemote: Boolean,
     ) {
+        if (session.parentMetaType == "tv" && session.parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) return
         val targetProfileId = session.profileId
         val positionMs = snapshot.positionMs.coerceAtLeast(0L)
         val durationMs = snapshot.durationMs.coerceAtLeast(0L)

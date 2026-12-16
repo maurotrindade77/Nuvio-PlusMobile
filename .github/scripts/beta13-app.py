@@ -318,6 +318,8 @@ def compare():
 
 
 def persistence():
+    # Keep both providers clear of the floating navigation overlay.
+    adb("shell","wm","size","720x2520")
     path=folder+"/no_backup/mobile-usage.json"
     def read():
         return json.loads(adb("shell","cat",path))
@@ -366,6 +368,7 @@ def persistence():
         ui["launch"]()
         click("Live TV")
         server.step=2
+        adb("logcat","-c")
         begin("B")
         time.sleep(10)
         snapshot("io-failure-playing")

@@ -1,0 +1,559 @@
+[
+  {
+    "run": "long",
+    "case": "1-beta12",
+    "verdict": [
+      "FAIL tierLocal engine=Libmpv linked=true seek=41 position=1434141 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=313 switchMs=2623 avMs=9703 tookMs=1440132"
+    ],
+    "media3": 1,
+    "mpv": 408,
+    "missingAfterStart": 1,
+    "offsetMs": [
+      8.0,
+      37,
+      4367
+    ],
+    "initial": [
+      0
+    ],
+    "last": [
+      319
+    ],
+    "outputDelta": 319,
+    "resets": 0,
+    "screens": 47,
+    "distinct": 34,
+    "pssKiB": [
+      265425,
+      272438,
+      275637
+    ],
+    "resources": 47,
+    "firstTicks": 2153,
+    "lastTicks": 145788,
+    "io": [
+      "2285568"
+    ],
+    "endScreens": 10,
+    "nativeCount": 0,
+    "nativeMissingAudio": 0,
+    "end": [],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1436584",
+        "engine": "Libmpv",
+        "position": "1430685",
+        "audio": "1430682",
+        "video": "34336",
+        "dropped": "319",
+        "buffer": "1506",
+        "software": "true",
+        "error": "Media3"
+      },
+      {
+        "t": "1440132",
+        "engine": "Libmpv",
+        "position": "1434141",
+        "audio": "-1",
+        "video": "34419",
+        "dropped": "319",
+        "buffer": "0",
+        "software": "true",
+        "error": "Media3"
+      }
+    ],
+    "eof": [
+      "eof tick=0 position=1434141 duration=1434183 audio=null video=34419 ended=true"
+    ]
+  },
+  {
+    "run": "long",
+    "case": "2-beta13",
+    "verdict": [
+      "FAIL tierLocal engine=Libmpv linked=true seek=41 position=1434141 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=211 switchMs=1291 avMs=6103 tookMs=1437361"
+    ],
+    "media3": 1,
+    "mpv": 408,
+    "missingAfterStart": 1,
+    "offsetMs": [
+      9,
+      37,
+      49
+    ],
+    "initial": [
+      0
+    ],
+    "last": [
+      0
+    ],
+    "outputDelta": 0,
+    "resets": 0,
+    "screens": 47,
+    "distinct": 39,
+    "pssKiB": [
+      264249,
+      265575,
+      265854
+    ],
+    "resources": 47,
+    "firstTicks": 3142,
+    "lastTicks": 149242,
+    "io": [
+      "4034560"
+    ],
+    "endScreens": 13,
+    "nativeCount": 75,
+    "nativeMissingAudio": 38,
+    "end": [
+      {
+        "clock": "2980523",
+        "position": "1434141",
+        "audioSec": "null",
+        "videoSec": "null",
+        "aid": "1",
+        "paused": "true",
+        "outputDrop": "0",
+        "decoderDrop": "0",
+        "eof": "true",
+        "buffer": "1434141"
+      }
+    ],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1433835",
+        "engine": "Libmpv",
+        "position": "1431310",
+        "audio": "1431294",
+        "video": "34351",
+        "dropped": "0",
+        "buffer": "1564",
+        "software": "true",
+        "error": "Media3"
+      },
+      {
+        "t": "1437361",
+        "engine": "Libmpv",
+        "position": "1434141",
+        "audio": "-1",
+        "video": "34419",
+        "dropped": "0",
+        "buffer": "0",
+        "software": "true",
+        "error": "Media3"
+      }
+    ],
+    "eof": [
+      "eof tick=0 position=1434141 duration=1434183 audio=null video=34419 ended=true"
+    ]
+  },
+  {
+    "run": "long",
+    "case": "3-beta13",
+    "verdict": [
+      "PASS tierLocal engine=Libmpv linked=true seek=82 position=1433475 missing=0 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=209 switchMs=1249 avMs=6050 tookMs=1436111"
+    ],
+    "media3": 1,
+    "mpv": 408,
+    "missingAfterStart": 0,
+    "offsetMs": [
+      9.0,
+      36,
+      45
+    ],
+    "initial": [
+      0
+    ],
+    "last": [
+      0
+    ],
+    "outputDelta": 0,
+    "resets": 0,
+    "screens": 47,
+    "distinct": 39,
+    "pssKiB": [
+      258342,
+      259782,
+      266262
+    ],
+    "resources": 47,
+    "firstTicks": 3179,
+    "lastTicks": 149050,
+    "io": [
+      "3330048"
+    ],
+    "endScreens": 10,
+    "nativeCount": 52,
+    "nativeMissingAudio": 16,
+    "end": [
+      {
+        "clock": "4420569",
+        "position": "1434141",
+        "audioSec": "null",
+        "videoSec": "null",
+        "aid": "1",
+        "paused": "true",
+        "outputDrop": "0",
+        "decoderDrop": "0",
+        "eof": "true",
+        "buffer": "1434141"
+      }
+    ],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1432578",
+        "engine": "Libmpv",
+        "position": "1430060",
+        "audio": "1430059",
+        "video": "34321",
+        "dropped": "0",
+        "buffer": "1448",
+        "software": "true",
+        "error": "Media3"
+      },
+      {
+        "t": "1436111",
+        "engine": "Libmpv",
+        "position": "1433475",
+        "audio": "1433473",
+        "video": "34403",
+        "dropped": "0",
+        "buffer": "508",
+        "software": "true",
+        "error": "Media3"
+      }
+    ],
+    "eof": [
+      "eof tick=8 position=1434141 duration=1434183 audio=null video=34419 ended=true"
+    ]
+  },
+  {
+    "run": "long",
+    "case": "4-beta12",
+    "verdict": [
+      "FAIL tierLocal engine=Libmpv linked=true seek=0 position=1434141 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=202 switchMs=1211 avMs=6034 tookMs=1438011"
+    ],
+    "media3": 1,
+    "mpv": 408,
+    "missingAfterStart": 1,
+    "offsetMs": [
+      9.0,
+      37,
+      48
+    ],
+    "initial": [
+      0
+    ],
+    "last": [
+      0
+    ],
+    "outputDelta": 0,
+    "resets": 0,
+    "screens": 47,
+    "distinct": 38,
+    "pssKiB": [
+      263711,
+      264950,
+      265035
+    ],
+    "resources": 47,
+    "firstTicks": 3110,
+    "lastTicks": 151433,
+    "io": [
+      "1642496"
+    ],
+    "endScreens": 14,
+    "nativeCount": 0,
+    "nativeMissingAudio": 0,
+    "end": [],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1434452",
+        "engine": "Libmpv",
+        "position": "1431766",
+        "audio": "1431763",
+        "video": "34362",
+        "dropped": "0",
+        "buffer": "1470",
+        "software": "true",
+        "error": "Media3"
+      },
+      {
+        "t": "1438011",
+        "engine": "Libmpv",
+        "position": "1434141",
+        "audio": "-1",
+        "video": "34419",
+        "dropped": "0",
+        "buffer": "0",
+        "software": "true",
+        "error": "Media3"
+      }
+    ],
+    "eof": [
+      "eof tick=0 position=1434141 duration=1434183 audio=null video=34419 ended=true"
+    ]
+  },
+  {
+    "run": "tail",
+    "case": "1-beta13",
+    "verdict": [
+      "FAIL tierLocal engine=Libmpv linked=true seek=0 position=1434141 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=478 switchMs=3006 avMs=9906 tookMs=1442512"
+    ],
+    "media3": 1,
+    "mpv": 410,
+    "missingAfterStart": 1,
+    "offsetMs": [
+      9,
+      38,
+      794
+    ],
+    "initial": [
+      22
+    ],
+    "last": [
+      308
+    ],
+    "outputDelta": 286,
+    "resets": 0,
+    "screens": 47,
+    "distinct": 34,
+    "pssKiB": [
+      268274,
+      270159,
+      275243
+    ],
+    "resources": 47,
+    "firstTicks": 1537,
+    "lastTicks": 108121,
+    "io": [
+      "4050944"
+    ],
+    "endScreens": 14,
+    "nativeCount": 89,
+    "nativeMissingAudio": 48,
+    "end": [
+      {
+        "clock": "1516408",
+        "position": "1434141",
+        "audioSec": "null",
+        "videoSec": "null",
+        "aid": "1",
+        "paused": "true",
+        "outputDrop": "308",
+        "decoderDrop": "0",
+        "eof": "true",
+        "buffer": "1434141"
+      }
+    ],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1439008",
+        "engine": "Libmpv",
+        "position": "1432559",
+        "audio": "1432555",
+        "video": "34381",
+        "dropped": "308",
+        "buffer": "1424",
+        "software": "true",
+        "error": "Media3"
+      },
+      {
+        "t": "1442512",
+        "engine": "Libmpv",
+        "position": "1434141",
+        "audio": "-1",
+        "video": "34419",
+        "dropped": "308",
+        "buffer": "0",
+        "software": "true",
+        "error": "Media3"
+      }
+    ],
+    "eof": [
+      "eof tick=0 position=1434141 duration=1434183 audio=null video=34419 ended=true"
+    ],
+    "outputSamples": 10347,
+    "toneSamples": 1176,
+    "pulses": 526,
+    "lastTone": [
+      1675026,
+      1675943,
+      1675993,
+      1676043,
+      1676970,
+      1677020,
+      1677983,
+      1678033,
+      1678958,
+      1679010
+    ]
+  },
+  {
+    "run": "avc",
+    "case": "1-beta13",
+    "verdict": [
+      "DIRECT avcLocal engine=ExoPlayer linked=false seek=21 position=1400041 missing=0 stalls=0 crossed=true target=0 reason=none errorMs=-1 switchMs=-1 avMs=5658 tookMs=1408555"
+    ],
+    "media3": 399,
+    "mpv": 0,
+    "missingAfterStart": 0,
+    "offsetMs": null,
+    "initial": [],
+    "last": [],
+    "outputDelta": 0,
+    "resets": 0,
+    "screens": 46,
+    "distinct": 38,
+    "pssKiB": [
+      124969.5,
+      129148,
+      134080
+    ],
+    "resources": 46,
+    "firstTicks": 512,
+    "lastTicks": 14976,
+    "io": [
+      "3923968"
+    ],
+    "endScreens": 12,
+    "nativeCount": 0,
+    "nativeMissingAudio": 0,
+    "end": [],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1405017",
+        "engine": "ExoPlayer",
+        "position": "1398745",
+        "audio": "65583",
+        "video": "33553",
+        "dropped": "13",
+        "buffer": "1293",
+        "software": "null",
+        "error": "none"
+      },
+      {
+        "t": "1408555",
+        "engine": "ExoPlayer",
+        "position": "1400041",
+        "audio": "65622",
+        "video": "33581",
+        "dropped": "13",
+        "buffer": "-3",
+        "software": "null",
+        "error": "none"
+      }
+    ],
+    "eof": [
+      "eof tick=0 position=1400041 duration=1400038 audio=null video=null ended=true"
+    ]
+  },
+  {
+    "run": "tail2",
+    "case": "1-beta13",
+    "verdict": [
+      "FAIL tierLocal engine=Libmpv linked=true seek=0 position=1434141 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=515 switchMs=2929 avMs=10003 tookMs=1442437"
+    ],
+    "media3": 1,
+    "mpv": 409,
+    "missingAfterStart": 1,
+    "offsetMs": [
+      10.0,
+      38,
+      580
+    ],
+    "initial": [
+      41
+    ],
+    "last": [
+      354
+    ],
+    "outputDelta": 313,
+    "resets": 0,
+    "screens": 47,
+    "distinct": 34,
+    "pssKiB": [
+      265920,
+      267188,
+      269764
+    ],
+    "resources": 47,
+    "firstTicks": 1543,
+    "lastTicks": 123231,
+    "io": [
+      "4046848"
+    ],
+    "endScreens": 14,
+    "nativeCount": 99,
+    "nativeMissingAudio": 64,
+    "end": [
+      {
+        "clock": "1520691",
+        "position": "1434141",
+        "audioSec": "null",
+        "videoSec": "null",
+        "aid": "1",
+        "paused": "true",
+        "outputDrop": "354",
+        "decoderDrop": "0",
+        "eof": "true",
+        "buffer": "1434141"
+      }
+    ],
+    "finalValid": [],
+    "endGapMs": null,
+    "lastSamples": [
+      {
+        "t": "1438934",
+        "engine": "Libmpv",
+        "position": "1432766",
+        "audio": "1432765",
+        "video": "34386",
+        "dropped": "354",
+        "buffer": "1217",
+        "software": "true",
+        "error": "Media3"
+      },
+      {
+        "t": "1442437",
+        "engine": "Libmpv",
+        "position": "1434141",
+        "audio": "-1",
+        "video": "34419",
+        "dropped": "354",
+        "buffer": "0",
+        "software": "true",
+        "error": "Media3"
+      }
+    ],
+    "eof": [
+      "eof tick=0 position=1434141 duration=1434183 audio=null video=34419 ended=true"
+    ],
+    "outputSamples": 28065,
+    "toneSamples": 3244,
+    "pulses": 1434,
+    "lastTone": [
+      1696615,
+      1696665,
+      1697590,
+      1697641,
+      1697691,
+      1698608,
+      1698660,
+      1699587,
+      1699638,
+      1699689
+    ]
+  }
+]

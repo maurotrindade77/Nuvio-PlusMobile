@@ -1,0 +1,126 @@
+--------- beginning of main
+transfer roundHls step=0 engine=ExoPlayer progress=3133
+transfer roundHls step=1 engine=Libmpv progress=3250
+transfer roundHls step=2 engine=ExoPlayer progress=3016
+PASS roundHls transitions=2 audio=true video=true injected=false
+--------- beginning of main
+transfer roundDash step=0 engine=ExoPlayer progress=3096
+transfer roundDash step=1 engine=Libmpv progress=3167
+transfer roundDash step=2 engine=ExoPlayer progress=3012
+PASS roundDash transitions=2 audio=true video=true injected=false
+--------- beginning of main
+transfer roundLive step=0 engine=ExoPlayer progress=3092
+transfer roundLive step=1 engine=Libmpv progress=3125
+transfer roundLive step=2 engine=ExoPlayer progress=3104
+PASS roundLive transitions=2 audio=true video=true injected=false
+--------- beginning of main
+transfer roundProgressive step=0 engine=ExoPlayer progress=3116
+transfer roundProgressive step=1 engine=Libmpv progress=3083
+transfer roundProgressive step=2 engine=ExoPlayer progress=3090
+PASS roundProgressive transitions=2 audio=true video=true injected=false
+--------- beginning of main
+transfer roundIncident step=0 engine=ExoPlayer progress=3020
+transfer roundIncident step=1 engine=Libmpv progress=21000
+transfer roundIncident step=2 engine=ExoPlayer progress=3069
+PASS roundIncident transitions=2 audio=true video=true injected=true
+--------- beginning of main
+transfer roundLate step=0 engine=ExoPlayer before-frame buffers=-1
+transfer roundLate step=1 engine=Libmpv progress=247106
+transfer roundLate step=2 engine=ExoPlayer progress=60620
+PASS roundLate transitions=2 audio=true video=true injected=true
+--------- beginning of main
+visual mpvNone target=600 position=708 shown=false expected=false
+visual mpvNone target=3100 position=3333 shown=false expected=false
+visual mpvNone target=6500 position=6500 shown=false expected=false
+visual mpvNone target=18700 position=18791 shown=false expected=false
+PASS mpvNoneLong elapsed=62261 first=-1 delta=-1 audio=60570 position=60563 leaks=false stalls=0
+--------- beginning of main
+visual mpvOff target=600 position=791 shown=false expected=false
+visual mpvOff target=3100 position=3333 shown=false expected=false
+visual mpvOff target=6500 position=6500 shown=false expected=false
+visual mpvOff target=18700 position=18708 shown=false expected=false
+PASS mpvOffLong elapsed=62480 first=-1 delta=-1 audio=60781 position=60772 leaks=false stalls=0
+--------- beginning of main
+visual mpvSrt target=600 position=708 shown=false expected=false
+visual mpvSrt target=3100 position=3375 shown=true expected=true
+visual mpvSrt target=6500 position=6750 shown=false expected=false
+visual mpvSrt target=18700 position=18708 shown=false expected=false
+PASS mpvSrtLong elapsed=62355 first=1833 delta=18 audio=60546 position=60563 leaks=false stalls=0
+--------- beginning of main
+visual mpvAss target=600 position=791 shown=false expected=false
+visual mpvAss target=3100 position=3166 shown=false expected=false
+visual mpvAss target=6500 position=6625 shown=false expected=false
+visual mpvAss target=18700 position=18958 shown=false expected=false
+PASS mpvAssLong elapsed=62784 first=-1 delta=-1 audio=60665 position=60647 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7515 first=-1 delta=-1 audio=5857 position=5833 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7582 first=-1 delta=-1 audio=5993 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7419 first=2125 delta=24 audio=5818 position=5833 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7772 first=-1 delta=-1 audio=5782 position=5791 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7402 first=-1 delta=-1 audio=5799 position=5791 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7590 first=-1 delta=-1 audio=5952 position=5958 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7478 first=2000 delta=39 audio=5835 position=5833 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7972 first=-1 delta=-1 audio=5962 position=5958 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7538 first=-1 delta=-1 audio=5968 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7487 first=-1 delta=-1 audio=5896 position=5875 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7434 first=1916 delta=27 audio=5979 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7753 first=-1 delta=-1 audio=5879 position=5875 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7544 first=-1 delta=-1 audio=5936 position=5916 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7573 first=-1 delta=-1 audio=5942 position=5958 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7436 first=1875 delta=0 audio=5769 position=5750 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7620 first=-1 delta=-1 audio=5732 position=5750 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7420 first=-1 delta=-1 audio=5849 position=5875 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7466 first=-1 delta=-1 audio=5822 position=5833 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7556 first=1791 delta=32 audio=5968 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=8094 first=-1 delta=-1 audio=6041 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7521 first=-1 delta=-1 audio=5936 position=5916 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7569 first=-1 delta=-1 audio=5998 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7657 first=1833 delta=1 audio=6008 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7683 first=-1 delta=-1 audio=5816 position=5791 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7451 first=-1 delta=-1 audio=5910 position=5916 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7502 first=-1 delta=-1 audio=5950 position=5958 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7519 first=1958 delta=24 audio=5868 position=5875 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=8011 first=-1 delta=-1 audio=6006 position=5958 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7472 first=-1 delta=-1 audio=5983 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7333 first=-1 delta=-1 audio=5775 position=5750 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7696 first=1833 delta=12 audio=6003 position=6000 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7463 first=-1 delta=-1 audio=5871 position=5875 leaks=false stalls=0
+--------- beginning of main
+PASS mpvNone elapsed=7480 first=-1 delta=-1 audio=5935 position=5916 leaks=false stalls=0
+--------- beginning of main
+PASS mpvOff elapsed=7607 first=-1 delta=-1 audio=5963 position=5958 leaks=false stalls=0
+--------- beginning of main
+PASS mpvSrt elapsed=7486 first=1958 delta=22 audio=5860 position=5875 leaks=false stalls=0
+--------- beginning of main
+PASS mpvAss elapsed=7840 first=-1 delta=-1 audio=5836 position=5791 leaks=false stalls=0

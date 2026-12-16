@@ -1,0 +1,8 @@
+FAIL file-main10 error at 247000 Media3 4003 • video/hevc hvc1.2.4.H150.90 1920×1080 • suporte 3
+FAIL range-main10 error at 0 Media3 4003 • video/hevc hvc1.2.4.H150.90 1920×1080 • suporte 3
+PASS file-hevc seek=247018 end=307526 frames=1455 audio=2858 dropped=0
+PASS range-hevc seek=247018 end=307533 frames=1491 audio=2945 dropped=0
+PASS file-avc seek=247233 end=307839 frames=1457 audio=2872 dropped=5
+PASS range-avc seek=247109 end=307397 frames=1486 audio=2934 dropped=0
+PASS file-eac3 seek=247008 end=307207 frames=1441 audio=1895 dropped=6
+PASS range-eac3 seek=247008 end=307386 frames=1484 audio=1955 dropped=0

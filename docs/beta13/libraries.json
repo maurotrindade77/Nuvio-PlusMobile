@@ -1,0 +1,163 @@
+{
+  "libandroidx.graphics.path.so": {
+    "bytes": 9952,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "17ee8d0a8f3c2a7b7b2f0b4e1a93c09e4fbdd1c9bfb335fee238c2767c2c03c1",
+    "zipAlignment16K": false
+  },
+  "libasskt.so": {
+    "bytes": 3057008,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "a17858977e08296676937a0ffabcf2a30aff0c921cecaa774b108a30fd715052",
+    "zipAlignment16K": false
+  },
+  "libavcodec.so": {
+    "bytes": 12522008,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "4015d0a7b77da400c63ec511d08ac32747bb5cb151def4520d6eb3a1d135a98e",
+    "zipAlignment16K": false
+  },
+  "libavdevice.so": {
+    "bytes": 9264,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "ed81ad27e27909c8d1bc540c8cdda234f16fbd95c2e48840ab70f7c1e8face63",
+    "zipAlignment16K": false
+  },
+  "libavfilter.so": {
+    "bytes": 4345968,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "3478443995e9bdbcb37a6861751be2e57a4895b26d8e7505168475f4fa00afc2",
+    "zipAlignment16K": false
+  },
+  "libavformat.so": {
+    "bytes": 3405792,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "608ad8edd76da25269be31bd0114d3237ae6114ff086478c92e596f8ff747729",
+    "zipAlignment16K": false
+  },
+  "libavutil.so": {
+    "bytes": 751624,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "a51d06bd5a949c43c1111d85352f45777188dbc17fd013f0ba77e900e0d39c99",
+    "zipAlignment16K": false
+  },
+  "libc++_shared.so": {
+    "bytes": 9485032,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "7466ed097631a564ed6bff0b47768caa76bf03270d2047b5a65c03f497b824df",
+    "zipAlignment16K": false
+  },
+  "libffmpegJNI.so": {
+    "bytes": 4765104,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "cea7c15c01dba5e76e619a4fb6e0571ccf5a9d01c431255382740abdbcd2d264",
+    "zipAlignment16K": false
+  },
+  "libgav1JNI.so": {
+    "bytes": 1632320,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "9acc16714913c0498001ba52c315cefdc4773bcb70a88b92a6cf5b87e00ac7f3",
+    "zipAlignment16K": false
+  },
+  "libmedia3_exoplayer_jni.so": {
+    "bytes": 7816,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "6f6fd23f66cda131ace30c0cef2ae0815c0e1072b89abe4087bb5f18eb598e0a",
+    "zipAlignment16K": false
+  },
+  "libmpeghJNI.so": {
+    "bytes": 796296,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "abb121b6e5a4d692fb0f1ff50e1309ffb1d44e287d5a8161b39435868b0ed19a",
+    "zipAlignment16K": false
+  },
+  "libmpv.so": {
+    "bytes": 15552952,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "dd72e1d2de8cca79268121958cfa8c2f0118b7420684c50edbe0f7cec3167455",
+    "zipAlignment16K": false
+  },
+  "libnuvio_engine.so": {
+    "bytes": 11087496,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "74581f00c5e52e2330b66ffee6f3433813711f41985a51d87348da762906cb0a",
+    "zipAlignment16K": false
+  },
+  "libnuvio_usenet.so": {
+    "bytes": 11490656,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "efa94664fe42f32e690723d5706c0e06b9759b1c392b58ebed9abf3915e2bcc3",
+    "zipAlignment16K": false
+  },
+  "libonnxruntime.so": {
+    "bytes": 22249560,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "33847ad43bffe204699fd4a27f7f3603452a8cdaf2f9a44983a0bc31ffcf2da1",
+    "zipAlignment16K": false
+  },
+  "libplayer.so": {
+    "bytes": 34560,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "960a6d5e9cb6b52ddc95dcc39a15df1695306650f0b49362cfe41564af354814",
+    "zipAlignment16K": false
+  },
+  "libquickjs.so": {
+    "bytes": 962008,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "71c9a016739f1801a0979173a2b2a7ee15ed691ee37fc0201b77eac69a27a004",
+    "zipAlignment16K": false
+  },
+  "libsentry-android.so": {
+    "bytes": 18280,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "8bffcf0d92b840f418f8f8d9356662475e1eac518143e5d4cf65ee5762a01df7",
+    "zipAlignment16K": false
+  },
+  "libsentry.so": {
+    "bytes": 773984,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "4cc7fe8257686a2708624ea7edc1194ca4a0b06b6ae050076e5d8c6651834980",
+    "zipAlignment16K": false
+  },
+  "libsherpa-onnx-jni.so": {
+    "bytes": 4771760,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "3c6492ea91ea68fd3b72b9495efdde6dd913f6b58c387e3b07389cf335f4d26f",
+    "zipAlignment16K": false
+  },
+  "libswresample.so": {
+    "bytes": 101344,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "9d316361eeab3af3afacd0c00aee45b5d28231461b049b07b610de3fd259a00d",
+    "zipAlignment16K": false
+  },
+  "libswscale.so": {
+    "bytes": 1331664,
+    "compressed": true,
+    "loadAlignment": 16384,
+    "sha256": "a00e3f200fcc453d45772d955ee1f33708c59dff65bd1841bef1ced3ee440e0d",
+    "zipAlignment16K": false
+  }
+}

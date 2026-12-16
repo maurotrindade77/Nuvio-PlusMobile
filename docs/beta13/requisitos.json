@@ -1,0 +1,62 @@
+[
+  {
+    "requisito": "1. Referências, branch e versão",
+    "estado": "Aprovado",
+    "evidencia": "Controle original e ambos os manifestos conferidos"
+  },
+  {
+    "requisito": "2.1. Medição",
+    "estado": "Parcial",
+    "evidencia": "Igualdade em fonte completa, incluindo reabertura. Persistem respostas sem leitura correlacionável em cancelamento e lotes pendentes na morte forçada"
+  },
+  {
+    "requisito": "2.2. Persistência e escopo",
+    "estado": "Parcial",
+    "evidencia": "Formato antigo, interrupção de escrita, listas, limpezas e perfis exercitados. Sem todos os cenários de falha física e concorrência"
+  },
+  {
+    "requisito": "2.3. Transportes",
+    "estado": "Parcial",
+    "evidencia": "HLS e torrent privado medidos com comparação. Outras rotas têm comprovação de reprodução ou testes de lógica"
+  },
+  {
+    "requisito": "3.1. HEVC integral",
+    "estado": "Falhou no critério estrito",
+    "evidencia": "Transição após 4003, passagem por 04:07 e EOF. Relógio nativo ausente perto do fim em parte das leituras"
+  },
+  {
+    "requisito": "3.2. Legendas",
+    "estado": "Parcial",
+    "evidencia": "40 aberturas, ASS visual e controles negativos comprovados. PT-BR do episódio original pendente"
+  },
+  {
+    "requisito": "4. TV",
+    "estado": "Parcial",
+    "evidencia": "Studio A/B, logos, identidade, páginas repetidas, Favoritos, Recentes e perfis. Sem confirmação dos dois serviços privados"
+  },
+  {
+    "requisito": "5. Notas",
+    "estado": "Parcial",
+    "evidencia": "Dois títulos reais, quatro cartões e contrato de prioridade testados. Tapframe indisponível na sonda"
+  },
+  {
+    "requisito": "6. Revisor",
+    "estado": "Aprovado nos controles executados",
+    "evidencia": "Dez omissões pedidas e 13 controles extras detectados. Verificação técnica independente manteve a falha"
+  },
+  {
+    "requisito": "7. Regressões",
+    "estado": "Parcial",
+    "evidencia": "Host sem falhas, 80 aberturas por rodada e matriz TCL abaixo. Limites de aparelho, desempenho e rotas"
+  },
+  {
+    "requisito": "8. Instalação independente",
+    "estado": "Aprovado",
+    "evidencia": "APK ARM64 único, verificação no Android e novo download. Atualização por cima não executada"
+  },
+  {
+    "requisito": "Moto G34 5G e serviços privados",
+    "estado": "Não executado",
+    "evidencia": "Sem o aparelho ou sessões privadas autorizadas no ambiente"
+  }
+]

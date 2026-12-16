@@ -1,0 +1,9 @@
+{"step": "before", "sequence": 31, "stars": 1, "recent": 1, "history": 1, "days": 1, "rx": 3697847, "app": 4187652}
+{"step": "legacy", "sequence": 3, "stars": 1, "recent": 1, "history": 1, "days": 1, "rx": 3697847, "app": 4327581}
+{"step": "write-blocked", "sequence": 3, "stars": 1, "recent": 1, "history": 1, "days": 1, "rx": 3697847, "app": 4327581}
+{"step": "write-restored", "sequence": 10, "stars": 1, "recent": 2, "history": 2, "days": 1, "rx": 7395694, "app": 8386300}
+{"step": "after-partial", "sequence": 13, "stars": 1, "recent": 2, "history": 2, "days": 1, "rx": 7395694, "app": 8525689}
+{"step": "clear-history", "sequence": 18, "stars": 1, "recent": 2, "history": 0, "days": 1, "rx": 7395694, "app": 8771172}
+{"step": "clear-app", "sequence": 19, "stars": 1, "recent": 2, "history": 0, "days": 1, "rx": 7395694, "app": 0}
+{"step": "clear-profile", "sequence": 21, "stars": 1, "recent": 2, "history": 0, "days": 0, "rx": 0, "app": 0}
+{"step": "clear-recent", "sequence": 27, "stars": 1, "recent": 0, "history": 0, "days": 0, "rx": 0, "app": 247085}

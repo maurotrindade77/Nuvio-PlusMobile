@@ -1,0 +1,214 @@
+[
+  {
+    "result": "PASS tierTorrent engine=Libmpv linked=true seek=247022 position=550030 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=468 switchMs=4823 avMs=15570 tookMs=314982",
+    "initial": {
+      "seq": 192,
+      "watched": 302773,
+      "volume": {
+        "rx": 210762741,
+        "tx": 0,
+        "gap": true,
+        "wifi": 210762741
+      },
+      "active": true
+    },
+    "final": {
+      "seq": 194,
+      "watched": 303421,
+      "volume": {
+        "rx": 210762741,
+        "tx": 0,
+        "gap": true,
+        "wifi": 210762741
+      },
+      "active": false
+    },
+    "reopened": {
+      "seq": 197,
+      "watched": 303421,
+      "volume": {
+        "rx": 210762741,
+        "tx": 0,
+        "gap": true,
+        "wifi": 210762741
+      },
+      "active": false
+    },
+    "samples": 1,
+    "first": [
+      {
+        "index": "1",
+        "generation": "2",
+        "rx": "0",
+        "tx": "0",
+        "exclusive": "false",
+        "verified": "0",
+        "delivered": "0"
+      }
+    ],
+    "last": [
+      {
+        "index": "1",
+        "generation": "2",
+        "rx": "0",
+        "tx": "0",
+        "exclusive": "false",
+        "verified": "0",
+        "delivered": "0"
+      }
+    ],
+    "requests": 19
+  },
+  {
+    "result": "FAIL tierTorrent engine=Libmpv linked=true seek=247022 position=548488 missing=0 stalls=1 crossed=false target=247000 reason=Media3 4003 errorMs=956 switchMs=7494 avMs=19326 tookMs=317291",
+    "initial": {
+      "seq": 191,
+      "watched": 302225,
+      "volume": {
+        "rx": 214957045,
+        "tx": 0,
+        "gap": true,
+        "wifi": 214957045
+      },
+      "active": true
+    },
+    "final": {
+      "seq": 192,
+      "watched": 302764,
+      "volume": {
+        "rx": 214957045,
+        "tx": 0,
+        "gap": true,
+        "wifi": 214957045
+      },
+      "active": false
+    },
+    "reopened": {
+      "seq": 195,
+      "watched": 302764,
+      "volume": {
+        "rx": 214957045,
+        "tx": 0,
+        "gap": true,
+        "wifi": 214957045
+      },
+      "active": false
+    },
+    "engineCount": 313,
+    "lastEngine": [
+      {
+        "elapsedMs": 317728,
+        "generation": 2,
+        "upBps": 0,
+        "payloadDown": 214957045,
+        "verified": 214761297,
+        "delivered": 138719903,
+        "fileBytes": 272695121,
+        "activeTorrents": 1,
+        "activeStreams": 1,
+        "memUsed": 67108864,
+        "memHits": 11
+      }
+    ],
+    "samples": 1,
+    "first": [
+      {
+        "index": "1",
+        "generation": "2",
+        "rx": "0",
+        "tx": "0",
+        "exclusive": "false",
+        "verified": "0",
+        "delivered": "0"
+      }
+    ],
+    "last": [
+      {
+        "index": "1",
+        "generation": "2",
+        "rx": "0",
+        "tx": "0",
+        "exclusive": "false",
+        "verified": "0",
+        "delivered": "0"
+      }
+    ],
+    "requests": 18
+  },
+  {
+    "result": "PASS tierTorrent engine=Libmpv linked=true seek=247106 position=548196 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=796 switchMs=8231 avMs=20477 tookMs=317758",
+    "initial": {
+      "seq": 201,
+      "watched": 300830,
+      "volume": {
+        "rx": 241957877,
+        "tx": 0,
+        "gap": true,
+        "wifi": 241957877
+      },
+      "active": true
+    },
+    "final": {
+      "seq": 203,
+      "watched": 303352,
+      "volume": {
+        "rx": 241957877,
+        "tx": 0,
+        "gap": true,
+        "wifi": 241957877
+      },
+      "active": false
+    },
+    "reopened": {
+      "seq": 206,
+      "watched": 303352,
+      "volume": {
+        "rx": 241957877,
+        "tx": 0,
+        "gap": true,
+        "wifi": 241957877
+      },
+      "active": false
+    },
+    "engineCount": 315,
+    "lastEngine": [
+      {
+        "elapsedMs": 318821,
+        "generation": 2,
+        "upBps": 0,
+        "payloadDown": 241957877,
+        "verified": 241762129,
+        "delivered": 138391216,
+        "fileBytes": 272695121,
+        "activeTorrents": 1,
+        "activeStreams": 1,
+        "memUsed": 67108864,
+        "memHits": 36
+      }
+    ],
+    "samples": 1,
+    "first": [
+      {
+        "index": "1",
+        "generation": "2",
+        "rx": "0",
+        "tx": "0",
+        "exclusive": "false",
+        "verified": "0",
+        "delivered": "0"
+      }
+    ],
+    "last": [
+      {
+        "index": "1",
+        "generation": "2",
+        "rx": "0",
+        "tx": "0",
+        "exclusive": "false",
+        "verified": "0",
+        "delivered": "0"
+      }
+    ],
+    "requests": 20
+  }
+]

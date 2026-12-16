@@ -1,0 +1,122 @@
+{
+  "expected": {
+    "positions": {
+      "600": "visual mpvAss target=600 position=958 shown=false expected=false",
+      "3100": "visual mpvAss target=3100 position=3250 shown=false expected=false",
+      "6500": "visual mpvAss target=6500 position=6541 shown=false expected=false",
+      "18700": "visual mpvAss target=18700 position=18708 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      179,
+      179,
+      0
+    ],
+    "visibleAndRemoved": true
+  },
+  "invisible": {
+    "positions": {
+      "600": "visual mpvAss target=600 position=791 shown=false expected=false",
+      "3100": "visual mpvAss target=3100 position=3333 shown=false expected=false",
+      "6500": "visual mpvAss target=6500 position=6666 shown=false expected=false",
+      "18700": "visual mpvAss target=18700 position=18791 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "visibleAndRemoved": false
+  },
+  "late": {
+    "positions": {
+      "600": "visual mpvAss target=600 position=833 shown=false expected=false",
+      "3100": "visual mpvAss target=3100 position=3125 shown=false expected=false",
+      "6500": "visual mpvAss target=6500 position=6708 shown=false expected=false",
+      "18700": "visual mpvAss target=18700 position=18791 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      0,
+      179,
+      0
+    ],
+    "visibleAndRemoved": false
+  },
+  "missing": {
+    "positions": {
+      "600": "visual mpvSrt target=600 position=708 shown=false expected=false",
+      "3100": "visual mpvSrt target=3100 position=3208 shown=false expected=false",
+      "6500": "visual mpvSrt target=6500 position=6750 shown=false expected=false",
+      "18700": "visual mpvSrt target=18700 position=18833 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "visibleAndRemoved": false
+  },
+  "none": {
+    "positions": {
+      "600": "visual mpvNone target=600 position=708 shown=false expected=false",
+      "3100": "visual mpvNone target=3100 position=3291 shown=false expected=false",
+      "6500": "visual mpvNone target=6500 position=6625 shown=false expected=false",
+      "18700": "visual mpvNone target=18700 position=18708 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "visibleAndRemoved": false
+  },
+  "off": {
+    "positions": {
+      "600": "visual mpvOff target=600 position=625 shown=false expected=false",
+      "3100": "visual mpvOff target=3100 position=3333 shown=false expected=false",
+      "6500": "visual mpvOff target=6500 position=6708 shown=false expected=false",
+      "18700": "visual mpvOff target=18700 position=18708 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "visibleAndRemoved": false
+  },
+  "persistent": {
+    "positions": {
+      "600": "visual mpvAss target=600 position=833 shown=false expected=false",
+      "3100": "visual mpvAss target=3100 position=3333 shown=false expected=false",
+      "6500": "visual mpvAss target=6500 position=6708 shown=false expected=false",
+      "18700": "visual mpvAss target=18700 position=18791 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      179,
+      179,
+      179
+    ],
+    "visibleAndRemoved": false
+  },
+  "wrong": {
+    "positions": {
+      "600": "visual mpvSrt target=600 position=708 shown=false expected=false",
+      "3100": "visual mpvSrt target=3100 position=3250 shown=true expected=true",
+      "6500": "visual mpvSrt target=6500 position=6541 shown=false expected=false",
+      "18700": "visual mpvSrt target=18700 position=18875 shown=false expected=false"
+    },
+    "counts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "visibleAndRemoved": false
+  }
+}

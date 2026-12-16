@@ -1,0 +1,5 @@
+::notice title=Live base::beta.7 rendered, manifest404ms=[9934, 9941, 10947, 12959] fatal2004ms=[14170] {'requests': 21, 'entry': 1, 'hop': 1, 'refresh': 11, 'media': 7, '404': 4}
+::notice title=Live manifestBrief::PASS transient terminalCodes=[] attempts=1 errors=1 reloads=0 ready=[] frames=1 audio=1 {'requests': 40, 'entry': 1, 'hop': 1, 'refresh': 19, 'media': 18, '404': 1}
+::notice title=Live manifestDown::PASS bounded terminalCodes=[2004, 2004] attempts=2 errors=8 reloads=1 ready=[] frames=1 audio=1 {'requests': 28, 'entry': 2, 'hop': 2, 'refresh': 15, 'media': 7, '410': 8}
+::notice title=Live manifestTwice::PASS terminalCodes=[2004, 2004] attempts=3 errors=8 reloads=2 ready=[171, 164] frames=3 audio=3 {2=ms=60189 video=1443 audio=2836, 3=ms=60238 video=1443 audio=2837} {'requests': 179, 'entry': 3, 'hop': 3, 'refresh': 89, 'media': 81, '404': 8}
+::notice title=Live manifestDash::PASS terminalCodes=[] attempts=2 errors=4 reloads=1 ready=[188] frames=2 audio=2 {2=ms=60244 video=1443 audio=2837} {'requests': 131, 'entry': 2, 'hop': 2, 'media': 86, 'refresh': 39, '404': 4}

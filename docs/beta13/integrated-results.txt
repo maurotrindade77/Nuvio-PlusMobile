@@ -1,0 +1,18 @@
+PASS roundHls transitions=2 audio=true video=true injected=false
+PASS roundDash transitions=2 audio=true video=true injected=false
+PASS roundLive transitions=2 audio=true video=true injected=false
+PASS roundProgressive transitions=2 audio=true video=true injected=false
+PASS roundIncident transitions=2 audio=true video=true injected=true
+PASS roundLate transitions=2 audio=true video=true injected=true
+PASS caption paused=true first=2041 position=5708 cleared=true audio=5699
+PASS caption paused=false first=1958 position=5625 cleared=true audio=5610
+PASS screenLocal engine=Libmpv linked=true seek=247022 position=547988 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=213 switchMs=1382 avMs=6778 tookMs=304297
+PASS screenRemote engine=Libmpv linked=true seek=247022 position=548738 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1365 switchMs=3596 avMs=11261 tookMs=309356
+PASS screenRedirect engine=Libmpv linked=true seek=247022 position=548363 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1865 switchMs=4964 avMs=13865 tookMs=311946
+PASS screenTorrent engine=Libmpv linked=true seek=247022 position=547822 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=401 switchMs=5662 avMs=12510 tookMs=309686
+PASS tierRemote engine=Libmpv linked=true seek=247938 position=251313 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=827 switchMs=2715 avMs=9127 tookMs=14370
+PASS tierSaved engine=Libmpv linked=true seek=251313 position=315921 missing=0 stalls=0 crossed=false target=251313 reason=Media3 4003 errorMs=882 switchMs=3096 avMs=11753 tookMs=72772
+PASS tierTorrent engine=Libmpv linked=true seek=247022 position=548155 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=471 switchMs=5619 avMs=13601 tookMs=311265
+PASS tierRedirect engine=Libmpv linked=true seek=247189 position=548571 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1855 switchMs=4937 avMs=14864 tookMs=312687
+PASS tierEac3 engine=Libmpv linked=true seek=247106 position=311631 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1640 switchMs=4423 avMs=12401 tookMs=73462
+FAIL tierLocal engine=Libmpv linked=true seek=41 position=1433975 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=232 switchMs=1412 avMs=6374 tookMs=1436736

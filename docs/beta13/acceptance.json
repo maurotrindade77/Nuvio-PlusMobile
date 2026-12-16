@@ -1,0 +1,9 @@
+{
+  "failed": [
+    "tierLocal",
+    "functional failure",
+    "recovery-samples tierLocal"
+  ],
+  "state": "failed",
+  "physical": "not executed"
+}

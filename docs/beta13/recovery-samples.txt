@@ -1,0 +1,1137 @@
+--------- beginning of main
+sample screenLocal t=380 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin screenLocal Media3 4003 • video/hevc hvc1.2.4.H150.90 1920×1080 • suporte 3
+linked screenLocal t=3139
+sample screenLocal t=3139 engine=Libmpv position=247022 audio=246941 video=5928 dropped=0 buffer=1404 software=true error=Media3 4003
+sample screenLocal t=6778 engine=Libmpv position=250521 audio=250485 video=6012 dropped=16 buffer=1510 software=true error=Media3 4003
+sample screenLocal t=10358 engine=Libmpv position=254103 audio=254134 video=6098 dropped=29 buffer=1533 software=true error=Media3 4003
+sample screenLocal t=13932 engine=Libmpv position=257435 audio=257484 video=6178 dropped=46 buffer=1508 software=true error=Media3 4003
+sample screenLocal t=17518 engine=Libmpv position=261101 audio=261091 video=6266 dropped=60 buffer=1426 software=true error=Media3 4003
+sample screenLocal t=21064 engine=Libmpv position=264726 audio=264760 video=6353 dropped=73 buffer=1556 software=true error=Media3 4003
+sample screenLocal t=24675 engine=Libmpv position=268349 audio=268343 video=6440 dropped=86 buffer=1538 software=true error=Media3 4003
+sample screenLocal t=28256 engine=Libmpv position=272015 audio=272033 video=6528 dropped=101 buffer=1477 software=true error=Media3 4003
+sample screenLocal t=31782 engine=Libmpv position=275431 audio=275464 video=6610 dropped=113 buffer=1496 software=true error=Media3 4003
+sample screenLocal t=35459 engine=Libmpv position=279056 audio=279070 video=6697 dropped=128 buffer=1476 software=true error=Media3 4003
+sample screenLocal t=39103 engine=Libmpv position=282680 audio=282689 video=6784 dropped=140 buffer=1458 software=true error=Media3 4003
+sample screenLocal t=42681 engine=Libmpv position=286221 audio=286217 video=6869 dropped=154 buffer=1522 software=true error=Media3 4003
+sample screenLocal t=46241 engine=Libmpv position=289803 audio=289795 video=6955 dropped=171 buffer=1375 software=true error=Media3 4003
+sample screenLocal t=49815 engine=Libmpv position=293551 audio=293571 video=7045 dropped=185 buffer=1531 software=true error=Media3 4003
+sample screenLocal t=53424 engine=Libmpv position=297176 audio=297198 video=7132 dropped=197 buffer=1511 software=true error=Media3 4003
+sample screenLocal t=57056 engine=Libmpv position=300842 audio=300850 video=7220 dropped=211 buffer=1450 software=true error=Media3 4003
+sample screenLocal t=60680 engine=Libmpv position=304382 audio=304386 video=7305 dropped=226 buffer=1494 software=true error=Media3 4003
+sample screenLocal t=64323 engine=Libmpv position=307923 audio=307978 video=7390 dropped=241 buffer=1559 software=true error=Media3 4003
+sample screenLocal t=67902 engine=Libmpv position=311506 audio=311514 video=7476 dropped=254 buffer=1432 software=true error=Media3 4003
+sample screenLocal t=71506 engine=Libmpv position=315130 audio=315104 video=7563 dropped=268 buffer=1413 software=true error=Media3 4003
+sample screenLocal t=75123 engine=Libmpv position=318878 audio=318879 video=7653 dropped=287 buffer=1398 software=true error=Media3 4003
+sample screenLocal t=78661 engine=Libmpv position=322337 audio=322346 video=7736 dropped=300 buffer=1545 software=true error=Media3 4003
+sample screenLocal t=82273 engine=Libmpv position=325919 audio=325899 video=7822 dropped=315 buffer=1419 software=true error=Media3 4003
+sample screenLocal t=85889 engine=Libmpv position=329668 audio=329693 video=7912 dropped=329 buffer=1574 software=true error=Media3 4003
+sample screenLocal t=89457 engine=Libmpv position=333042 audio=333062 video=7993 dropped=342 buffer=1485 software=true error=Media3 4003
+sample screenLocal t=93014 engine=Libmpv position=336707 audio=336766 video=8081 dropped=358 buffer=1575 software=true error=Media3 4003
+sample screenLocal t=96569 engine=Libmpv position=340207 audio=340219 video=8165 dropped=371 buffer=1531 software=true error=Media3 4003
+sample screenLocal t=100178 engine=Libmpv position=343789 audio=343791 video=8251 dropped=385 buffer=1405 software=true error=Media3 4003
+sample screenLocal t=103873 engine=Libmpv position=347289 audio=347319 video=8335 dropped=399 buffer=1489 software=true error=Media3 4003
+sample screenLocal t=107439 engine=Libmpv position=350955 audio=350991 video=8423 dropped=419 buffer=1577 software=true error=Media3 4003
+sample screenLocal t=111005 engine=Libmpv position=354579 audio=354596 video=8509 dropped=433 buffer=1409 software=true error=Media3 4003
+sample screenLocal t=114569 engine=Libmpv position=358036 audio=358072 video=8592 dropped=446 buffer=1558 software=true error=Media3 4003
+sample screenLocal t=118154 engine=Libmpv position=361784 audio=361761 video=8682 dropped=461 buffer=1394 software=true error=Media3 4003
+sample screenLocal t=121725 engine=Libmpv position=365284 audio=365310 video=8766 dropped=474 buffer=1499 software=true error=Media3 4003
+sample screenLocal t=125339 engine=Libmpv position=368950 audio=368978 video=8854 dropped=487 buffer=1588 software=true error=Media3 4003
+sample screenLocal t=128906 engine=Libmpv position=372448 audio=372469 video=8938 dropped=502 buffer=1396 software=true error=Media3 4003
+sample screenLocal t=132505 engine=Libmpv position=376198 audio=376203 video=9028 dropped=515 buffer=1529 software=true error=Media3 4003
+sample screenLocal t=136065 engine=Libmpv position=379781 audio=379832 video=9114 dropped=532 buffer=1551 software=true error=Media3 4003
+sample screenLocal t=139651 engine=Libmpv position=383280 audio=383326 video=9198 dropped=546 buffer=1508 software=true error=Media3 4003
+sample screenLocal t=143235 engine=Libmpv position=386904 audio=386910 video=9285 dropped=559 buffer=1490 software=true error=Media3 4003
+sample screenLocal t=146849 engine=Libmpv position=390486 audio=390491 video=9371 dropped=572 buffer=1492 software=true error=Media3 4003
+sample screenLocal t=150448 engine=Libmpv position=394193 audio=394196 video=9460 dropped=588 buffer=1539 software=true error=Media3 4003
+sample screenLocal t=154031 engine=Libmpv position=397650 audio=397665 video=9543 dropped=600 buffer=1538 software=true error=Media3 4003
+sample screenLocal t=157693 engine=Libmpv position=401442 audio=401432 video=9634 dropped=615 buffer=1501 software=true error=Media3 4003
+sample screenLocal t=161258 engine=Libmpv position=405024 audio=405038 video=9720 dropped=629 buffer=1503 software=true error=Media3 4003
+sample screenLocal t=164906 engine=Libmpv position=408522 audio=408554 video=9804 dropped=646 buffer=1461 software=true error=Media3 4003
+sample screenLocal t=168470 engine=Libmpv position=412188 audio=412178 video=9892 dropped=661 buffer=1400 software=true error=Media3 4003
+sample screenLocal t=172028 engine=Libmpv position=415647 audio=415684 video=9976 dropped=673 buffer=1547 software=true error=Media3 4003
+sample screenLocal t=175613 engine=Libmpv position=419188 audio=419204 video=10060 dropped=686 buffer=1440 software=true error=Media3 4003
+sample screenLocal t=179224 engine=Libmpv position=422936 audio=422978 video=10150 dropped=699 buffer=1447 software=true error=Media3 4003
+sample screenLocal t=182774 engine=Libmpv position=426311 audio=426333 video=10231 dropped=711 buffer=1528 software=true error=Media3 4003
+sample screenLocal t=186301 engine=Libmpv position=429976 audio=429990 video=10319 dropped=727 buffer=1468 software=true error=Media3 4003
+sample screenLocal t=189895 engine=Libmpv position=433517 audio=433555 video=10404 dropped=740 buffer=1511 software=true error=Media3 4003
+sample screenLocal t=193462 engine=Libmpv position=437224 audio=437227 video=10493 dropped=755 buffer=1410 software=true error=Media3 4003
+sample screenLocal t=197037 engine=Libmpv position=440722 audio=440763 video=10577 dropped=772 buffer=1517 software=true error=Media3 4003
+sample screenLocal t=200585 engine=Libmpv position=444222 audio=444223 video=10661 dropped=786 buffer=1473 software=true error=Media3 4003
+sample screenLocal t=204149 engine=Libmpv position=447681 audio=447680 video=10744 dropped=798 buffer=1449 software=true error=Media3 4003
+sample screenLocal t=207707 engine=Libmpv position=451263 audio=451289 video=10830 dropped=811 buffer=1472 software=true error=Media3 4003
+sample screenLocal t=211263 engine=Libmpv position=454804 audio=454805 video=10915 dropped=824 buffer=1536 software=true error=Media3 4003
+sample screenLocal t=214883 engine=Libmpv position=458510 audio=458521 video=11004 dropped=839 buffer=1585 software=true error=Media3 4003
+sample screenLocal t=218455 engine=Libmpv position=462010 audio=462007 video=11088 dropped=853 buffer=1520 software=true error=Media3 4003
+sample screenLocal t=222053 engine=Libmpv position=465633 audio=465666 video=11175 dropped=866 buffer=1438 software=true error=Media3 4003
+sample screenLocal t=225610 engine=Libmpv position=469174 audio=469196 video=11260 dropped=881 buffer=1502 software=true error=Media3 4003
+sample screenLocal t=229174 engine=Libmpv position=472799 audio=472813 video=11347 dropped=897 buffer=1461 software=true error=Media3 4003
+sample screenLocal t=232809 engine=Libmpv position=476381 audio=476416 video=11433 dropped=910 buffer=1485 software=true error=Media3 4003
+sample screenLocal t=236387 engine=Libmpv position=480046 audio=480057 video=11521 dropped=926 buffer=1574 software=true error=Media3 4003
+sample screenLocal t=239951 engine=Libmpv position=483671 audio=483682 video=11608 dropped=940 buffer=1555 software=true error=Media3 4003
+sample screenLocal t=243536 engine=Libmpv position=487171 audio=487176 video=11692 dropped=953 buffer=1489 software=true error=Media3 4003
+sample screenLocal t=247099 engine=Libmpv position=490835 audio=490843 video=11779 dropped=967 buffer=1580 software=true error=Media3 4003
+sample screenLocal t=250647 engine=Libmpv position=494335 audio=494371 video=11863 dropped=981 buffer=1536 software=true error=Media3 4003
+sample screenLocal t=254223 engine=Libmpv position=497751 audio=497786 video=11945 dropped=994 buffer=1405 software=true error=Media3 4003
+sample screenLocal t=257829 engine=Libmpv position=501457 audio=501487 video=12034 dropped=1012 buffer=1454 software=true error=Media3 4003
+sample screenLocal t=261436 engine=Libmpv position=504957 audio=504980 video=12118 dropped=1026 buffer=1559 software=true error=Media3 4003
+sample screenLocal t=264999 engine=Libmpv position=508664 audio=508681 video=12207 dropped=1042 buffer=1607 software=true error=Media3 4003
+sample screenLocal t=268568 engine=Libmpv position=512289 audio=512319 video=12294 dropped=1057 buffer=1587 software=true error=Media3 4003
+sample screenLocal t=272131 engine=Libmpv position=515746 audio=515744 video=12377 dropped=1072 buffer=1416 software=true error=Media3 4003
+sample screenLocal t=275721 engine=Libmpv position=519246 audio=519277 video=12461 dropped=1086 buffer=1521 software=true error=Media3 4003
+sample screenLocal t=279312 engine=Libmpv position=522911 audio=522914 video=12549 dropped=1101 buffer=1461 software=true error=Media3 4003
+sample screenLocal t=282842 engine=Libmpv position=526494 audio=526514 video=12635 dropped=1114 buffer=1462 software=true error=Media3 4003
+sample screenLocal t=286387 engine=Libmpv position=529992 audio=530131 video=12719 dropped=1127 buffer=1570 software=true error=Media3 4003
+sample screenLocal t=289953 engine=Libmpv position=533449 audio=533478 video=12802 dropped=1144 buffer=1569 software=true error=Media3 4003
+sample screenLocal t=293508 engine=Libmpv position=537158 audio=537186 video=12891 dropped=1160 buffer=1614 software=true error=Media3 4003
+sample screenLocal t=297158 engine=Libmpv position=540906 audio=540888 video=12981 dropped=1175 buffer=1450 software=true error=Media3 4003
+sample screenLocal t=300728 engine=Libmpv position=544406 audio=544428 video=13065 dropped=1188 buffer=1406 software=true error=Media3 4003
+sample screenLocal t=304297 engine=Libmpv position=547988 audio=547969 video=13151 dropped=1203 buffer=1430 software=true error=Media3 4003
+PASS screenLocal engine=Libmpv linked=true seek=247022 position=547988 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=213 switchMs=1382 avMs=6778 tookMs=304297
+--------- beginning of main
+sample screenRemote t=414 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin screenRemote Media3 4003 • video/hevc hvc1.2.4.H150.90 1920×1080 • suporte 3
+linked screenRemote t=4098
+sample screenRemote t=4098 engine=Libmpv position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=Media3 4003
+sample screenRemote t=7639 engine=Libmpv position=247022 audio=247041 video=5928 dropped=0 buffer=52838 software=true error=Media3 4003
+sample screenRemote t=11261 engine=Libmpv position=250521 audio=250572 video=6012 dropped=31 buffer=151995 software=true error=Media3 4003
+sample screenRemote t=14874 engine=Libmpv position=254061 audio=254086 video=6097 dropped=62 buffer=242215 software=true error=Media3 4003
+sample screenRemote t=18433 engine=Libmpv position=257769 audio=257769 video=6186 dropped=89 buffer=293419 software=true error=Media3 4003
+sample screenRemote t=22019 engine=Libmpv position=261310 audio=261285 video=6271 dropped=103 buffer=293377 software=true error=Media3 4003
+sample screenRemote t=25592 engine=Libmpv position=264892 audio=264896 video=6357 dropped=118 buffer=290094 software=true error=Media3 4003
+sample screenRemote t=29188 engine=Libmpv position=268474 audio=268490 video=6443 dropped=133 buffer=286512 software=true error=Media3 4003
+sample screenRemote t=32747 engine=Libmpv position=272099 audio=272088 video=6530 dropped=147 buffer=282887 software=true error=Media3 4003
+sample screenRemote t=36321 engine=Libmpv position=275599 audio=275634 video=6614 dropped=159 buffer=279387 software=true error=Media3 4003
+sample screenRemote t=39945 engine=Libmpv position=279431 audio=279419 video=6706 dropped=175 buffer=275555 software=true error=Media3 4003
+sample screenRemote t=43657 engine=Libmpv position=283055 audio=283105 video=6793 dropped=192 buffer=271931 software=true error=Media3 4003
+sample screenRemote t=47256 engine=Libmpv position=286554 audio=286590 video=6877 dropped=207 buffer=268432 software=true error=Media3 4003
+sample screenRemote t=50834 engine=Libmpv position=290094 audio=290132 video=6962 dropped=221 buffer=264892 software=true error=Media3 4003
+sample screenRemote t=54398 engine=Libmpv position=293760 audio=293766 video=7050 dropped=236 buffer=261226 software=true error=Media3 4003
+sample screenRemote t=57935 engine=Libmpv position=297342 audio=297336 video=7136 dropped=250 buffer=257644 software=true error=Media3 4003
+sample screenRemote t=61518 engine=Libmpv position=300925 audio=300936 video=7222 dropped=262 buffer=254061 software=true error=Media3 4003
+sample screenRemote t=65121 engine=Libmpv position=304341 audio=304369 video=7304 dropped=275 buffer=250645 software=true error=Media3 4003
+sample screenRemote t=68706 engine=Libmpv position=308048 audio=308068 video=7393 dropped=288 buffer=246938 software=true error=Media3 4003
+sample screenRemote t=72356 engine=Libmpv position=311631 audio=311642 video=7479 dropped=301 buffer=243355 software=true error=Media3 4003
+sample screenRemote t=75945 engine=Libmpv position=315255 audio=315266 video=7566 dropped=320 buffer=239731 software=true error=Media3 4003
+sample screenRemote t=79568 engine=Libmpv position=319003 audio=319007 video=7656 dropped=335 buffer=235983 software=true error=Media3 4003
+sample screenRemote t=83168 engine=Libmpv position=322628 audio=322640 video=7743 dropped=348 buffer=232358 software=true error=Media3 4003
+sample screenRemote t=86721 engine=Libmpv position=326086 audio=326111 video=7826 dropped=361 buffer=228900 software=true error=Media3 4003
+sample screenRemote t=90298 engine=Libmpv position=329710 audio=329689 video=7913 dropped=375 buffer=225276 software=true error=Media3 4003
+sample screenRemote t=93867 engine=Libmpv position=333125 audio=333123 video=7995 dropped=387 buffer=221861 software=true error=Media3 4003
+sample screenRemote t=97477 engine=Libmpv position=336832 audio=336857 video=8084 dropped=401 buffer=218154 software=true error=Media3 4003
+sample screenRemote t=101054 engine=Libmpv position=340289 audio=340308 video=8167 dropped=414 buffer=214697 software=true error=Media3 4003
+sample screenRemote t=104619 engine=Libmpv position=343832 audio=343845 video=8252 dropped=430 buffer=211154 software=true error=Media3 4003
+sample screenRemote t=108188 engine=Libmpv position=347371 audio=347394 video=8337 dropped=443 buffer=207615 software=true error=Media3 4003
+sample screenRemote t=111821 engine=Libmpv position=351288 audio=351298 video=8430 dropped=458 buffer=203698 software=true error=Media3 4003
+sample screenRemote t=115378 engine=Libmpv position=354704 audio=354716 video=8512 dropped=470 buffer=200282 software=true error=Media3 4003
+sample screenRemote t=118991 engine=Libmpv position=358286 audio=358300 video=8598 dropped=485 buffer=196700 software=true error=Media3 4003
+sample screenRemote t=122660 engine=Libmpv position=362077 audio=362079 video=8689 dropped=500 buffer=192909 software=true error=Media3 4003
+sample screenRemote t=126252 engine=Libmpv position=365616 audio=365651 video=8774 dropped=513 buffer=189370 software=true error=Media3 4003
+sample screenRemote t=129813 engine=Libmpv position=369116 audio=369127 video=8858 dropped=526 buffer=185870 software=true error=Media3 4003
+sample screenRemote t=133469 engine=Libmpv position=372657 audio=372687 video=8943 dropped=539 buffer=182329 software=true error=Media3 4003
+sample screenRemote t=137003 engine=Libmpv position=376489 audio=376499 video=9035 dropped=559 buffer=178497 software=true error=Media3 4003
+sample screenRemote t=140581 engine=Libmpv position=379947 audio=379958 video=9118 dropped=572 buffer=175039 software=true error=Media3 4003
+sample screenRemote t=144167 engine=Libmpv position=383447 audio=383442 video=9202 dropped=585 buffer=171539 software=true error=Media3 4003
+sample screenRemote t=147737 engine=Libmpv position=387195 audio=387180 video=9292 dropped=601 buffer=167791 software=true error=Media3 4003
+sample screenRemote t=151330 engine=Libmpv position=390486 audio=390527 video=9371 dropped=612 buffer=164500 software=true error=Media3 4003
+sample screenRemote t=154953 engine=Libmpv position=394277 audio=394283 video=9462 dropped=627 buffer=160709 software=true error=Media3 4003
+sample screenRemote t=158545 engine=Libmpv position=397984 audio=397996 video=9551 dropped=642 buffer=157002 software=true error=Media3 4003
+sample screenRemote t=162091 engine=Libmpv position=401400 audio=401402 video=9633 dropped=655 buffer=153586 software=true error=Media3 4003
+sample screenRemote t=165670 engine=Libmpv position=405024 audio=405050 video=9720 dropped=673 buffer=149962 software=true error=Media3 4003
+sample screenRemote t=169225 engine=Libmpv position=408565 audio=408564 video=9805 dropped=688 buffer=146421 software=true error=Media3 4003
+sample screenRemote t=172786 engine=Libmpv position=412188 audio=412219 video=9892 dropped=702 buffer=142798 software=true error=Media3 4003
+sample screenRemote t=176375 engine=Libmpv position=415647 audio=415663 video=9975 dropped=715 buffer=139339 software=true error=Media3 4003
+sample screenRemote t=179952 engine=Libmpv position=419313 audio=419355 video=10063 dropped=729 buffer=135673 software=true error=Media3 4003
+sample screenRemote t=183503 engine=Libmpv position=422895 audio=422887 video=10149 dropped=743 buffer=132091 software=true error=Media3 4003
+sample screenRemote t=187066 engine=Libmpv position=426311 audio=426334 video=10231 dropped=756 buffer=128675 software=true error=Media3 4003
+sample screenRemote t=190603 engine=Libmpv position=429893 audio=429898 video=10317 dropped=769 buffer=125093 software=true error=Media3 4003
+sample screenRemote t=194252 engine=Libmpv position=433392 audio=433439 video=10401 dropped=784 buffer=121594 software=true error=Media3 4003
+sample screenRemote t=197850 engine=Libmpv position=437265 audio=437296 video=10494 dropped=800 buffer=117721 software=true error=Media3 4003
+sample screenRemote t=201452 engine=Libmpv position=440847 audio=440878 video=10580 dropped=814 buffer=114139 software=true error=Media3 4003
+sample screenRemote t=205051 engine=Libmpv position=444388 audio=444395 video=10665 dropped=829 buffer=110598 software=true error=Media3 4003
+sample screenRemote t=208718 engine=Libmpv position=448180 audio=448167 video=10756 dropped=847 buffer=106806 software=true error=Media3 4003
+sample screenRemote t=212302 engine=Libmpv position=451763 audio=451769 video=10842 dropped=860 buffer=103223 software=true error=Media3 4003
+sample screenRemote t=215910 engine=Libmpv position=455304 audio=455305 video=10927 dropped=873 buffer=99682 software=true error=Media3 4003
+sample screenRemote t=219510 engine=Libmpv position=458844 audio=458847 video=11012 dropped=888 buffer=96142 software=true error=Media3 4003
+sample screenRemote t=223155 engine=Libmpv position=462551 audio=462598 video=11101 dropped=903 buffer=92435 software=true error=Media3 4003
+sample screenRemote t=226766 engine=Libmpv position=466092 audio=466127 video=11186 dropped=920 buffer=88894 software=true error=Media3 4003
+sample screenRemote t=230406 engine=Libmpv position=469674 audio=469671 video=11272 dropped=933 buffer=85312 software=true error=Media3 4003
+sample screenRemote t=234034 engine=Libmpv position=473257 audio=473299 video=11358 dropped=946 buffer=81729 software=true error=Media3 4003
+sample screenRemote t=237630 engine=Libmpv position=477006 audio=477058 video=11448 dropped=962 buffer=77980 software=true error=Media3 4003
+sample screenRemote t=241228 engine=Libmpv position=480505 audio=480498 video=11532 dropped=976 buffer=74481 software=true error=Media3 4003
+sample screenRemote t=244854 engine=Libmpv position=484212 audio=484233 video=11621 dropped=990 buffer=70774 software=true error=Media3 4003
+sample screenRemote t=248414 engine=Libmpv position=487671 audio=487688 video=11704 dropped=1004 buffer=67315 software=true error=Media3 4003
+sample screenRemote t=251952 engine=Libmpv position=491419 audio=491435 video=11793 dropped=1018 buffer=63567 software=true error=Media3 4003
+sample screenRemote t=255531 engine=Libmpv position=495001 audio=495008 video=11879 dropped=1037 buffer=59985 software=true error=Media3 4003
+sample screenRemote t=259134 engine=Libmpv position=498376 audio=498382 video=11960 dropped=1050 buffer=56610 software=true error=Media3 4003
+sample screenRemote t=262743 engine=Libmpv position=502000 audio=501991 video=12047 dropped=1065 buffer=52986 software=true error=Media3 4003
+sample screenRemote t=266287 engine=Libmpv position=505707 audio=505676 video=12136 dropped=1079 buffer=49279 software=true error=Media3 4003
+sample screenRemote t=269864 engine=Libmpv position=509330 audio=509301 video=12223 dropped=1093 buffer=45656 software=true error=Media3 4003
+sample screenRemote t=273450 engine=Libmpv position=512746 audio=512766 video=12305 dropped=1106 buffer=42240 software=true error=Media3 4003
+sample screenRemote t=277034 engine=Libmpv position=516288 audio=516299 video=12390 dropped=1119 buffer=38698 software=true error=Media3 4003
+sample screenRemote t=280638 engine=Libmpv position=520036 audio=520081 video=12480 dropped=1134 buffer=34950 software=true error=Media3 4003
+sample screenRemote t=284203 engine=Libmpv position=523578 audio=523601 video=12565 dropped=1148 buffer=31408 software=true error=Media3 4003
+sample screenRemote t=287805 engine=Libmpv position=527202 audio=527226 video=12652 dropped=1166 buffer=27784 software=true error=Media3 4003
+sample screenRemote t=291456 engine=Libmpv position=530701 audio=530707 video=12736 dropped=1180 buffer=24285 software=true error=Media3 4003
+sample screenRemote t=295018 engine=Libmpv position=534449 audio=534459 video=12826 dropped=1193 buffer=20537 software=true error=Media3 4003
+sample screenRemote t=298648 engine=Libmpv position=537908 audio=537911 video=12909 dropped=1208 buffer=17078 software=true error=Media3 4003
+sample screenRemote t=302224 engine=Libmpv position=541490 audio=541503 video=12995 dropped=1223 buffer=13496 software=true error=Media3 4003
+sample screenRemote t=305794 engine=Libmpv position=545238 audio=545207 video=13085 dropped=1239 buffer=9748 software=true error=Media3 4003
+sample screenRemote t=309356 engine=Libmpv position=548738 audio=548761 video=13169 dropped=1253 buffer=6248 software=true error=Media3 4003
+PASS screenRemote engine=Libmpv linked=true seek=247022 position=548738 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1365 switchMs=3596 avMs=11261 tookMs=309356
+--------- beginning of main
+sample screenRedirect t=370 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+sample screenRedirect t=3890 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin screenRedirect Media3 4003 • video/hevc hvc1.2.4.H150.90 1920×1080 • suporte 3
+linked screenRedirect t=7483
+sample screenRedirect t=7483 engine=Libmpv position=0 audio=-1 video=0 dropped=0 buffer=54487 software=true error=Media3 4003
+sample screenRedirect t=10265 engine=Libmpv position=247022 audio=246982 video=5928 dropped=0 buffer=48721 software=true error=Media3 4003
+sample screenRedirect t=13865 engine=Libmpv position=250521 audio=250555 video=6012 dropped=32 buffer=148710 software=true error=Media3 4003
+sample screenRedirect t=17527 engine=Libmpv position=253978 audio=253978 video=6095 dropped=56 buffer=222672 software=true error=Media3 4003
+sample screenRedirect t=21188 engine=Libmpv position=257894 audio=257901 video=6189 dropped=82 buffer=293422 software=true error=Media3 4003
+sample screenRedirect t=24784 engine=Libmpv position=261392 audio=261416 video=6273 dropped=96 buffer=293380 software=true error=Media3 4003
+sample screenRedirect t=28357 engine=Libmpv position=264933 audio=264938 video=6358 dropped=109 buffer=290053 software=true error=Media3 4003
+sample screenRedirect t=31971 engine=Libmpv position=268515 audio=268562 video=6444 dropped=123 buffer=286471 software=true error=Media3 4003
+sample screenRedirect t=35539 engine=Libmpv position=272224 audio=272230 video=6533 dropped=138 buffer=282762 software=true error=Media3 4003
+sample screenRedirect t=39157 engine=Libmpv position=275849 audio=275866 video=6620 dropped=152 buffer=279137 software=true error=Media3 4003
+sample screenRedirect t=42714 engine=Libmpv position=279181 audio=279192 video=6700 dropped=165 buffer=275805 software=true error=Media3 4003
+sample screenRedirect t=46312 engine=Libmpv position=282972 audio=282981 video=6791 dropped=185 buffer=272014 software=true error=Media3 4003
+sample screenRedirect t=49851 engine=Libmpv position=286304 audio=286350 video=6871 dropped=197 buffer=268682 software=true error=Media3 4003
+sample screenRedirect t=53468 engine=Libmpv position=290135 audio=290132 video=6963 dropped=213 buffer=264851 software=true error=Media3 4003
+sample screenRedirect t=57044 engine=Libmpv position=293551 audio=293599 video=7045 dropped=226 buffer=261435 software=true error=Media3 4003
+sample screenRedirect t=60642 engine=Libmpv position=297134 audio=297161 video=7131 dropped=240 buffer=257852 software=true error=Media3 4003
+sample screenRedirect t=64293 engine=Libmpv position=300800 audio=300784 video=7219 dropped=255 buffer=254186 software=true error=Media3 4003
+sample screenRedirect t=67997 engine=Libmpv position=304591 audio=304590 video=7310 dropped=269 buffer=250395 software=true error=Media3 4003
+sample screenRedirect t=71583 engine=Libmpv position=308256 audio=308228 video=7398 dropped=284 buffer=246730 software=true error=Media3 4003
+sample screenRedirect t=75203 engine=Libmpv position=311673 audio=311693 video=7480 dropped=300 buffer=243313 software=true error=Media3 4003
+sample screenRedirect t=78792 engine=Libmpv position=315380 audio=315399 video=7569 dropped=315 buffer=239606 software=true error=Media3 4003
+sample screenRedirect t=82412 engine=Libmpv position=319128 audio=319125 video=7659 dropped=329 buffer=235858 software=true error=Media3 4003
+sample screenRedirect t=85995 engine=Libmpv position=322669 audio=322673 video=7744 dropped=342 buffer=232317 software=true error=Media3 4003
+sample screenRedirect t=89569 engine=Libmpv position=326127 audio=326143 video=7827 dropped=355 buffer=228859 software=true error=Media3 4003
+sample screenRedirect t=93171 engine=Libmpv position=329710 audio=329714 video=7913 dropped=369 buffer=225276 software=true error=Media3 4003
+sample screenRedirect t=96731 engine=Libmpv position=333292 audio=333297 video=7999 dropped=382 buffer=221694 software=true error=Media3 4003
+sample screenRedirect t=100297 engine=Libmpv position=336916 audio=336933 video=8086 dropped=396 buffer=218070 software=true error=Media3 4003
+sample screenRedirect t=103933 engine=Libmpv position=340582 audio=340593 video=8174 dropped=413 buffer=214404 software=true error=Media3 4003
+sample screenRedirect t=107528 engine=Libmpv position=344039 audio=344065 video=8257 dropped=427 buffer=210947 software=true error=Media3 4003
+sample screenRedirect t=111108 engine=Libmpv position=347705 audio=347726 video=8345 dropped=442 buffer=207281 software=true error=Media3 4003
+sample screenRedirect t=114681 engine=Libmpv position=351163 audio=351190 video=8427 dropped=455 buffer=203823 software=true error=Media3 4003
+sample screenRedirect t=118305 engine=Libmpv position=354995 audio=354996 video=8519 dropped=470 buffer=199991 software=true error=Media3 4003
+sample screenRedirect t=121875 engine=Libmpv position=358411 audio=358430 video=8601 dropped=483 buffer=196575 software=true error=Media3 4003
+sample screenRedirect t=125439 engine=Libmpv position=361952 audio=361953 video=8686 dropped=497 buffer=193034 software=true error=Media3 4003
+sample screenRedirect t=129043 engine=Libmpv position=365450 audio=365478 video=8770 dropped=510 buffer=189536 software=true error=Media3 4003
+sample screenRedirect t=132583 engine=Libmpv position=369116 audio=369093 video=8858 dropped=525 buffer=185870 software=true error=Media3 4003
+sample screenRedirect t=136181 engine=Libmpv position=372782 audio=372784 video=8946 dropped=543 buffer=182204 software=true error=Media3 4003
+sample screenRedirect t=139760 engine=Libmpv position=376364 audio=376353 video=9032 dropped=557 buffer=178622 software=true error=Media3 4003
+sample screenRedirect t=143363 engine=Libmpv position=380030 audio=380025 video=9120 dropped=570 buffer=174956 software=true error=Media3 4003
+sample screenRedirect t=146947 engine=Libmpv position=383572 audio=383606 video=9205 dropped=584 buffer=171414 software=true error=Media3 4003
+sample screenRedirect t=150508 engine=Libmpv position=387070 audio=387078 video=9289 dropped=598 buffer=167916 software=true error=Media3 4003
+sample screenRedirect t=154092 engine=Libmpv position=390652 audio=390683 video=9375 dropped=612 buffer=164334 software=true error=Media3 4003
+sample screenRedirect t=157659 engine=Libmpv position=394193 audio=394189 video=9460 dropped=626 buffer=160793 software=true error=Media3 4003
+sample screenRedirect t=161211 engine=Libmpv position=397818 audio=397822 video=9547 dropped=640 buffer=157168 software=true error=Media3 4003
+sample screenRedirect t=164869 engine=Libmpv position=401483 audio=401508 video=9635 dropped=659 buffer=153503 software=true error=Media3 4003
+sample screenRedirect t=168526 engine=Libmpv position=405066 audio=405073 video=9721 dropped=675 buffer=149920 software=true error=Media3 4003
+sample screenRedirect t=172094 engine=Libmpv position=408772 audio=408780 video=9810 dropped=688 buffer=146214 software=true error=Media3 4003
+sample screenRedirect t=175721 engine=Libmpv position=412229 audio=412252 video=9893 dropped=700 buffer=142757 software=true error=Media3 4003
+sample screenRedirect t=179287 engine=Libmpv position=415772 audio=415797 video=9978 dropped=714 buffer=139214 software=true error=Media3 4003
+sample screenRedirect t=182865 engine=Libmpv position=419354 audio=419349 video=10064 dropped=728 buffer=135632 software=true error=Media3 4003
+sample screenRedirect t=186465 engine=Libmpv position=423020 audio=423049 video=10152 dropped=742 buffer=131966 software=true error=Media3 4003
+sample screenRedirect t=190030 engine=Libmpv position=426644 audio=426646 video=10239 dropped=758 buffer=128342 software=true error=Media3 4003
+sample screenRedirect t=193626 engine=Libmpv position=430101 audio=430112 video=10322 dropped=773 buffer=124885 software=true error=Media3 4003
+sample screenRedirect t=197249 engine=Libmpv position=433767 audio=433774 video=10410 dropped=789 buffer=121219 software=true error=Media3 4003
+sample screenRedirect t=200867 engine=Libmpv position=437558 audio=437601 video=10501 dropped=805 buffer=117428 software=true error=Media3 4003
+sample screenRedirect t=204481 engine=Libmpv position=441056 audio=441078 video=10585 dropped=818 buffer=113930 software=true error=Media3 4003
+sample screenRedirect t=208049 engine=Libmpv position=444638 audio=444641 video=10671 dropped=832 buffer=110348 software=true error=Media3 4003
+sample screenRedirect t=211686 engine=Libmpv position=448263 audio=448283 video=10758 dropped=848 buffer=106723 software=true error=Media3 4003
+sample screenRedirect t=215254 engine=Libmpv position=451887 audio=451884 video=10845 dropped=863 buffer=103099 software=true error=Media3 4003
+sample screenRedirect t=218837 engine=Libmpv position=455429 audio=455438 video=10930 dropped=877 buffer=99557 software=true error=Media3 4003
+sample screenRedirect t=222465 engine=Libmpv position=459094 audio=459086 video=11018 dropped=891 buffer=95892 software=true error=Media3 4003
+sample screenRedirect t=226047 engine=Libmpv position=462635 audio=462656 video=11103 dropped=911 buffer=92351 software=true error=Media3 4003
+sample screenRedirect t=229687 engine=Libmpv position=466217 audio=466195 video=11189 dropped=924 buffer=88769 software=true error=Media3 4003
+sample screenRedirect t=233237 engine=Libmpv position=469924 audio=469958 video=11278 dropped=938 buffer=85062 software=true error=Media3 4003
+sample screenRedirect t=236867 engine=Libmpv position=473507 audio=473518 video=11364 dropped=953 buffer=81479 software=true error=Media3 4003
+sample screenRedirect t=240456 engine=Libmpv position=477089 audio=477084 video=11450 dropped=967 buffer=77897 software=true error=Media3 4003
+sample screenRedirect t=244011 engine=Libmpv position=480546 audio=480524 video=11533 dropped=980 buffer=74440 software=true error=Media3 4003
+sample screenRedirect t=247585 engine=Libmpv position=484212 audio=484196 video=11621 dropped=994 buffer=70774 software=true error=Media3 4003
+sample screenRedirect t=251122 engine=Libmpv position=487712 audio=487712 video=11705 dropped=1007 buffer=67274 software=true error=Media3 4003
+sample screenRedirect t=254712 engine=Libmpv position=491210 audio=491237 video=11788 dropped=1020 buffer=63776 software=true error=Media3 4003
+sample screenRedirect t=258296 engine=Libmpv position=494835 audio=494862 video=11875 dropped=1037 buffer=60151 software=true error=Media3 4003
+sample screenRedirect t=261891 engine=Libmpv position=498376 audio=498375 video=11960 dropped=1050 buffer=56610 software=true error=Media3 4003
+sample screenRedirect t=265441 engine=Libmpv position=502082 audio=502122 video=12049 dropped=1065 buffer=52904 software=true error=Media3 4003
+sample screenRedirect t=269011 engine=Libmpv position=505582 audio=505584 video=12133 dropped=1078 buffer=49404 software=true error=Media3 4003
+sample screenRedirect t=272551 engine=Libmpv position=509039 audio=509055 video=12216 dropped=1091 buffer=45947 software=true error=Media3 4003
+sample screenRedirect t=276126 engine=Libmpv position=512829 audio=512844 video=12307 dropped=1105 buffer=42157 software=true error=Media3 4003
+sample screenRedirect t=279742 engine=Libmpv position=516328 audio=516345 video=12391 dropped=1119 buffer=38658 software=true error=Media3 4003
+sample screenRedirect t=283308 engine=Libmpv position=520036 audio=520036 video=12480 dropped=1133 buffer=34950 software=true error=Media3 4003
+sample screenRedirect t=286947 engine=Libmpv position=523620 audio=523654 video=12566 dropped=1150 buffer=31366 software=true error=Media3 4003
+sample screenRedirect t=290523 engine=Libmpv position=527161 audio=527189 video=12651 dropped=1163 buffer=27825 software=true error=Media3 4003
+sample screenRedirect t=294093 engine=Libmpv position=530701 audio=530679 video=12736 dropped=1176 buffer=24285 software=true error=Media3 4003
+sample screenRedirect t=297624 engine=Libmpv position=534324 audio=534329 video=12823 dropped=1190 buffer=20662 software=true error=Media3 4003
+sample screenRedirect t=301142 engine=Libmpv position=537783 audio=537807 video=12906 dropped=1203 buffer=17203 software=true error=Media3 4003
+sample screenRedirect t=304732 engine=Libmpv position=541156 audio=541166 video=12987 dropped=1217 buffer=13830 software=true error=Media3 4003
+sample screenRedirect t=308321 engine=Libmpv position=544781 audio=544803 video=13074 dropped=1231 buffer=10205 software=true error=Media3 4003
+sample screenRedirect t=311946 engine=Libmpv position=548363 audio=548393 video=13160 dropped=1245 buffer=6623 software=true error=Media3 4003
+PASS screenRedirect engine=Libmpv linked=true seek=247022 position=548363 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1865 switchMs=4964 avMs=13865 tookMs=311946
+--------- beginning of main
+p2p index=1 generation=2 rx=0 tx=0 exclusive=false verified=0 delivered=0
+sample screenTorrent t=288 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+sample screenTorrent t=3807 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin screenTorrent Media3 4003 • video/hevc hvc1.2.4.H150.90 1920×1080 • suporte 3
+linked screenTorrent t=7435
+sample screenTorrent t=7435 engine=Libmpv position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=false error=Media3 4003
+sample screenTorrent t=8694 engine=Libmpv position=247022 audio=246950 video=5928 dropped=0 buffer=78588 software=true error=Media3 4003
+sample screenTorrent t=12510 engine=Libmpv position=250563 audio=250583 video=6013 dropped=21 buffer=134289 software=true error=Media3 4003
+sample screenTorrent t=16075 engine=Libmpv position=254144 audio=254196 video=6099 dropped=50 buffer=187284 software=true error=Media3 4003
+sample screenTorrent t=19646 engine=Libmpv position=257685 audio=257706 video=6184 dropped=72 buffer=242965 software=true error=Media3 4003
+sample screenTorrent t=23289 engine=Libmpv position=261310 audio=261341 video=6271 dropped=93 buffer=293420 software=true error=Media3 4003
+sample screenTorrent t=26844 engine=Libmpv position=264851 audio=264917 video=6356 dropped=108 buffer=290135 software=true error=Media3 4003
+sample screenTorrent t=30430 engine=Libmpv position=268558 audio=268583 video=6445 dropped=124 buffer=286428 software=true error=Media3 4003
+sample screenTorrent t=34040 engine=Libmpv position=272140 audio=272155 video=6531 dropped=140 buffer=282846 software=true error=Media3 4003
+sample screenTorrent t=37692 engine=Libmpv position=275599 audio=275728 video=6618 dropped=156 buffer=279387 software=true error=Media3 4003
+sample screenTorrent t=41291 engine=Libmpv position=279514 audio=279516 video=6708 dropped=170 buffer=275472 software=true error=Media3 4003
+sample screenTorrent t=44858 engine=Libmpv position=283013 audio=283015 video=6792 dropped=188 buffer=271973 software=true error=Media3 4003
+sample screenTorrent t=48465 engine=Libmpv position=286554 audio=286579 video=6877 dropped=201 buffer=268432 software=true error=Media3 4003
+sample screenTorrent t=52029 engine=Libmpv position=290135 audio=290166 video=6963 dropped=215 buffer=264851 software=true error=Media3 4003
+sample screenTorrent t=55620 engine=Libmpv position=293719 audio=293698 video=7049 dropped=230 buffer=261267 software=true error=Media3 4003
+sample screenTorrent t=59175 engine=Libmpv position=297301 audio=297307 video=7135 dropped=244 buffer=257685 software=true error=Media3 4003
+sample screenTorrent t=62761 engine=Libmpv position=300925 audio=300927 video=7222 dropped=258 buffer=254061 software=true error=Media3 4003
+sample screenTorrent t=66340 engine=Libmpv position=304466 audio=304491 video=7307 dropped=271 buffer=250520 software=true error=Media3 4003
+sample screenTorrent t=69928 engine=Libmpv position=307965 audio=308019 video=7391 dropped=284 buffer=247021 software=true error=Media3 4003
+sample screenTorrent t=73492 engine=Libmpv position=311715 audio=311701 video=7481 dropped=304 buffer=243271 software=true error=Media3 4003
+sample screenTorrent t=77065 engine=Libmpv position=315214 audio=315249 video=7565 dropped=317 buffer=239772 software=true error=Media3 4003
+sample screenTorrent t=80642 engine=Libmpv position=318753 audio=318771 video=7650 dropped=332 buffer=236233 software=true error=Media3 4003
+sample screenTorrent t=84204 engine=Libmpv position=322378 audio=322388 video=7737 dropped=345 buffer=232608 software=true error=Media3 4003
+sample screenTorrent t=87837 engine=Libmpv position=325919 audio=325919 video=7822 dropped=357 buffer=229067 software=true error=Media3 4003
+sample screenTorrent t=91440 engine=Libmpv position=329460 audio=329467 video=7907 dropped=371 buffer=225526 software=true error=Media3 4003
+sample screenTorrent t=95035 engine=Libmpv position=333084 audio=333083 video=7994 dropped=384 buffer=221902 software=true error=Media3 4003
+sample screenTorrent t=98633 engine=Libmpv position=336666 audio=336692 video=8080 dropped=397 buffer=218320 software=true error=Media3 4003
+sample screenTorrent t=102272 engine=Libmpv position=340248 audio=340253 video=8166 dropped=411 buffer=214738 software=true error=Media3 4003
+sample screenTorrent t=105844 engine=Libmpv position=344080 audio=344108 video=8258 dropped=431 buffer=210906 software=true error=Media3 4003
+sample screenTorrent t=109414 engine=Libmpv position=347455 audio=347451 video=8339 dropped=444 buffer=207531 software=true error=Media3 4003
+sample screenTorrent t=112986 engine=Libmpv position=351038 audio=351051 video=8424 dropped=458 buffer=203948 software=true error=Media3 4003
+sample screenTorrent t=116602 engine=Libmpv position=354620 audio=354618 video=8510 dropped=471 buffer=200366 software=true error=Media3 4003
+sample screenTorrent t=120166 engine=Libmpv position=358369 audio=358399 video=8600 dropped=487 buffer=196617 software=true error=Media3 4003
+sample screenTorrent t=123726 engine=Libmpv position=361827 audio=361854 video=8683 dropped=499 buffer=193159 software=true error=Media3 4003
+sample screenTorrent t=127288 engine=Libmpv position=365450 audio=365475 video=8770 dropped=514 buffer=189536 software=true error=Media3 4003
+sample screenTorrent t=130864 engine=Libmpv position=368907 audio=368935 video=8854 dropped=527 buffer=186079 software=true error=Media3 4003
+sample screenTorrent t=134458 engine=Libmpv position=372490 audio=372489 video=8939 dropped=545 buffer=182496 software=true error=Media3 4003
+sample screenTorrent t=138018 engine=Libmpv position=376031 audio=376017 video=9024 dropped=559 buffer=178955 software=true error=Media3 4003
+sample screenTorrent t=141582 engine=Libmpv position=379823 audio=379840 video=9115 dropped=574 buffer=175163 software=true error=Media3 4003
+sample screenTorrent t=145153 engine=Libmpv position=383405 audio=383417 video=9201 dropped=587 buffer=171581 software=true error=Media3 4003
+sample screenTorrent t=148702 engine=Libmpv position=386945 audio=386948 video=9286 dropped=601 buffer=168041 software=true error=Media3 4003
+sample screenTorrent t=152290 engine=Libmpv position=390486 audio=390523 video=9371 dropped=616 buffer=164500 software=true error=Media3 4003
+sample screenTorrent t=155848 engine=Libmpv position=393984 audio=393990 video=9455 dropped=630 buffer=161002 software=true error=Media3 4003
+sample screenTorrent t=159425 engine=Libmpv position=397484 audio=397489 video=9539 dropped=642 buffer=157502 software=true error=Media3 4003
+sample screenTorrent t=163024 engine=Libmpv position=401233 audio=401252 video=9629 dropped=656 buffer=153753 software=true error=Media3 4003
+sample screenTorrent t=166590 engine=Libmpv position=404607 audio=404598 video=9710 dropped=674 buffer=150379 software=true error=Media3 4003
+sample screenTorrent t=170135 engine=Libmpv position=408190 audio=408212 video=9796 dropped=688 buffer=146796 software=true error=Media3 4003
+sample screenTorrent t=173757 engine=Libmpv position=411690 audio=411719 video=9880 dropped=700 buffer=143296 software=true error=Media3 4003
+sample screenTorrent t=177357 engine=Libmpv position=415563 audio=415571 video=9973 dropped=716 buffer=139423 software=true error=Media3 4003
+sample screenTorrent t=180917 engine=Libmpv position=419063 audio=419077 video=10057 dropped=730 buffer=135923 software=true error=Media3 4003
+sample screenTorrent t=184485 engine=Libmpv position=422561 audio=422612 video=10141 dropped=743 buffer=132425 software=true error=Media3 4003
+sample screenTorrent t=188035 engine=Libmpv position=425977 audio=426010 video=10223 dropped=756 buffer=129009 software=true error=Media3 4003
+sample screenTorrent t=191627 engine=Libmpv position=429851 audio=429859 video=10316 dropped=772 buffer=125135 software=true error=Media3 4003
+sample screenTorrent t=195165 engine=Libmpv position=433392 audio=433395 video=10401 dropped=791 buffer=121594 software=true error=Media3 4003
+sample screenTorrent t=198740 engine=Libmpv position=436890 audio=436879 video=10485 dropped=805 buffer=118096 software=true error=Media3 4003
+sample screenTorrent t=202324 engine=Libmpv position=440347 audio=440357 video=10568 dropped=818 buffer=114639 software=true error=Media3 4003
+sample screenTorrent t=205917 engine=Libmpv position=443888 audio=443938 video=10653 dropped=832 buffer=111098 software=true error=Media3 4003
+sample screenTorrent t=209475 engine=Libmpv position=447638 audio=447671 video=10743 dropped=845 buffer=107348 software=true error=Media3 4003
+sample screenTorrent t=213118 engine=Libmpv position=451221 audio=451231 video=10829 dropped=860 buffer=103765 software=true error=Media3 4003
+sample screenTorrent t=216689 engine=Libmpv position=454804 audio=454842 video=10915 dropped=873 buffer=100182 software=true error=Media3 4003
+sample screenTorrent t=220228 engine=Libmpv position=458260 audio=458315 video=10998 dropped=886 buffer=96726 software=true error=Media3 4003
+sample screenTorrent t=223767 engine=Libmpv position=461801 audio=461827 video=11083 dropped=898 buffer=93185 software=true error=Media3 4003
+sample screenTorrent t=227442 engine=Libmpv position=465467 audio=465483 video=11171 dropped=916 buffer=89519 software=true error=Media3 4003
+sample screenTorrent t=230990 engine=Libmpv position=469174 audio=469177 video=11260 dropped=931 buffer=85812 software=true error=Media3 4003
+sample screenTorrent t=234583 engine=Libmpv position=472674 audio=472674 video=11344 dropped=944 buffer=82312 software=true error=Media3 4003
+sample screenTorrent t=238107 engine=Libmpv position=476131 audio=476209 video=11429 dropped=959 buffer=78855 software=true error=Media3 4003
+sample screenTorrent t=241734 engine=Libmpv position=479798 audio=479805 video=11515 dropped=973 buffer=75188 software=true error=Media3 4003
+sample screenTorrent t=245317 engine=Libmpv position=483337 audio=483372 video=11600 dropped=988 buffer=71649 software=true error=Media3 4003
+sample screenTorrent t=248891 engine=Libmpv position=487128 audio=487121 video=11691 dropped=1003 buffer=67858 software=true error=Media3 4003
+sample screenTorrent t=252470 engine=Libmpv position=490585 audio=490589 video=11773 dropped=1014 buffer=64401 software=true error=Media3 4003
+sample screenTorrent t=256020 engine=Libmpv position=494169 audio=494211 video=11859 dropped=1032 buffer=60817 software=true error=Media3 4003
+sample screenTorrent t=259587 engine=Libmpv position=497709 audio=497713 video=11944 dropped=1046 buffer=57277 software=true error=Media3 4003
+sample screenTorrent t=263142 engine=Libmpv position=501207 audio=501215 video=12028 dropped=1060 buffer=53779 software=true error=Media3 4003
+sample screenTorrent t=266754 engine=Libmpv position=504916 audio=504929 video=12117 dropped=1074 buffer=50070 software=true error=Media3 4003
+sample screenTorrent t=270316 engine=Libmpv position=508498 audio=508511 video=12203 dropped=1087 buffer=46488 software=true error=Media3 4003
+sample screenTorrent t=273968 engine=Libmpv position=512164 audio=512174 video=12291 dropped=1101 buffer=42822 software=true error=Media3 4003
+sample screenTorrent t=277570 engine=Libmpv position=515579 audio=515583 video=12373 dropped=1113 buffer=39407 software=true error=Media3 4003
+sample screenTorrent t=281156 engine=Libmpv position=519371 audio=519386 video=12464 dropped=1127 buffer=35615 software=true error=Media3 4003
+sample screenTorrent t=284722 engine=Libmpv position=522953 audio=522940 video=12550 dropped=1140 buffer=32033 software=true error=Media3 4003
+sample screenTorrent t=288287 engine=Libmpv position=526286 audio=526286 video=12630 dropped=1158 buffer=28700 software=true error=Media3 4003
+sample screenTorrent t=291875 engine=Libmpv position=530076 audio=530056 video=12721 dropped=1173 buffer=24910 software=true error=Media3 4003
+sample screenTorrent t=295444 engine=Libmpv position=533534 audio=533534 video=12804 dropped=1186 buffer=21452 software=true error=Media3 4003
+sample screenTorrent t=299016 engine=Libmpv position=537199 audio=537228 video=12892 dropped=1200 buffer=17787 software=true error=Media3 4003
+sample screenTorrent t=302586 engine=Libmpv position=540698 audio=540699 video=12976 dropped=1213 buffer=14288 software=true error=Media3 4003
+sample screenTorrent t=306142 engine=Libmpv position=544197 audio=544207 video=13060 dropped=1226 buffer=10789 software=true error=Media3 4003
+sample screenTorrent t=309686 engine=Libmpv position=547822 audio=547822 video=13147 dropped=1240 buffer=7164 software=true error=Media3 4003
+PASS screenTorrent engine=Libmpv linked=true seek=247022 position=547822 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=401 switchMs=5662 avMs=12510 tookMs=309686
+--------- beginning of main
+sample tierRemote t=374 engine=ExoPlayer position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin tierRemote Media3 4003 • video/hevc hvc1.2.4.L150.90 1920×1080 • suporte 3
+linked tierRemote t=3969
+sample tierRemote t=3969 engine=Libmpv position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=false error=Media3 4003
+sample tierRemote t=5507 engine=Libmpv position=82 audio=155 video=2 dropped=0 buffer=75394 software=true error=Media3 4003
+sample tierRemote t=9127 engine=Libmpv position=3457 audio=3514 video=83 dropped=36 buffer=154793 software=true error=Media3 4003
+sample tierRemote t=10710 engine=Libmpv position=247938 audio=247882 video=5950 dropped=0 buffer=11602 software=true error=Media3 4003
+sample tierRemote t=14370 engine=Libmpv position=251313 audio=251495 video=6031 dropped=50 buffer=87715 software=true error=Media3 4003
+PASS tierRemote engine=Libmpv linked=true seek=247938 position=251313 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=827 switchMs=2715 avMs=9127 tookMs=14370
+--------- beginning of main
+sample tierSaved t=373 engine=ExoPlayer position=251313 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin tierSaved Media3 4003 • video/hevc hvc1.2.4.L150.90 1920×1080 • suporte 3
+linked tierSaved t=4099
+sample tierSaved t=4099 engine=Libmpv position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=false error=Media3 4003
+sample tierSaved t=7642 engine=Libmpv position=251313 audio=-1 video=6031 dropped=0 buffer=36782 software=true error=Media3 4003
+sample tierSaved t=8164 engine=Libmpv position=251313 audio=251253 video=6031 dropped=0 buffer=68217 software=true error=Media3 4003
+sample tierSaved t=11753 engine=Libmpv position=254936 audio=254932 video=6118 dropped=27 buffer=161106 software=true error=Media3 4003
+sample tierSaved t=15344 engine=Libmpv position=258560 audio=258605 video=6205 dropped=62 buffer=251263 software=true error=Media3 4003
+sample tierSaved t=18918 engine=Libmpv position=262142 audio=262165 video=6291 dropped=85 buffer=293377 software=true error=Media3 4003
+sample tierSaved t=22546 engine=Libmpv position=265767 audio=265763 video=6378 dropped=101 buffer=293421 software=true error=Media3 4003
+sample tierSaved t=26105 engine=Libmpv position=269224 audio=269240 video=6461 dropped=115 buffer=293420 software=true error=Media3 4003
+sample tierSaved t=29658 engine=Libmpv position=272974 audio=272940 video=6551 dropped=132 buffer=293446 software=true error=Media3 4003
+sample tierSaved t=33250 engine=Libmpv position=276514 audio=276542 video=6636 dropped=145 buffer=293448 software=true error=Media3 4003
+sample tierSaved t=36848 engine=Libmpv position=279889 audio=279900 video=6717 dropped=160 buffer=293507 software=true error=Media3 4003
+sample tierSaved t=40452 engine=Libmpv position=283597 audio=283617 video=6806 dropped=175 buffer=293405 software=true error=Media3 4003
+sample tierSaved t=43996 engine=Libmpv position=287262 audio=287279 video=6894 dropped=195 buffer=293452 software=true error=Media3 4003
+sample tierSaved t=47607 engine=Libmpv position=290719 audio=290728 video=6977 dropped=209 buffer=293408 software=true error=Media3 4003
+sample tierSaved t=51208 engine=Libmpv position=294385 audio=294406 video=7065 dropped=223 buffer=293411 software=true error=Media3 4003
+sample tierSaved t=54820 engine=Libmpv position=297884 audio=297907 video=7149 dropped=237 buffer=293411 software=true error=Media3 4003
+sample tierSaved t=58385 engine=Libmpv position=301467 audio=301475 video=7235 dropped=251 buffer=293369 software=true error=Media3 4003
+sample tierSaved t=62023 engine=Libmpv position=305091 audio=305094 video=7322 dropped=264 buffer=293415 software=true error=Media3 4003
+sample tierSaved t=65557 engine=Libmpv position=308756 audio=308769 video=7410 dropped=282 buffer=293504 software=true error=Media3 4003
+sample tierSaved t=69154 engine=Libmpv position=312255 audio=312255 video=7494 dropped=297 buffer=293461 software=true error=Media3 4003
+sample tierSaved t=72772 engine=Libmpv position=315921 audio=315927 video=7582 dropped=310 buffer=293550 software=true error=Media3 4003
+PASS tierSaved engine=Libmpv linked=true seek=251313 position=315921 missing=0 stalls=0 crossed=false target=251313 reason=Media3 4003 errorMs=882 switchMs=3096 avMs=11753 tookMs=72772
+--------- beginning of main
+p2p index=1 generation=2 rx=0 tx=0 exclusive=false verified=0 delivered=0
+sample tierTorrent t=331 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+sample tierTorrent t=3840 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin tierTorrent Media3 4003 • video/hevc hvc1.2.4.L150.90 1920×1080 • suporte 3
+linked tierTorrent t=7386
+sample tierTorrent t=7386 engine=Libmpv position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=false error=Media3 4003
+sample tierTorrent t=9973 engine=Libmpv position=247022 audio=246711 video=5928 dropped=0 buffer=86844 software=true error=Media3 4003
+sample tierTorrent t=13601 engine=Libmpv position=250563 audio=250570 video=6013 dropped=27 buffer=130129 software=true error=Media3 4003
+sample tierTorrent t=17232 engine=Libmpv position=254061 audio=254067 video=6097 dropped=52 buffer=183271 software=true error=Media3 4003
+sample tierTorrent t=20947 engine=Libmpv position=257853 audio=257895 video=6188 dropped=81 buffer=260802 software=true error=Media3 4003
+sample tierTorrent t=24519 engine=Libmpv position=261392 audio=261461 video=6273 dropped=105 buffer=293423 software=true error=Media3 4003
+sample tierTorrent t=28103 engine=Libmpv position=265142 audio=265161 video=6363 dropped=129 buffer=293449 software=true error=Media3 4003
+sample tierTorrent t=31697 engine=Libmpv position=268724 audio=268725 video=6449 dropped=152 buffer=293408 software=true error=Media3 4003
+sample tierTorrent t=35253 engine=Libmpv position=272306 audio=272346 video=6535 dropped=175 buffer=293496 software=true error=Media3 4003
+sample tierTorrent t=38881 engine=Libmpv position=275724 audio=275725 video=6617 dropped=197 buffer=293491 software=true error=Media3 4003
+sample tierTorrent t=42488 engine=Libmpv position=279306 audio=279332 video=6703 dropped=218 buffer=293450 software=true error=Media3 4003
+sample tierTorrent t=46099 engine=Libmpv position=283097 audio=283142 video=6794 dropped=249 buffer=293435 software=true error=Media3 4003
+sample tierTorrent t=49673 engine=Libmpv position=286762 audio=286757 video=6882 dropped=272 buffer=293376 software=true error=Media3 4003
+sample tierTorrent t=53277 engine=Libmpv position=290385 audio=290409 video=6969 dropped=296 buffer=293379 software=true error=Media3 4003
+sample tierTorrent t=56856 engine=Libmpv position=293844 audio=293830 video=7052 dropped=318 buffer=293440 software=true error=Media3 4003
+sample tierTorrent t=60415 engine=Libmpv position=297342 audio=297363 video=7136 dropped=334 buffer=293377 software=true error=Media3 4003
+sample tierTorrent t=64043 engine=Libmpv position=301008 audio=301033 video=7224 dropped=347 buffer=293444 software=true error=Media3 4003
+sample tierTorrent t=67649 engine=Libmpv position=304674 audio=304685 video=7312 dropped=362 buffer=293448 software=true error=Media3 4003
+sample tierTorrent t=71198 engine=Libmpv position=308215 audio=308246 video=7397 dropped=376 buffer=293512 software=true error=Media3 4003
+sample tierTorrent t=74791 engine=Libmpv position=311798 audio=311838 video=7483 dropped=395 buffer=293534 software=true error=Media3 4003
+sample tierTorrent t=78409 engine=Libmpv position=315380 audio=315396 video=7569 dropped=410 buffer=293408 software=true error=Media3 4003
+sample tierTorrent t=81970 engine=Libmpv position=318878 audio=318913 video=7653 dropped=424 buffer=293409 software=true error=Media3 4003
+sample tierTorrent t=85585 engine=Libmpv position=322462 audio=322455 video=7739 dropped=438 buffer=293324 software=true error=Media3 4003
+sample tierTorrent t=89163 engine=Libmpv position=326086 audio=326144 video=7826 dropped=452 buffer=293412 software=true error=Media3 4003
+sample tierTorrent t=92713 engine=Libmpv position=329626 audio=329639 video=7911 dropped=467 buffer=293413 software=true error=Media3 4003
+sample tierTorrent t=96274 engine=Libmpv position=333375 audio=333357 video=8001 dropped=482 buffer=293376 software=true error=Media3 4003
+sample tierTorrent t=99851 engine=Libmpv position=336916 audio=336928 video=8086 dropped=496 buffer=293419 software=true error=Media3 4003
+sample tierTorrent t=103459 engine=Libmpv position=340539 audio=340526 video=8173 dropped=513 buffer=293423 software=true error=Media3 4003
+sample tierTorrent t=107031 engine=Libmpv position=343955 audio=343967 video=8255 dropped=526 buffer=293548 software=true error=Media3 4003
+sample tierTorrent t=110653 engine=Libmpv position=347746 audio=347750 video=8346 dropped=541 buffer=293533 software=true error=Media3 4003
+sample tierTorrent t=114261 engine=Libmpv position=351205 audio=351271 video=8429 dropped=556 buffer=293445 software=true error=Media3 4003
+sample tierTorrent t=117847 engine=Libmpv position=354745 audio=354772 video=8514 dropped=571 buffer=293403 software=true error=Media3 4003
+sample tierTorrent t=121416 engine=Libmpv position=358494 audio=358484 video=8604 dropped=586 buffer=293281 software=true error=Media3 4003
+sample tierTorrent t=125025 engine=Libmpv position=361952 audio=361970 video=8687 dropped=600 buffer=293407 software=true error=Media3 4003
+sample tierTorrent t=128619 engine=Libmpv position=365616 audio=365625 video=8775 dropped=614 buffer=293434 software=true error=Media3 4003
+sample tierTorrent t=132170 engine=Libmpv position=368991 audio=369012 video=8856 dropped=628 buffer=293451 software=true error=Media3 4003
+sample tierTorrent t=135765 engine=Libmpv position=372865 audio=372889 video=8949 dropped=648 buffer=293417 software=true error=Media3 4003
+sample tierTorrent t=139319 engine=Libmpv position=376364 audio=376345 video=9033 dropped=663 buffer=293416 software=true error=Media3 4003
+sample tierTorrent t=142892 engine=Libmpv position=379947 audio=379930 video=9119 dropped=678 buffer=293545 software=true error=Media3 4003
+sample tierTorrent t=146427 engine=Libmpv position=383447 audio=383466 video=9203 dropped=692 buffer=293501 software=true error=Media3 4003
+sample tierTorrent t=150021 engine=Libmpv position=386904 audio=386906 video=9286 dropped=707 buffer=293372 software=true error=Media3 4003
+sample tierTorrent t=153633 engine=Libmpv position=390736 audio=390757 video=9378 dropped=722 buffer=293380 software=true error=Media3 4003
+sample tierTorrent t=157173 engine=Libmpv position=394318 audio=394305 video=9464 dropped=735 buffer=293425 software=true error=Media3 4003
+sample tierTorrent t=160808 engine=Libmpv position=397943 audio=397939 video=9551 dropped=750 buffer=293405 software=true error=Media3 4003
+sample tierTorrent t=164425 engine=Libmpv position=401525 audio=401520 video=9636 dropped=769 buffer=293322 software=true error=Media3 4003
+sample tierTorrent t=168035 engine=Libmpv position=405024 audio=405049 video=9720 dropped=783 buffer=293450 software=true error=Media3 4003
+sample tierTorrent t=171585 engine=Libmpv position=408522 audio=408521 video=9804 dropped=797 buffer=293408 software=true error=Media3 4003
+sample tierTorrent t=175185 engine=Libmpv position=412272 audio=412273 video=9894 dropped=812 buffer=293498 software=true error=Media3 4003
+sample tierTorrent t=178793 engine=Libmpv position=415854 audio=415837 video=9980 dropped=827 buffer=293500 software=true error=Media3 4003
+sample tierTorrent t=182379 engine=Libmpv position=419395 audio=419380 video=10065 dropped=841 buffer=293415 software=true error=Media3 4003
+sample tierTorrent t=185969 engine=Libmpv position=422936 audio=422922 video=10150 dropped=855 buffer=293372 software=true error=Media3 4003
+sample tierTorrent t=189559 engine=Libmpv position=426644 audio=426669 video=10239 dropped=869 buffer=293334 software=true error=Media3 4003
+sample tierTorrent t=193101 engine=Libmpv position=430226 audio=430212 video=10325 dropped=884 buffer=293421 software=true error=Media3 4003
+sample tierTorrent t=196707 engine=Libmpv position=433683 audio=433689 video=10408 dropped=903 buffer=293420 software=true error=Media3 4003
+sample tierTorrent t=200298 engine=Libmpv position=437140 audio=437257 video=10492 dropped=917 buffer=293462 software=true error=Media3 4003
+sample tierTorrent t=203856 engine=Libmpv position=440681 audio=440729 video=10576 dropped=929 buffer=293462 software=true error=Media3 4003
+sample tierTorrent t=207431 engine=Libmpv position=444556 audio=444559 video=10669 dropped=945 buffer=293406 software=true error=Media3 4003
+sample tierTorrent t=211100 engine=Libmpv position=448138 audio=448166 video=10755 dropped=959 buffer=293450 software=true error=Media3 4003
+sample tierTorrent t=214667 engine=Libmpv position=451763 audio=451775 video=10842 dropped=973 buffer=293537 software=true error=Media3 4003
+sample tierTorrent t=218238 engine=Libmpv position=455344 audio=455345 video=10928 dropped=986 buffer=293412 software=true error=Media3 4003
+sample tierTorrent t=221798 engine=Libmpv position=458885 audio=458918 video=11013 dropped=1001 buffer=293370 software=true error=Media3 4003
+sample tierTorrent t=225376 engine=Libmpv position=462426 audio=462424 video=11098 dropped=1019 buffer=293328 software=true error=Media3 4003
+sample tierTorrent t=228926 engine=Libmpv position=465967 audio=465964 video=11183 dropped=1033 buffer=293413 software=true error=Media3 4003
+sample tierTorrent t=232507 engine=Libmpv position=469424 audio=469447 video=11266 dropped=1047 buffer=293391 software=true error=Media3 4003
+sample tierTorrent t=236069 engine=Libmpv position=472965 audio=472998 video=11351 dropped=1063 buffer=293455 software=true error=Media3 4003
+sample tierTorrent t=239653 engine=Libmpv position=476714 audio=476717 video=11441 dropped=1077 buffer=293418 software=true error=Media3 4003
+sample tierTorrent t=243217 engine=Libmpv position=480296 audio=480349 video=11527 dropped=1092 buffer=293463 software=true error=Media3 4003
+sample tierTorrent t=246786 engine=Libmpv position=483837 audio=483859 video=11612 dropped=1108 buffer=293591 software=true error=Media3 4003
+sample tierTorrent t=250383 engine=Libmpv position=487378 audio=487387 video=11697 dropped=1122 buffer=293549 software=true error=Media3 4003
+sample tierTorrent t=253949 engine=Libmpv position=491044 audio=491050 video=11785 dropped=1137 buffer=293424 software=true error=Media3 4003
+sample tierTorrent t=257487 engine=Libmpv position=494544 audio=494569 video=11869 dropped=1154 buffer=293380 software=true error=Media3 4003
+sample tierTorrent t=261164 engine=Libmpv position=498209 audio=498180 video=11957 dropped=1170 buffer=293363 software=true error=Media3 4003
+sample tierTorrent t=264711 engine=Libmpv position=501582 audio=501596 video=12038 dropped=1183 buffer=293446 software=true error=Media3 4003
+sample tierTorrent t=268275 engine=Libmpv position=505166 audio=505185 video=12124 dropped=1197 buffer=293425 software=true error=Media3 4003
+sample tierTorrent t=271929 engine=Libmpv position=508830 audio=508846 video=12212 dropped=1212 buffer=293409 software=true error=Media3 4003
+sample tierTorrent t=275450 engine=Libmpv position=512454 audio=512483 video=12299 dropped=1225 buffer=293454 software=true error=Media3 4003
+sample tierTorrent t=278985 engine=Libmpv position=515829 audio=515837 video=12380 dropped=1238 buffer=293493 software=true error=Media3 4003
+sample tierTorrent t=282557 engine=Libmpv position=519496 audio=519499 video=12468 dropped=1253 buffer=293410 software=true error=Media3 4003
+sample tierTorrent t=286107 engine=Libmpv position=523036 audio=523042 video=12553 dropped=1271 buffer=293368 software=true error=Media3 4003
+sample tierTorrent t=289688 engine=Libmpv position=526577 audio=526590 video=12638 dropped=1285 buffer=293347 software=true error=Media3 4003
+sample tierTorrent t=293279 engine=Libmpv position=530160 audio=530189 video=12724 dropped=1299 buffer=293455 software=true error=Media3 4003
+sample tierTorrent t=296831 engine=Libmpv position=533867 audio=533889 video=12813 dropped=1316 buffer=293417 software=true error=Media3 4003
+sample tierTorrent t=300433 engine=Libmpv position=537408 audio=537393 video=12898 dropped=1330 buffer=293375 software=true error=Media3 4003
+sample tierTorrent t=304046 engine=Libmpv position=540948 audio=540957 video=12983 dropped=1343 buffer=293462 software=true error=Media3 4003
+sample tierTorrent t=307647 engine=Libmpv position=544738 audio=544763 video=13074 dropped=1358 buffer=293490 software=true error=Media3 4003
+sample tierTorrent t=311265 engine=Libmpv position=548155 audio=548148 video=13156 dropped=1372 buffer=293423 software=true error=Media3 4003
+PASS tierTorrent engine=Libmpv linked=true seek=247022 position=548155 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=471 switchMs=5619 avMs=13601 tookMs=311265
+--------- beginning of main
+sample tierRedirect t=384 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+sample tierRedirect t=3895 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin tierRedirect Media3 4003 • video/hevc hvc1.2.4.L150.90 1920×1080 • suporte 3
+linked tierRedirect t=7452
+sample tierRedirect t=7452 engine=Libmpv position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=false error=Media3 4003
+sample tierRedirect t=11000 engine=Libmpv position=247000 audio=-1 video=5928 dropped=0 buffer=38929 software=true error=Media3 4003
+sample tierRedirect t=11254 engine=Libmpv position=247189 audio=247180 video=5932 dropped=0 buffer=54847 software=true error=Media3 4003
+sample tierRedirect t=14864 engine=Libmpv position=250646 audio=250678 video=6015 dropped=33 buffer=125204 software=true error=Media3 4003
+sample tierRedirect t=18478 engine=Libmpv position=254269 audio=254318 video=6102 dropped=57 buffer=196653 software=true error=Media3 4003
+sample tierRedirect t=22082 engine=Libmpv position=257853 audio=257899 video=6188 dropped=82 buffer=273965 software=true error=Media3 4003
+sample tierRedirect t=25670 engine=Libmpv position=261560 audio=261583 video=6277 dropped=106 buffer=293340 software=true error=Media3 4003
+sample tierRedirect t=29318 engine=Libmpv position=265183 audio=265197 video=6364 dropped=122 buffer=293408 software=true error=Media3 4003
+sample tierRedirect t=32940 engine=Libmpv position=268849 audio=268889 video=6452 dropped=136 buffer=293454 software=true error=Media3 4003
+sample tierRedirect t=36519 engine=Libmpv position=272265 audio=272258 video=6534 dropped=150 buffer=293537 software=true error=Media3 4003
+sample tierRedirect t=40158 engine=Libmpv position=275849 audio=275878 video=6620 dropped=165 buffer=293558 software=true error=Media3 4003
+sample tierRedirect t=43786 engine=Libmpv position=279639 audio=279649 video=6711 dropped=183 buffer=293459 software=true error=Media3 4003
+sample tierRedirect t=47360 engine=Libmpv position=283013 audio=283068 video=6792 dropped=198 buffer=293413 software=true error=Media3 4003
+sample tierRedirect t=50942 engine=Libmpv position=286887 audio=286893 video=6885 dropped=215 buffer=293293 software=true error=Media3 4003
+sample tierRedirect t=54529 engine=Libmpv position=290428 audio=290430 video=6970 dropped=228 buffer=293379 software=true error=Media3 4003
+sample tierRedirect t=58086 engine=Libmpv position=293969 audio=293977 video=7055 dropped=244 buffer=293422 software=true error=Media3 4003
+sample tierRedirect t=61742 engine=Libmpv position=297426 audio=297463 video=7138 dropped=257 buffer=293378 software=true error=Media3 4003
+sample tierRedirect t=65296 engine=Libmpv position=301008 audio=301047 video=7224 dropped=271 buffer=293466 software=true error=Media3 4003
+sample tierRedirect t=68893 engine=Libmpv position=304716 audio=304740 video=7313 dropped=288 buffer=293406 software=true error=Media3 4003
+sample tierRedirect t=72455 engine=Libmpv position=308381 audio=308390 video=7401 dropped=302 buffer=293410 software=true error=Media3 4003
+sample tierRedirect t=76038 engine=Libmpv position=311715 audio=311756 video=7481 dropped=318 buffer=293489 software=true error=Media3 4003
+sample tierRedirect t=79621 engine=Libmpv position=315546 audio=315548 video=7573 dropped=336 buffer=293413 software=true error=Media3 4003
+sample tierRedirect t=83193 engine=Libmpv position=319046 audio=319066 video=7657 dropped=350 buffer=293369 software=true error=Media3 4003
+sample tierRedirect t=86803 engine=Libmpv position=322587 audio=322592 video=7742 dropped=363 buffer=293369 software=true error=Media3 4003
+sample tierRedirect t=90420 engine=Libmpv position=326127 audio=326173 video=7827 dropped=378 buffer=293413 software=true error=Media3 4003
+sample tierRedirect t=94004 engine=Libmpv position=329710 audio=329723 video=7913 dropped=394 buffer=293457 software=true error=Media3 4003
+sample tierRedirect t=97550 engine=Libmpv position=333334 audio=333376 video=8000 dropped=407 buffer=293374 software=true error=Media3 4003
+sample tierRedirect t=101111 engine=Libmpv position=336873 audio=336929 video=8085 dropped=422 buffer=293462 software=true error=Media3 4003
+sample tierRedirect t=104702 engine=Libmpv position=340539 audio=340550 video=8173 dropped=444 buffer=293423 software=true error=Media3 4003
+sample tierRedirect t=108278 engine=Libmpv position=344039 audio=344050 video=8257 dropped=459 buffer=293485 software=true error=Media3 4003
+sample tierRedirect t=111867 engine=Libmpv position=347830 audio=347815 video=8348 dropped=475 buffer=293492 software=true error=Media3 4003
+sample tierRedirect t=115392 engine=Libmpv position=351121 audio=351114 video=8427 dropped=490 buffer=293443 software=true error=Media3 4003
+sample tierRedirect t=118973 engine=Libmpv position=354912 audio=354935 video=8518 dropped=505 buffer=293364 software=true error=Media3 4003
+sample tierRedirect t=122546 engine=Libmpv position=358411 audio=358434 video=8602 dropped=519 buffer=293364 software=true error=Media3 4003
+sample tierRedirect t=126208 engine=Libmpv position=362077 audio=362083 video=8690 dropped=537 buffer=293410 software=true error=Media3 4003
+sample tierRedirect t=129753 engine=Libmpv position=365659 audio=365656 video=8776 dropped=552 buffer=293455 software=true error=Media3 4003
+sample tierRedirect t=133318 engine=Libmpv position=369032 audio=369033 video=8857 dropped=567 buffer=293410 software=true error=Media3 4003
+sample tierRedirect t=136929 engine=Libmpv position=372698 audio=372686 video=8945 dropped=587 buffer=293413 software=true error=Media3 4003
+sample tierRedirect t=140522 engine=Libmpv position=376281 audio=376300 video=9031 dropped=601 buffer=293499 software=true error=Media3 4003
+sample tierRedirect t=144147 engine=Libmpv position=380072 audio=380065 video=9122 dropped=616 buffer=293548 software=true error=Media3 4003
+sample tierRedirect t=147767 engine=Libmpv position=383488 audio=383509 video=9204 dropped=629 buffer=293460 software=true error=Media3 4003
+sample tierRedirect t=151336 engine=Libmpv position=387154 audio=387200 video=9292 dropped=643 buffer=293421 software=true error=Media3 4003
+sample tierRedirect t=154932 engine=Libmpv position=390611 audio=390608 video=9375 dropped=656 buffer=293335 software=true error=Media3 4003
+sample tierRedirect t=158551 engine=Libmpv position=394443 audio=394454 video=9467 dropped=674 buffer=293321 software=true error=Media3 4003
+sample tierRedirect t=162098 engine=Libmpv position=397900 audio=397885 video=9550 dropped=690 buffer=293384 software=true error=Media3 4003
+sample tierRedirect t=165693 engine=Libmpv position=401317 audio=401394 video=9631 dropped=707 buffer=293466 software=true error=Media3 4003
+sample tierRedirect t=169280 engine=Libmpv position=405024 audio=405042 video=9720 dropped=724 buffer=293407 software=true error=Media3 4003
+sample tierRedirect t=172901 engine=Libmpv position=408815 audio=408786 video=9811 dropped=740 buffer=293456 software=true error=Media3 4003
+sample tierRedirect t=176476 engine=Libmpv position=412272 audio=412298 video=9895 dropped=754 buffer=293498 software=true error=Media3 4003
+sample tierRedirect t=180103 engine=Libmpv position=415854 audio=415926 video=9980 dropped=770 buffer=293500 software=true error=Media3 4003
+sample tierRedirect t=183635 engine=Libmpv position=419563 audio=419568 video=10069 dropped=786 buffer=293417 software=true error=Media3 4003
+sample tierRedirect t=187204 engine=Libmpv position=423103 audio=423138 video=10154 dropped=799 buffer=293419 software=true error=Media3 4003
+sample tierRedirect t=190758 engine=Libmpv position=426686 audio=426708 video=10240 dropped=815 buffer=293292 software=true error=Media3 4003
+sample tierRedirect t=194347 engine=Libmpv position=429976 audio=430002 video=10319 dropped=831 buffer=293394 software=true error=Media3 4003
+sample tierRedirect t=197902 engine=Libmpv position=433767 audio=433785 video=10410 dropped=851 buffer=293464 software=true error=Media3 4003
+sample tierRedirect t=201480 engine=Libmpv position=437349 audio=437344 video=10496 dropped=868 buffer=293381 software=true error=Media3 4003
+sample tierRedirect t=205131 engine=Libmpv position=440931 audio=440926 video=10582 dropped=883 buffer=293447 software=true error=Media3 4003
+sample tierRedirect t=208738 engine=Libmpv position=444472 audio=444485 video=10667 dropped=898 buffer=293447 software=true error=Media3 4003
+sample tierRedirect t=212369 engine=Libmpv position=448305 audio=448321 video=10759 dropped=914 buffer=293454 software=true error=Media3 4003
+sample tierRedirect t=215950 engine=Libmpv position=451763 audio=451758 video=10842 dropped=929 buffer=293537 software=true error=Media3 4003
+sample tierRedirect t=219566 engine=Libmpv position=455429 audio=455445 video=10930 dropped=944 buffer=293498 software=true error=Media3 4003
+sample tierRedirect t=223138 engine=Libmpv position=458844 audio=458869 video=11012 dropped=958 buffer=293326 software=true error=Media3 4003
+sample tierRedirect t=226778 engine=Libmpv position=462510 audio=462498 video=11100 dropped=979 buffer=293286 software=true error=Media3 4003
+sample tierRedirect t=230357 engine=Libmpv position=466133 audio=466122 video=11187 dropped=994 buffer=293375 software=true error=Media3 4003
+sample tierRedirect t=233942 engine=Libmpv position=469924 audio=469906 video=11278 dropped=1010 buffer=293382 software=true error=Media3 4003
+sample tierRedirect t=237553 engine=Libmpv position=473382 audio=473419 video=11361 dropped=1025 buffer=293422 software=true error=Media3 4003
+sample tierRedirect t=241115 engine=Libmpv position=476839 audio=476835 video=11444 dropped=1039 buffer=293421 software=true error=Media3 4003
+sample tierRedirect t=244678 engine=Libmpv position=480462 audio=480496 video=11531 dropped=1054 buffer=293468 software=true error=Media3 4003
+sample tierRedirect t=248263 engine=Libmpv position=484003 audio=484018 video=11616 dropped=1069 buffer=293575 software=true error=Media3 4003
+sample tierRedirect t=251834 engine=Libmpv position=487587 audio=487575 video=11702 dropped=1084 buffer=293447 software=true error=Media3 4003
+sample tierRedirect t=255448 engine=Libmpv position=491003 audio=491049 video=11784 dropped=1098 buffer=293380 software=true error=Media3 4003
+sample tierRedirect t=259034 engine=Libmpv position=494751 audio=494790 video=11874 dropped=1118 buffer=293365 software=true error=Media3 4003
+sample tierRedirect t=262580 engine=Libmpv position=498292 audio=498310 video=11959 dropped=1131 buffer=293408 software=true error=Media3 4003
+sample tierRedirect t=266165 engine=Libmpv position=501957 audio=501964 video=12047 dropped=1147 buffer=293413 software=true error=Media3 4003
+sample tierRedirect t=269789 engine=Libmpv position=505416 audio=505513 video=12130 dropped=1164 buffer=293367 software=true error=Media3 4003
+sample tierRedirect t=273362 engine=Libmpv position=509289 audio=509323 video=12223 dropped=1179 buffer=293377 software=true error=Media3 4003
+sample tierRedirect t=276902 engine=Libmpv position=512829 audio=512869 video=12308 dropped=1194 buffer=293421 software=true error=Media3 4003
+sample tierRedirect t=280487 engine=Libmpv position=516288 audio=516291 video=12391 dropped=1210 buffer=293460 software=true error=Media3 4003
+sample tierRedirect t=284019 engine=Libmpv position=519911 audio=519914 video=12478 dropped=1225 buffer=293549 software=true error=Media3 4003
+sample tierRedirect t=287645 engine=Libmpv position=523495 audio=523502 video=12564 dropped=1245 buffer=293464 software=true error=Media3 4003
+sample tierRedirect t=291194 engine=Libmpv position=527077 audio=527070 video=12650 dropped=1260 buffer=293466 software=true error=Media3 4003
+sample tierRedirect t=294781 engine=Libmpv position=530617 audio=530613 video=12735 dropped=1276 buffer=293339 software=true error=Media3 4003
+sample tierRedirect t=298326 engine=Libmpv position=534034 audio=534058 video=12817 dropped=1290 buffer=293378 software=true error=Media3 4003
+sample tierRedirect t=301881 engine=Libmpv position=537616 audio=537634 video=12903 dropped=1306 buffer=293466 software=true error=Media3 4003
+sample tierRedirect t=305504 engine=Libmpv position=541240 audio=541275 video=12990 dropped=1322 buffer=293383 software=true error=Media3 4003
+sample tierRedirect t=309119 engine=Libmpv position=544947 audio=544930 video=13079 dropped=1336 buffer=293409 software=true error=Media3 4003
+sample tierRedirect t=312687 engine=Libmpv position=548571 audio=548608 video=13166 dropped=1353 buffer=293497 software=true error=Media3 4003
+PASS tierRedirect engine=Libmpv linked=true seek=247189 position=548571 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1855 switchMs=4937 avMs=14864 tookMs=312687
+--------- beginning of main
+sample tierEac3 t=407 engine=ExoPlayer position=247000 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin tierEac3 Media3 4003 • video/hevc hvc1.2.4.L150.90 1920×1080 • suporte 3
+sample tierEac3 t=4171 engine=ExoPlayer position=247000 audio=0 video=-1 dropped=-1 buffer=0 software=null error=Media3 4003
+linked tierEac3 t=7764
+sample tierEac3 t=7764 engine=Libmpv position=247000 audio=-1 video=5928 dropped=0 buffer=0 software=true error=Media3 4003
+sample tierEac3 t=8813 engine=Libmpv position=247106 audio=247072 video=5930 dropped=0 buffer=48067 software=true error=Media3 4003
+sample tierEac3 t=12401 engine=Libmpv position=250688 audio=250727 video=6016 dropped=26 buffer=124741 software=true error=Media3 4003
+sample tierEac3 t=16022 engine=Libmpv position=254186 audio=254187 video=6100 dropped=64 buffer=212635 software=true error=Media3 4003
+sample tierEac3 t=19633 engine=Libmpv position=257810 audio=257869 video=6187 dropped=91 buffer=278131 software=true error=Media3 4003
+sample tierEac3 t=23202 engine=Libmpv position=261476 audio=261505 video=6275 dropped=111 buffer=278145 software=true error=Media3 4003
+sample tierEac3 t=26757 engine=Libmpv position=265017 audio=265034 video=6360 dropped=126 buffer=278124 software=true error=Media3 4003
+sample tierEac3 t=30344 engine=Libmpv position=268558 audio=268588 video=6445 dropped=141 buffer=278199 software=true error=Media3 4003
+sample tierEac3 t=33954 engine=Libmpv position=272224 audio=272257 video=6533 dropped=156 buffer=278213 software=true error=Media3 4003
+sample tierEac3 t=37524 engine=Libmpv position=275681 audio=275689 video=6616 dropped=171 buffer=278244 software=true error=Media3 4003
+sample tierEac3 t=41110 engine=Libmpv position=279389 audio=279419 video=6705 dropped=189 buffer=278184 software=true error=Media3 4003
+sample tierEac3 t=44730 engine=Libmpv position=282972 audio=283007 video=6791 dropped=206 buffer=278217 software=true error=Media3 4003
+sample tierEac3 t=48352 engine=Libmpv position=286637 audio=286667 video=6879 dropped=221 buffer=278168 software=true error=Media3 4003
+sample tierEac3 t=51900 engine=Libmpv position=290135 audio=290153 video=6963 dropped=236 buffer=278126 software=true error=Media3 4003
+sample tierEac3 t=55590 engine=Libmpv position=293885 audio=293897 video=7053 dropped=251 buffer=278056 software=true error=Media3 4003
+sample tierEac3 t=59174 engine=Libmpv position=297301 audio=297327 video=7135 dropped=266 buffer=278128 software=true error=Media3 4003
+sample tierEac3 t=62711 engine=Libmpv position=300925 audio=300936 video=7222 dropped=284 buffer=278184 software=true error=Media3 4003
+sample tierEac3 t=66282 engine=Libmpv position=304591 audio=304585 video=7310 dropped=299 buffer=278166 software=true error=Media3 4003
+sample tierEac3 t=69856 engine=Libmpv position=308131 audio=308121 video=7395 dropped=315 buffer=278242 software=true error=Media3 4003
+sample tierEac3 t=73462 engine=Libmpv position=311631 audio=311844 video=7479 dropped=333 buffer=278166 software=true error=Media3 4003
+PASS tierEac3 engine=Libmpv linked=true seek=247106 position=311631 missing=0 stalls=0 crossed=false target=247000 reason=Media3 4003 errorMs=1640 switchMs=4423 avMs=12401 tookMs=73462
+--------- beginning of main
+sample tierLocal t=418 engine=ExoPlayer position=0 audio=-1 video=-1 dropped=-1 buffer=0 software=null error=none
+origin tierLocal Media3 4003 • video/hevc hvc1.2.4.L150.90 1920×1080 • suporte 3
+linked tierLocal t=2699
+sample tierLocal t=2699 engine=Libmpv position=41 audio=27 video=1 dropped=0 buffer=1366 software=true error=Media3 4003
+sample tierLocal t=6374 engine=Libmpv position=3500 audio=3515 video=84 dropped=16 buffer=1512 software=true error=Media3 4003
+sample tierLocal t=9957 engine=Libmpv position=7124 audio=7178 video=171 dropped=33 buffer=1494 software=true error=Media3 4003
+sample tierLocal t=13604 engine=Libmpv position=10706 audio=10711 video=257 dropped=52 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=17154 engine=Libmpv position=14414 audio=14436 video=346 dropped=67 buffer=1564 software=true error=Media3 4003
+sample tierLocal t=20723 engine=Libmpv position=17996 audio=18011 video=432 dropped=81 buffer=1416 software=true error=Media3 4003
+sample tierLocal t=24332 engine=Libmpv position=21578 audio=21583 video=518 dropped=96 buffer=1589 software=true error=Media3 4003
+sample tierLocal t=27912 engine=Libmpv position=24910 audio=24907 video=598 dropped=109 buffer=1414 software=true error=Media3 4003
+sample tierLocal t=31577 engine=Libmpv position=28743 audio=28776 video=690 dropped=125 buffer=1464 software=true error=Media3 4003
+sample tierLocal t=35193 engine=Libmpv position=32324 audio=32321 video=776 dropped=140 buffer=1552 software=true error=Media3 4003
+sample tierLocal t=38789 engine=Libmpv position=35867 audio=35868 video=861 dropped=156 buffer=1465 software=true error=Media3 4003
+sample tierLocal t=42328 engine=Libmpv position=39491 audio=39514 video=948 dropped=169 buffer=1447 software=true error=Media3 4003
+sample tierLocal t=45875 engine=Libmpv position=42948 audio=42947 video=1031 dropped=187 buffer=1424 software=true error=Media3 4003
+sample tierLocal t=49474 engine=Libmpv position=46614 audio=46660 video=1119 dropped=203 buffer=1513 software=true error=Media3 4003
+sample tierLocal t=53039 engine=Libmpv position=50238 audio=50278 video=1206 dropped=217 buffer=1494 software=true error=Media3 4003
+sample tierLocal t=56675 engine=Libmpv position=53861 audio=53867 video=1293 dropped=231 buffer=1477 software=true error=Media3 4003
+sample tierLocal t=60338 engine=Libmpv position=57443 audio=57467 video=1379 dropped=245 buffer=1479 software=true error=Media3 4003
+sample tierLocal t=63920 engine=Libmpv position=61110 audio=61153 video=1467 dropped=260 buffer=1566 software=true error=Media3 4003
+sample tierLocal t=67463 engine=Libmpv position=64733 audio=64755 video=1554 dropped=275 buffer=1549 software=true error=Media3 4003
+sample tierLocal t=71011 engine=Libmpv position=68107 audio=68139 video=1635 dropped=287 buffer=1481 software=true error=Media3 4003
+sample tierLocal t=74627 engine=Libmpv position=71691 audio=71700 video=1721 dropped=306 buffer=1481 software=true error=Media3 4003
+sample tierLocal t=78236 engine=Libmpv position=75482 audio=75474 video=1812 dropped=319 buffer=1445 software=true error=Media3 4003
+sample tierLocal t=81794 engine=Libmpv position=78773 audio=78823 video=1891 dropped=331 buffer=1610 software=true error=Media3 4003
+sample tierLocal t=85372 engine=Libmpv position=82521 audio=82558 video=1981 dropped=347 buffer=1467 software=true error=Media3 4003
+sample tierLocal t=88987 engine=Libmpv position=86271 audio=86287 video=2070 dropped=362 buffer=1451 software=true error=Media3 4003
+sample tierLocal t=92625 engine=Libmpv position=89811 audio=89789 video=2155 dropped=378 buffer=1516 software=true error=Media3 4003
+sample tierLocal t=96197 engine=Libmpv position=93310 audio=93334 video=2239 dropped=393 buffer=1473 software=true error=Media3 4003
+sample tierLocal t=99820 engine=Libmpv position=96934 audio=96947 video=2326 dropped=409 buffer=1454 software=true error=Media3 4003
+sample tierLocal t=103400 engine=Libmpv position=100642 audio=100670 video=2415 dropped=422 buffer=1480 software=true error=Media3 4003
+sample tierLocal t=106952 engine=Libmpv position=104223 audio=104251 video=2501 dropped=441 buffer=1504 software=true error=Media3 4003
+sample tierLocal t=110500 engine=Libmpv position=107807 audio=107818 video=2587 dropped=457 buffer=1525 software=true error=Media3 4003
+sample tierLocal t=114052 engine=Libmpv position=111306 audio=111356 video=2671 dropped=471 buffer=1632 software=true error=Media3 4003
+sample tierLocal t=117639 engine=Libmpv position=114804 audio=114836 video=2755 dropped=485 buffer=1419 software=true error=Media3 4003
+sample tierLocal t=121188 engine=Libmpv position=118303 audio=118341 video=2839 dropped=499 buffer=1525 software=true error=Media3 4003
+sample tierLocal t=124779 engine=Libmpv position=121970 audio=122001 video=2927 dropped=514 buffer=1464 software=true error=Media3 4003
+sample tierLocal t=128428 engine=Libmpv position=125511 audio=125517 video=3012 dropped=528 buffer=1528 software=true error=Media3 4003
+sample tierLocal t=131990 engine=Libmpv position=129092 audio=129109 video=3098 dropped=542 buffer=1531 software=true error=Media3 4003
+sample tierLocal t=135570 engine=Libmpv position=132759 audio=132782 video=3186 dropped=561 buffer=1469 software=true error=Media3 4003
+sample tierLocal t=139200 engine=Libmpv position=136340 audio=136358 video=3272 dropped=577 buffer=1494 software=true error=Media3 4003
+sample tierLocal t=142801 engine=Libmpv position=139924 audio=139938 video=3358 dropped=592 buffer=1515 software=true error=Media3 4003
+sample tierLocal t=146424 engine=Libmpv position=143673 audio=143705 video=3448 dropped=607 buffer=1499 software=true error=Media3 4003
+sample tierLocal t=150065 engine=Libmpv position=147297 audio=147314 video=3535 dropped=622 buffer=1481 software=true error=Media3 4003
+sample tierLocal t=153658 engine=Libmpv position=150963 audio=150987 video=3623 dropped=637 buffer=1569 software=true error=Media3 4003
+sample tierLocal t=157262 engine=Libmpv position=154295 audio=154308 video=3703 dropped=650 buffer=1544 software=true error=Media3 4003
+sample tierLocal t=160826 engine=Libmpv position=158043 audio=158059 video=3793 dropped=668 buffer=1529 software=true error=Media3 4003
+sample tierLocal t=164428 engine=Libmpv position=161376 audio=161398 video=3873 dropped=682 buffer=1503 software=true error=Media3 4003
+sample tierLocal t=167988 engine=Libmpv position=165251 audio=165259 video=3966 dropped=703 buffer=1532 software=true error=Media3 4003
+sample tierLocal t=171533 engine=Libmpv position=168583 audio=168585 video=4046 dropped=716 buffer=1507 software=true error=Media3 4003
+sample tierLocal t=175104 engine=Libmpv position=172207 audio=172227 video=4133 dropped=730 buffer=1467 software=true error=Media3 4003
+sample tierLocal t=178661 engine=Libmpv position=175624 audio=175648 video=4215 dropped=744 buffer=1506 software=true error=Media3 4003
+sample tierLocal t=182246 engine=Libmpv position=179498 audio=179537 video=4308 dropped=759 buffer=1536 software=true error=Media3 4003
+sample tierLocal t=185794 engine=Libmpv position=182997 audio=183016 video=4392 dropped=774 buffer=1493 software=true error=Media3 4003
+sample tierLocal t=189389 engine=Libmpv position=186620 audio=186667 video=4479 dropped=790 buffer=1454 software=true error=Media3 4003
+sample tierLocal t=192958 engine=Libmpv position=190286 audio=190280 video=4567 dropped=807 buffer=1457 software=true error=Media3 4003
+sample tierLocal t=196563 engine=Libmpv position=193702 audio=193721 video=4649 dropped=826 buffer=1497 software=true error=Media3 4003
+sample tierLocal t=200128 engine=Libmpv position=197284 audio=197288 video=4735 dropped=839 buffer=1520 software=true error=Media3 4003
+sample tierLocal t=203725 engine=Libmpv position=200742 audio=200765 video=4818 dropped=853 buffer=1497 software=true error=Media3 4003
+sample tierLocal t=207309 engine=Libmpv position=204573 audio=204607 video=4910 dropped=869 buffer=1570 software=true error=Media3 4003
+sample tierLocal t=210884 engine=Libmpv position=207989 audio=208004 video=4992 dropped=885 buffer=1610 software=true error=Media3 4003
+sample tierLocal t=214455 engine=Libmpv position=211614 audio=211594 video=5079 dropped=899 buffer=1441 software=true error=Media3 4003
+sample tierLocal t=218052 engine=Libmpv position=215280 audio=215279 video=5167 dropped=915 buffer=1508 software=true error=Media3 4003
+sample tierLocal t=221579 engine=Libmpv position=218863 audio=218849 video=5253 dropped=929 buffer=1381 software=true error=Media3 4003
+sample tierLocal t=225184 engine=Libmpv position=222403 audio=222434 video=5338 dropped=946 buffer=1596 software=true error=Media3 4003
+sample tierLocal t=228757 engine=Libmpv position=225861 audio=225872 video=5421 dropped=961 buffer=1594 software=true error=Media3 4003
+sample tierLocal t=232320 engine=Libmpv position=229442 audio=229427 video=5507 dropped=976 buffer=1448 software=true error=Media3 4003
+sample tierLocal t=235896 engine=Libmpv position=233191 audio=233162 video=5597 dropped=992 buffer=1453 software=true error=Media3 4003
+sample tierLocal t=239474 engine=Libmpv position=236649 audio=236689 video=5680 dropped=1005 buffer=1601 software=true error=Media3 4003
+sample tierLocal t=243045 engine=Libmpv position=240148 audio=240173 video=5763 dropped=1020 buffer=1558 software=true error=Media3 4003
+sample tierLocal t=246633 engine=Libmpv position=243648 audio=243688 video=5847 dropped=1034 buffer=1492 software=true error=Media3 4003
+sample tierLocal t=250263 engine=Libmpv position=247481 audio=247458 video=5939 dropped=1051 buffer=1414 software=true error=Media3 4003
+sample tierLocal t=253880 engine=Libmpv position=251021 audio=251046 video=6024 dropped=1063 buffer=1479 software=true error=Media3 4003
+sample tierLocal t=257436 engine=Libmpv position=254478 audio=254517 video=6107 dropped=1081 buffer=1628 software=true error=Media3 4003
+sample tierLocal t=260992 engine=Libmpv position=258228 audio=258253 video=6197 dropped=1096 buffer=1462 software=true error=Media3 4003
+sample tierLocal t=264544 engine=Libmpv position=261601 audio=261632 video=6278 dropped=1109 buffer=1545 software=true error=Media3 4003
+sample tierLocal t=268128 engine=Libmpv position=265433 audio=265431 video=6370 dropped=1126 buffer=1467 software=true error=Media3 4003
+sample tierLocal t=271685 engine=Libmpv position=268724 audio=268755 video=6449 dropped=1138 buffer=1483 software=true error=Media3 4003
+sample tierLocal t=275282 engine=Libmpv position=272265 audio=272335 video=6534 dropped=1153 buffer=1526 software=true error=Media3 4003
+sample tierLocal t=278860 engine=Libmpv position=275973 audio=276006 video=6623 dropped=1169 buffer=1423 software=true error=Media3 4003
+sample tierLocal t=282414 engine=Libmpv position=279681 audio=279682 video=6712 dropped=1184 buffer=1470 software=true error=Media3 4003
+sample tierLocal t=286033 engine=Libmpv position=283180 audio=283232 video=6796 dropped=1203 buffer=1576 software=true error=Media3 4003
+sample tierLocal t=289607 engine=Libmpv position=286721 audio=286740 video=6881 dropped=1218 buffer=1470 software=true error=Media3 4003
+sample tierLocal t=293184 engine=Libmpv position=290344 audio=290364 video=6968 dropped=1233 buffer=1452 software=true error=Media3 4003
+sample tierLocal t=296746 engine=Libmpv position=293844 audio=293855 video=7052 dropped=1247 buffer=1558 software=true error=Media3 4003
+sample tierLocal t=300351 engine=Libmpv position=297634 audio=297631 video=7143 dropped=1263 buffer=1522 software=true error=Media3 4003
+sample tierLocal t=303932 engine=Libmpv position=301092 audio=301137 video=7226 dropped=1276 buffer=1499 software=true error=Media3 4003
+sample tierLocal t=307514 engine=Libmpv position=304841 audio=304843 video=7316 dropped=1292 buffer=1505 software=true error=Media3 4003
+sample tierLocal t=311078 engine=Libmpv position=308298 audio=308338 video=7399 dropped=1305 buffer=1504 software=true error=Media3 4003
+sample tierLocal t=314673 engine=Libmpv position=311840 audio=311847 video=7484 dropped=1319 buffer=1418 software=true error=Media3 4003
+sample tierLocal t=318250 engine=Libmpv position=315505 audio=315553 video=7572 dropped=1339 buffer=1486 software=true error=Media3 4003
+sample tierLocal t=321824 engine=Libmpv position=319128 audio=319129 video=7659 dropped=1352 buffer=1468 software=true error=Media3 4003
+sample tierLocal t=325388 engine=Libmpv position=322337 audio=322381 video=7736 dropped=1365 buffer=1566 software=true error=Media3 4003
+sample tierLocal t=328990 engine=Libmpv position=326127 audio=326129 video=7827 dropped=1379 buffer=1531 software=true error=Media3 4003
+sample tierLocal t=332578 engine=Libmpv position=329710 audio=329721 video=7913 dropped=1393 buffer=1532 software=true error=Media3 4003
+sample tierLocal t=336182 engine=Libmpv position=333459 audio=333465 video=8003 dropped=1407 buffer=1537 software=true error=Media3 4003
+sample tierLocal t=339728 engine=Libmpv position=336832 audio=336853 video=8084 dropped=1421 buffer=1471 software=true error=Media3 4003
+sample tierLocal t=343259 engine=Libmpv position=340457 audio=340493 video=8171 dropped=1436 buffer=1601 software=true error=Media3 4003
+sample tierLocal t=346816 engine=Libmpv position=343789 audio=343856 video=8251 dropped=1452 buffer=1554 software=true error=Media3 4003
+sample tierLocal t=350358 engine=Libmpv position=347621 audio=347641 video=8343 dropped=1469 buffer=1477 software=true error=Media3 4003
+sample tierLocal t=353910 engine=Libmpv position=350996 audio=350977 video=8424 dropped=1481 buffer=1408 software=true error=Media3 4003
+sample tierLocal t=357445 engine=Libmpv position=354745 audio=354755 video=8514 dropped=1495 buffer=1542 software=true error=Media3 4003
+sample tierLocal t=361020 engine=Libmpv position=358244 audio=358249 video=8598 dropped=1509 buffer=1499 software=true error=Media3 4003
+sample tierLocal t=364742 engine=Libmpv position=361827 audio=361835 video=8684 dropped=1522 buffer=1521 software=true error=Media3 4003
+sample tierLocal t=368327 engine=Libmpv position=365575 audio=365601 video=8774 dropped=1537 buffer=1528 software=true error=Media3 4003
+sample tierLocal t=371894 engine=Libmpv position=368866 audio=368893 video=8853 dropped=1550 buffer=1522 software=true error=Media3 4003
+sample tierLocal t=375487 engine=Libmpv position=372657 audio=372645 video=8944 dropped=1566 buffer=1486 software=true error=Media3 4003
+sample tierLocal t=379166 engine=Libmpv position=376323 audio=376301 video=9032 dropped=1586 buffer=1425 software=true error=Media3 4003
+sample tierLocal t=382724 engine=Libmpv position=379781 audio=379792 video=9115 dropped=1599 buffer=1487 software=true error=Media3 4003
+sample tierLocal t=386362 engine=Libmpv position=383572 audio=383577 video=9206 dropped=1613 buffer=1515 software=true error=Media3 4003
+sample tierLocal t=390033 engine=Libmpv position=387279 audio=387335 video=9295 dropped=1629 buffer=1413 software=true error=Media3 4003
+sample tierLocal t=393610 engine=Libmpv position=390652 audio=390661 video=9376 dropped=1640 buffer=1496 software=true error=Media3 4003
+sample tierLocal t=397157 engine=Libmpv position=394277 audio=394271 video=9463 dropped=1655 buffer=1477 software=true error=Media3 4003
+sample tierLocal t=400812 engine=Libmpv position=397859 audio=397877 video=9549 dropped=1670 buffer=1479 software=true error=Media3 4003
+sample tierLocal t=404371 engine=Libmpv position=401608 audio=401621 video=9638 dropped=1685 buffer=1484 software=true error=Media3 4003
+sample tierLocal t=407992 engine=Libmpv position=405149 audio=405140 video=9723 dropped=1701 buffer=1399 software=true error=Media3 4003
+sample tierLocal t=411554 engine=Libmpv position=408606 audio=408626 video=9806 dropped=1715 buffer=1548 software=true error=Media3 4003
+sample tierLocal t=415111 engine=Libmpv position=412188 audio=412212 video=9892 dropped=1729 buffer=1400 software=true error=Media3 4003
+sample tierLocal t=418724 engine=Libmpv position=415813 audio=415808 video=9979 dropped=1745 buffer=1530 software=true error=Media3 4003
+sample tierLocal t=422308 engine=Libmpv position=419520 audio=419512 video=10068 dropped=1760 buffer=1428 software=true error=Media3 4003
+sample tierLocal t=425902 engine=Libmpv position=423145 audio=423180 video=10155 dropped=1774 buffer=1558 software=true error=Media3 4003
+sample tierLocal t=429518 engine=Libmpv position=426727 audio=426724 video=10241 dropped=1789 buffer=1411 software=true error=Media3 4003
+sample tierLocal t=433076 engine=Libmpv position=430226 audio=430271 video=10325 dropped=1805 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=436632 engine=Libmpv position=433683 audio=433712 video=10408 dropped=1816 buffer=1516 software=true error=Media3 4003
+sample tierLocal t=440220 engine=Libmpv position=437265 audio=437299 video=10494 dropped=1834 buffer=1539 software=true error=Media3 4003
+sample tierLocal t=443809 engine=Libmpv position=440847 audio=440877 video=10580 dropped=1849 buffer=1541 software=true error=Media3 4003
+sample tierLocal t=447380 engine=Libmpv position=444556 audio=444577 video=10669 dropped=1863 buffer=1438 software=true error=Media3 4003
+sample tierLocal t=450995 engine=Libmpv position=448180 audio=448193 video=10756 dropped=1877 buffer=1419 software=true error=Media3 4003
+sample tierLocal t=454542 engine=Libmpv position=451596 audio=451633 video=10838 dropped=1891 buffer=1459 software=true error=Media3 4003
+sample tierLocal t=458216 engine=Libmpv position=455387 audio=455380 video=10929 dropped=1907 buffer=1401 software=true error=Media3 4003
+sample tierLocal t=461828 engine=Libmpv position=459010 audio=459003 video=11016 dropped=1921 buffer=1533 software=true error=Media3 4003
+sample tierLocal t=465506 engine=Libmpv position=462551 audio=462583 video=11101 dropped=1936 buffer=1597 software=true error=Media3 4003
+sample tierLocal t=469078 engine=Libmpv position=466092 audio=466126 video=11186 dropped=1949 buffer=1512 software=true error=Media3 4003
+sample tierLocal t=472679 engine=Libmpv position=469840 audio=469847 video=11276 dropped=1969 buffer=1498 software=true error=Media3 4003
+sample tierLocal t=476256 engine=Libmpv position=473424 audio=473490 video=11363 dropped=1984 buffer=1519 software=true error=Media3 4003
+sample tierLocal t=479818 engine=Libmpv position=477048 audio=477046 video=11449 dropped=1998 buffer=1500 software=true error=Media3 4003
+sample tierLocal t=483374 engine=Libmpv position=480587 audio=480585 video=11534 dropped=2012 buffer=1567 software=true error=Media3 4003
+sample tierLocal t=486948 engine=Libmpv position=484212 audio=484237 video=11621 dropped=2026 buffer=1526 software=true error=Media3 4003
+sample tierLocal t=490492 engine=Libmpv position=487712 audio=487694 video=11705 dropped=2039 buffer=1482 software=true error=Media3 4003
+sample tierLocal t=494041 engine=Libmpv position=491253 audio=491266 video=11790 dropped=2053 buffer=1546 software=true error=Media3 4003
+sample tierLocal t=497599 engine=Libmpv position=494710 audio=494730 video=11873 dropped=2066 buffer=1545 software=true error=Media3 4003
+sample tierLocal t=501186 engine=Libmpv position=498292 audio=498287 video=11959 dropped=2084 buffer=1547 software=true error=Media3 4003
+sample tierLocal t=504748 engine=Libmpv position=502042 audio=502045 video=12049 dropped=2100 buffer=1402 software=true error=Media3 4003
+sample tierLocal t=508314 engine=Libmpv position=505582 audio=505615 video=12134 dropped=2114 buffer=1617 software=true error=Media3 4003
+sample tierLocal t=511886 engine=Libmpv position=508873 audio=508883 video=12213 dropped=2127 buffer=1483 software=true error=Media3 4003
+sample tierLocal t=515477 engine=Libmpv position=512704 audio=512746 video=12305 dropped=2141 buffer=1535 software=true error=Media3 4003
+sample tierLocal t=519070 engine=Libmpv position=516246 audio=516265 video=12390 dropped=2156 buffer=1598 software=true error=Media3 4003
+sample tierLocal t=522634 engine=Libmpv position=519703 audio=519737 video=12473 dropped=2170 buffer=1448 software=true error=Media3 4003
+sample tierLocal t=526275 engine=Libmpv position=523453 audio=523457 video=12563 dropped=2185 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=529899 engine=Libmpv position=527161 audio=527181 video=12652 dropped=2200 buffer=1563 software=true error=Media3 4003
+sample tierLocal t=533474 engine=Libmpv position=530535 audio=530589 video=12733 dropped=2218 buffer=1624 software=true error=Media3 4003
+sample tierLocal t=537027 engine=Libmpv position=534159 audio=534133 video=12820 dropped=2230 buffer=1456 software=true error=Media3 4003
+sample tierLocal t=540637 engine=Libmpv position=537699 audio=537682 video=12905 dropped=2243 buffer=1521 software=true error=Media3 4003
+sample tierLocal t=544185 engine=Libmpv position=541281 audio=541308 video=12991 dropped=2257 buffer=1545 software=true error=Media3 4003
+sample tierLocal t=547733 engine=Libmpv position=544863 audio=544876 video=13077 dropped=2273 buffer=1397 software=true error=Media3 4003
+sample tierLocal t=551320 engine=Libmpv position=548571 audio=548569 video=13166 dropped=2287 buffer=1444 software=true error=Media3 4003
+sample tierLocal t=554889 engine=Libmpv position=551987 audio=552017 video=13248 dropped=2301 buffer=1484 software=true error=Media3 4003
+sample tierLocal t=558446 engine=Libmpv position=555487 audio=555515 video=13332 dropped=2314 buffer=1440 software=true error=Media3 4003
+sample tierLocal t=562032 engine=Libmpv position=559153 audio=559149 video=13420 dropped=2334 buffer=1358 software=true error=Media3 4003
+sample tierLocal t=565614 engine=Libmpv position=562693 audio=562705 video=13504 dropped=2348 buffer=1573 software=true error=Media3 4003
+sample tierLocal t=569222 engine=Libmpv position=566442 audio=566457 video=13594 dropped=2364 buffer=1429 software=true error=Media3 4003
+sample tierLocal t=572780 engine=Libmpv position=570025 audio=570018 video=13680 dropped=2379 buffer=1451 software=true error=Media3 4003
+sample tierLocal t=576352 engine=Libmpv position=573607 audio=573629 video=13766 dropped=2393 buffer=1453 software=true error=Media3 4003
+sample tierLocal t=579935 engine=Libmpv position=577064 audio=577049 video=13849 dropped=2409 buffer=1452 software=true error=Media3 4003
+sample tierLocal t=583565 engine=Libmpv position=580855 audio=580857 video=13940 dropped=2424 buffer=1480 software=true error=Media3 4003
+sample tierLocal t=587151 engine=Libmpv position=584228 audio=584219 video=14021 dropped=2437 buffer=1414 software=true error=Media3 4003
+sample tierLocal t=590805 engine=Libmpv position=587978 audio=587976 video=14111 dropped=2452 buffer=1418 software=true error=Media3 4003
+sample tierLocal t=594379 engine=Libmpv position=591520 audio=591531 video=14196 dropped=2468 buffer=1460 software=true error=Media3 4003
+sample tierLocal t=597956 engine=Libmpv position=595144 audio=595169 video=14283 dropped=2483 buffer=1591 software=true error=Media3 4003
+sample tierLocal t=601522 engine=Libmpv position=598684 audio=598765 video=14370 dropped=2498 buffer=1507 software=true error=Media3 4003
+sample tierLocal t=605125 engine=Libmpv position=602308 audio=602308 video=14455 dropped=2513 buffer=1488 software=true error=Media3 4003
+sample tierLocal t=608727 engine=Libmpv position=605807 audio=605811 video=14539 dropped=2527 buffer=1424 software=true error=Media3 4003
+sample tierLocal t=612330 engine=Libmpv position=609598 audio=609585 video=14630 dropped=2544 buffer=1537 software=true error=Media3 4003
+sample tierLocal t=615967 engine=Libmpv position=613097 audio=613089 video=14714 dropped=2558 buffer=1494 software=true error=Media3 4003
+sample tierLocal t=619544 engine=Libmpv position=616804 audio=616813 video=14803 dropped=2572 buffer=1542 software=true error=Media3 4003
+sample tierLocal t=623134 engine=Libmpv position=620095 audio=620109 video=14882 dropped=2585 buffer=1536 software=true error=Media3 4003
+sample tierLocal t=626740 engine=Libmpv position=623843 audio=623857 video=14972 dropped=2605 buffer=1543 software=true error=Media3 4003
+sample tierLocal t=630333 engine=Libmpv position=627636 audio=627645 video=15063 dropped=2622 buffer=1504 software=true error=Media3 4003
+sample tierLocal t=633879 engine=Libmpv position=631010 audio=631026 video=15144 dropped=2638 buffer=1437 software=true error=Media3 4003
+sample tierLocal t=637488 engine=Libmpv position=634550 audio=634568 video=15229 dropped=2651 buffer=1481 software=true error=Media3 4003
+sample tierLocal t=641042 engine=Libmpv position=638341 audio=638339 video=15320 dropped=2666 buffer=1445 software=true error=Media3 4003
+sample tierLocal t=644608 engine=Libmpv position=641882 audio=641904 video=15405 dropped=2680 buffer=1509 software=true error=Media3 4003
+sample tierLocal t=648156 engine=Libmpv position=645339 audio=645345 video=15488 dropped=2694 buffer=1508 software=true error=Media3 4003
+sample tierLocal t=651719 engine=Libmpv position=648838 audio=648854 video=15572 dropped=2709 buffer=1593 software=true error=Media3 4003
+sample tierLocal t=655274 engine=Libmpv position=652504 audio=652507 video=15660 dropped=2729 buffer=1532 software=true error=Media3 4003
+sample tierLocal t=658832 engine=Libmpv position=655961 audio=655989 video=15743 dropped=2743 buffer=1531 software=true error=Media3 4003
+sample tierLocal t=662423 engine=Libmpv position=659502 audio=659527 video=15828 dropped=2758 buffer=1596 software=true error=Media3 4003
+sample tierLocal t=665962 engine=Libmpv position=663043 audio=663037 video=15913 dropped=2773 buffer=1489 software=true error=Media3 4003
+sample tierLocal t=669489 engine=Libmpv position=666791 audio=666804 video=16003 dropped=2788 buffer=1496 software=true error=Media3 4003
+sample tierLocal t=673060 engine=Libmpv position=670165 audio=670173 video=16084 dropped=2802 buffer=1429 software=true error=Media3 4003
+sample tierLocal t=676687 engine=Libmpv position=673874 audio=673871 video=16173 dropped=2816 buffer=1474 software=true error=Media3 4003
+sample tierLocal t=680244 engine=Libmpv position=677456 audio=677475 video=16259 dropped=2831 buffer=1476 software=true error=Media3 4003
+sample tierLocal t=683863 engine=Libmpv position=680954 audio=680953 video=16343 dropped=2845 buffer=1584 software=true error=Media3 4003
+sample tierLocal t=687456 engine=Libmpv position=684621 audio=684653 video=16431 dropped=2866 buffer=1522 software=true error=Media3 4003
+sample tierLocal t=691017 engine=Libmpv position=688120 audio=688169 video=16515 dropped=2880 buffer=1479 software=true error=Media3 4003
+sample tierLocal t=694615 engine=Libmpv position=691910 audio=691921 video=16606 dropped=2896 buffer=1422 software=true error=Media3 4003
+sample tierLocal t=698229 engine=Libmpv position=695327 audio=695345 video=16688 dropped=2911 buffer=1461 software=true error=Media3 4003
+sample tierLocal t=701808 engine=Libmpv position=698951 audio=698973 video=16775 dropped=2926 buffer=1592 software=true error=Media3 4003
+sample tierLocal t=705356 engine=Libmpv position=702617 audio=702615 video=16863 dropped=2940 buffer=1531 software=true error=Media3 4003
+sample tierLocal t=708970 engine=Libmpv position=706156 audio=706173 video=16948 dropped=2955 buffer=1427 software=true error=Media3 4003
+sample tierLocal t=712540 engine=Libmpv position=709740 audio=709749 video=17034 dropped=2970 buffer=1448 software=true error=Media3 4003
+sample tierLocal t=716125 engine=Libmpv position=713363 audio=713404 video=17121 dropped=2988 buffer=1431 software=true error=Media3 4003
+sample tierLocal t=719682 engine=Libmpv position=716738 audio=716754 video=17202 dropped=3002 buffer=1512 software=true error=Media3 4003
+sample tierLocal t=723221 engine=Libmpv position=720278 audio=720291 video=17286 dropped=3017 buffer=1406 software=true error=Media3 4003
+sample tierLocal t=726838 engine=Libmpv position=723901 audio=723919 video=17373 dropped=3032 buffer=1474 software=true error=Media3 4003
+sample tierLocal t=730484 engine=Libmpv position=727776 audio=727775 video=17466 dropped=3048 buffer=1503 software=true error=Media3 4003
+sample tierLocal t=734104 engine=Libmpv position=731151 audio=731167 video=17547 dropped=3062 buffer=1413 software=true error=Media3 4003
+sample tierLocal t=737758 engine=Libmpv position=734858 audio=734886 video=17636 dropped=3076 buffer=1461 software=true error=Media3 4003
+sample tierLocal t=741328 engine=Libmpv position=738399 audio=738377 video=17721 dropped=3090 buffer=1525 software=true error=Media3 4003
+sample tierLocal t=744918 engine=Libmpv position=742022 audio=742022 video=17808 dropped=3104 buffer=1508 software=true error=Media3 4003
+sample tierLocal t=748511 engine=Libmpv position=745646 audio=745688 video=17895 dropped=3123 buffer=1468 software=true error=Media3 4003
+sample tierLocal t=752090 engine=Libmpv position=749230 audio=749241 video=17981 dropped=3137 buffer=1489 software=true error=Media3 4003
+sample tierLocal t=755644 engine=Libmpv position=752770 audio=752817 video=18066 dropped=3151 buffer=1554 software=true error=Media3 4003
+sample tierLocal t=759247 engine=Libmpv position=756478 audio=756513 video=18155 dropped=3166 buffer=1601 software=true error=Media3 4003
+sample tierLocal t=762839 engine=Libmpv position=759977 audio=759985 video=18239 dropped=3180 buffer=1537 software=true error=Media3 4003
+sample tierLocal t=766471 engine=Libmpv position=763517 audio=763539 video=18324 dropped=3195 buffer=1453 software=true error=Media3 4003
+sample tierLocal t=770066 engine=Libmpv position=767226 audio=767243 video=18413 dropped=3209 buffer=1498 software=true error=Media3 4003
+sample tierLocal t=773658 engine=Libmpv position=770933 audio=770953 video=18502 dropped=3224 buffer=1546 software=true error=Media3 4003
+sample tierLocal t=777279 engine=Libmpv position=774432 audio=774450 video=18586 dropped=3243 buffer=1482 software=true error=Media3 4003
+sample tierLocal t=780830 engine=Libmpv position=777889 audio=777900 video=18669 dropped=3258 buffer=1481 software=true error=Media3 4003
+sample tierLocal t=784401 engine=Libmpv position=781637 audio=781656 video=18759 dropped=3273 buffer=1487 software=true error=Media3 4003
+sample tierLocal t=787933 engine=Libmpv position=784971 audio=785008 video=18839 dropped=3288 buffer=1439 software=true error=Media3 4003
+sample tierLocal t=791585 engine=Libmpv position=788719 audio=788778 video=18930 dropped=3304 buffer=1595 software=true error=Media3 4003
+sample tierLocal t=795138 engine=Libmpv position=792218 audio=792240 video=19013 dropped=3318 buffer=1552 software=true error=Media3 4003
+sample tierLocal t=798737 engine=Libmpv position=796009 audio=796008 video=19104 dropped=3335 buffer=1515 software=true error=Media3 4003
+sample tierLocal t=802316 engine=Libmpv position=799468 audio=799491 video=19187 dropped=3350 buffer=1512 software=true error=Media3 4003
+sample tierLocal t=805936 engine=Libmpv position=802967 audio=802985 video=19271 dropped=3366 buffer=1448 software=true error=Media3 4003
+sample tierLocal t=809536 engine=Libmpv position=806674 audio=806679 video=19360 dropped=3386 buffer=1496 software=true error=Media3 4003
+sample tierLocal t=813099 engine=Libmpv position=810214 audio=810225 video=19445 dropped=3402 buffer=1561 software=true error=Media3 4003
+sample tierLocal t=816660 engine=Libmpv position=813796 audio=813832 video=19531 dropped=3416 buffer=1584 software=true error=Media3 4003
+sample tierLocal t=820228 engine=Libmpv position=817295 audio=817333 video=19615 dropped=3432 buffer=1520 software=true error=Media3 4003
+sample tierLocal t=823905 engine=Libmpv position=821087 audio=821130 video=19707 dropped=3448 buffer=1483 software=true error=Media3 4003
+sample tierLocal t=827440 engine=Libmpv position=824627 audio=824616 video=19791 dropped=3464 buffer=1548 software=true error=Media3 4003
+sample tierLocal t=830996 engine=Libmpv position=828251 audio=828257 video=19878 dropped=3478 buffer=1529 software=true error=Media3 4003
+sample tierLocal t=834579 engine=Libmpv position=831875 audio=831876 video=19965 dropped=3495 buffer=1489 software=true error=Media3 4003
+sample tierLocal t=838151 engine=Libmpv position=835334 audio=835346 video=20048 dropped=3514 buffer=1486 software=true error=Media3 4003
+sample tierLocal t=841698 engine=Libmpv position=838873 audio=838881 video=20133 dropped=3528 buffer=1403 software=true error=Media3 4003
+sample tierLocal t=845254 engine=Libmpv position=842372 audio=842381 video=20217 dropped=3543 buffer=1488 software=true error=Media3 4003
+sample tierLocal t=848876 engine=Libmpv position=846039 audio=846047 video=20305 dropped=3557 buffer=1427 software=true error=Media3 4003
+sample tierLocal t=852458 engine=Libmpv position=849579 audio=849562 video=20390 dropped=3573 buffer=1492 software=true error=Media3 4003
+sample tierLocal t=856048 engine=Libmpv position=853245 audio=853249 video=20478 dropped=3588 buffer=1581 software=true error=Media3 4003
+sample tierLocal t=859613 engine=Libmpv position=856868 audio=856893 video=20565 dropped=3604 buffer=1542 software=true error=Media3 4003
+sample tierLocal t=863194 engine=Libmpv position=860410 audio=860412 video=20650 dropped=3618 buffer=1456 software=true error=Media3 4003
+sample tierLocal t=866765 engine=Libmpv position=863909 audio=863937 video=20734 dropped=3633 buffer=1562 software=true error=Media3 4003
+sample tierLocal t=870379 engine=Libmpv position=867575 audio=867573 video=20822 dropped=3655 buffer=1501 software=true error=Media3 4003
+sample tierLocal t=874055 engine=Libmpv position=871116 audio=871147 video=20907 dropped=3668 buffer=1544 software=true error=Media3 4003
+sample tierLocal t=877626 engine=Libmpv position=874906 audio=874938 video=20998 dropped=3682 buffer=1509 software=true error=Media3 4003
+sample tierLocal t=881240 engine=Libmpv position=878323 audio=878335 video=21080 dropped=3699 buffer=1399 software=true error=Media3 4003
+sample tierLocal t=884858 engine=Libmpv position=881947 audio=881942 video=21166 dropped=3713 buffer=1529 software=true error=Media3 4003
+sample tierLocal t=888424 engine=Libmpv position=885695 audio=885728 video=21256 dropped=3731 buffer=1515 software=true error=Media3 4003
+sample tierLocal t=891992 engine=Libmpv position=889111 audio=889110 video=21338 dropped=3745 buffer=1405 software=true error=Media3 4003
+sample tierLocal t=895551 engine=Libmpv position=892735 audio=892728 video=21425 dropped=3760 buffer=1536 software=true error=Media3 4003
+sample tierLocal t=899208 engine=Libmpv position=896443 audio=896477 video=21514 dropped=3779 buffer=1433 software=true error=Media3 4003
+sample tierLocal t=902851 engine=Libmpv position=899858 audio=899877 video=21596 dropped=3794 buffer=1453 software=true error=Media3 4003
+sample tierLocal t=906427 engine=Libmpv position=903650 audio=903626 video=21687 dropped=3809 buffer=1416 software=true error=Media3 4003
+sample tierLocal t=909982 engine=Libmpv position=907065 audio=907069 video=21769 dropped=3823 buffer=1542 software=true error=Media3 4003
+sample tierLocal t=913535 engine=Libmpv position=910731 audio=910764 video=21857 dropped=3839 buffer=1460 software=true error=Media3 4003
+sample tierLocal t=917087 engine=Libmpv position=914271 audio=914275 video=21942 dropped=3855 buffer=1525 software=true error=Media3 4003
+sample tierLocal t=920695 engine=Libmpv position=917771 audio=917781 video=22026 dropped=3870 buffer=1481 software=true error=Media3 4003
+sample tierLocal t=924265 engine=Libmpv position=921437 audio=921445 video=22114 dropped=3885 buffer=1570 software=true error=Media3 4003
+sample tierLocal t=927854 engine=Libmpv position=924977 audio=925002 video=22199 dropped=3899 buffer=1465 software=true error=Media3 4003
+sample tierLocal t=931443 engine=Libmpv position=928601 audio=928610 video=22286 dropped=3918 buffer=1595 software=true error=Media3 4003
+sample tierLocal t=935051 engine=Libmpv position=932309 audio=932336 video=22375 dropped=3933 buffer=1493 software=true error=Media3 4003
+sample tierLocal t=938663 engine=Libmpv position=935808 audio=935821 video=22459 dropped=3949 buffer=1450 software=true error=Media3 4003
+sample tierLocal t=942218 engine=Libmpv position=939391 audio=939371 video=22545 dropped=3966 buffer=1451 software=true error=Media3 4003
+sample tierLocal t=945803 engine=Libmpv position=942890 audio=942877 video=22629 dropped=3980 buffer=1557 software=true error=Media3 4003
+sample tierLocal t=949370 engine=Libmpv position=946430 audio=946428 video=22714 dropped=3995 buffer=1473 software=true error=Media3 4003
+sample tierLocal t=952967 engine=Libmpv position=950221 audio=950253 video=22805 dropped=4010 buffer=1586 software=true error=Media3 4003
+sample tierLocal t=956550 engine=Libmpv position=953762 audio=953762 video=22890 dropped=4025 buffer=1480 software=true error=Media3 4003
+sample tierLocal t=960153 engine=Libmpv position=957261 audio=957297 video=22974 dropped=4044 buffer=1586 software=true error=Media3 4003
+sample tierLocal t=963698 engine=Libmpv position=960801 audio=960846 video=23059 dropped=4059 buffer=1502 software=true error=Media3 4003
+sample tierLocal t=967286 engine=Libmpv position=964383 audio=964416 video=23145 dropped=4075 buffer=1525 software=true error=Media3 4003
+sample tierLocal t=970866 engine=Libmpv position=968132 audio=968141 video=23235 dropped=4091 buffer=1510 software=true error=Media3 4003
+sample tierLocal t=974425 engine=Libmpv position=971632 audio=971624 video=23319 dropped=4105 buffer=1466 software=true error=Media3 4003
+sample tierLocal t=978044 engine=Libmpv position=975089 audio=975109 video=23402 dropped=4119 buffer=1465 software=true error=Media3 4003
+sample tierLocal t=981592 engine=Libmpv position=978881 audio=978889 video=23493 dropped=4135 buffer=1577 software=true error=Media3 4003
+sample tierLocal t=985154 engine=Libmpv position=982338 audio=982345 video=23576 dropped=4149 buffer=1554 software=true error=Media3 4003
+sample tierLocal t=988721 engine=Libmpv position=985837 audio=985864 video=23660 dropped=4164 buffer=1511 software=true error=Media3 4003
+sample tierLocal t=992337 engine=Libmpv position=989502 audio=989493 video=23748 dropped=4183 buffer=1452 software=true error=Media3 4003
+sample tierLocal t=995936 engine=Libmpv position=993044 audio=993074 video=23833 dropped=4199 buffer=1494 software=true error=Media3 4003
+sample tierLocal t=999482 engine=Libmpv position=996626 audio=996638 video=23919 dropped=4214 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=1003088 engine=Libmpv position=1000166 audio=1000191 video=24004 dropped=4228 buffer=1582 software=true error=Media3 4003
+sample tierLocal t=1006636 engine=Libmpv position=1003708 audio=1003739 video=24089 dropped=4243 buffer=1496 software=true error=Media3 4003
+sample tierLocal t=1010226 engine=Libmpv position=1007373 audio=1007372 video=24177 dropped=4259 buffer=1415 software=true error=Media3 4003
+sample tierLocal t=1013762 engine=Libmpv position=1010915 audio=1010889 video=24262 dropped=4274 buffer=1479 software=true error=Media3 4003
+sample tierLocal t=1017360 engine=Libmpv position=1014497 audio=1014514 video=24348 dropped=4290 buffer=1502 software=true error=Media3 4003
+sample tierLocal t=1020968 engine=Libmpv position=1018162 audio=1018203 video=24436 dropped=4311 buffer=1592 software=true error=Media3 4003
+sample tierLocal t=1024578 engine=Libmpv position=1021703 audio=1021731 video=24521 dropped=4326 buffer=1485 software=true error=Media3 4003
+sample tierLocal t=1028162 engine=Libmpv position=1025202 audio=1025231 video=24605 dropped=4340 buffer=1592 software=true error=Media3 4003
+sample tierLocal t=1031756 engine=Libmpv position=1029034 audio=1029038 video=24697 dropped=4356 buffer=1514 software=true error=Media3 4003
+sample tierLocal t=1035318 engine=Libmpv position=1032492 audio=1032496 video=24780 dropped=4368 buffer=1512 software=true error=Media3 4003
+sample tierLocal t=1038893 engine=Libmpv position=1036073 audio=1036082 video=24865 dropped=4384 buffer=1515 software=true error=Media3 4003
+sample tierLocal t=1042496 engine=Libmpv position=1039532 audio=1039571 video=24949 dropped=4400 buffer=1512 software=true error=Media3 4003
+sample tierLocal t=1046060 engine=Libmpv position=1043281 audio=1043277 video=25038 dropped=4415 buffer=1518 software=true error=Media3 4003
+sample tierLocal t=1049605 engine=Libmpv position=1046696 audio=1046738 video=25120 dropped=4430 buffer=1559 software=true error=Media3 4003
+sample tierLocal t=1053160 engine=Libmpv position=1050238 audio=1050237 video=25205 dropped=4449 buffer=1452 software=true error=Media3 4003
+sample tierLocal t=1056785 engine=Libmpv position=1053779 audio=1053830 video=25290 dropped=4464 buffer=1516 software=true error=Media3 4003
+sample tierLocal t=1060377 engine=Libmpv position=1057528 audio=1057539 video=25380 dropped=4481 buffer=1522 software=true error=Media3 4003
+sample tierLocal t=1063961 engine=Libmpv position=1061068 audio=1061065 video=25465 dropped=4496 buffer=1438 software=true error=Media3 4003
+sample tierLocal t=1067535 engine=Libmpv position=1064650 audio=1064649 video=25551 dropped=4510 buffer=1440 software=true error=Media3 4003
+sample tierLocal t=1071120 engine=Libmpv position=1068399 audio=1068397 video=25641 dropped=4527 buffer=1445 software=true error=Media3 4003
+sample tierLocal t=1074666 engine=Libmpv position=1071815 audio=1071803 video=25723 dropped=4541 buffer=1485 software=true error=Media3 4003
+sample tierLocal t=1078244 engine=Libmpv position=1075357 audio=1075333 video=25808 dropped=4556 buffer=1399 software=true error=Media3 4003
+sample tierLocal t=1081832 engine=Libmpv position=1079148 audio=1079125 video=25899 dropped=4575 buffer=1491 software=true error=Media3 4003
+sample tierLocal t=1085480 engine=Libmpv position=1082605 audio=1082608 video=25982 dropped=4589 buffer=1490 software=true error=Media3 4003
+sample tierLocal t=1089074 engine=Libmpv position=1086187 audio=1086199 video=26068 dropped=4604 buffer=1513 software=true error=Media3 4003
+sample tierLocal t=1092680 engine=Libmpv position=1089895 audio=1089912 video=26157 dropped=4618 buffer=1560 software=true error=Media3 4003
+sample tierLocal t=1096278 engine=Libmpv position=1093394 audio=1093440 video=26241 dropped=4633 buffer=1496 software=true error=Media3 4003
+sample tierLocal t=1099844 engine=Libmpv position=1097018 audio=1097038 video=26328 dropped=4647 buffer=1477 software=true error=Media3 4003
+sample tierLocal t=1103424 engine=Libmpv position=1100600 audio=1100689 video=26414 dropped=4663 buffer=1650 software=true error=Media3 4003
+sample tierLocal t=1106988 engine=Libmpv position=1104057 audio=1104061 video=26497 dropped=4676 buffer=1499 software=true error=Media3 4003
+sample tierLocal t=1110533 engine=Libmpv position=1107682 audio=1107831 video=26584 dropped=4691 buffer=1608 software=true error=Media3 4003
+sample tierLocal t=1114128 engine=Libmpv position=1111389 audio=1111405 video=26673 dropped=4712 buffer=1506 software=true error=Media3 4003
+sample tierLocal t=1117742 engine=Libmpv position=1114972 audio=1114987 video=26759 dropped=4728 buffer=1528 software=true error=Media3 4003
+sample tierLocal t=1121285 engine=Libmpv position=1118596 audio=1118593 video=26846 dropped=4744 buffer=1510 software=true error=Media3 4003
+sample tierLocal t=1124920 engine=Libmpv position=1122012 audio=1122031 video=26928 dropped=4758 buffer=1528 software=true error=Media3 4003
+sample tierLocal t=1128532 engine=Libmpv position=1125761 audio=1125747 video=27018 dropped=4774 buffer=1385 software=true error=Media3 4003
+sample tierLocal t=1132086 engine=Libmpv position=1129135 audio=1129153 video=27099 dropped=4787 buffer=1467 software=true error=Media3 4003
+sample tierLocal t=1135663 engine=Libmpv position=1132841 audio=1132837 video=27188 dropped=4804 buffer=1515 software=true error=Media3 4003
+sample tierLocal t=1139281 engine=Libmpv position=1136341 audio=1136347 video=27272 dropped=4819 buffer=1450 software=true error=Media3 4003
+sample tierLocal t=1142831 engine=Libmpv position=1139965 audio=1139993 video=27359 dropped=4838 buffer=1431 software=true error=Media3 4003
+sample tierLocal t=1146452 engine=Libmpv position=1143548 audio=1143573 video=27445 dropped=4854 buffer=1454 software=true error=Media3 4003
+sample tierLocal t=1150002 engine=Libmpv position=1147255 audio=1147222 video=27534 dropped=4870 buffer=1501 software=true error=Media3 4003
+sample tierLocal t=1153651 engine=Libmpv position=1150921 audio=1150939 video=27622 dropped=4886 buffer=1419 software=true error=Media3 4003
+sample tierLocal t=1157213 engine=Libmpv position=1154379 audio=1154389 video=27705 dropped=4900 buffer=1417 software=true error=Media3 4003
+sample tierLocal t=1160776 engine=Libmpv position=1158003 audio=1158045 video=27792 dropped=4914 buffer=1548 software=true error=Media3 4003
+sample tierLocal t=1164360 engine=Libmpv position=1161627 audio=1161638 video=27879 dropped=4930 buffer=1529 software=true error=Media3 4003
+sample tierLocal t=1167983 engine=Libmpv position=1165126 audio=1165149 video=27963 dropped=4945 buffer=1465 software=true error=Media3 4003
+sample tierLocal t=1171536 engine=Libmpv position=1168707 audio=1168791 video=28049 dropped=4959 buffer=1639 software=true error=Media3 4003
+sample tierLocal t=1175096 engine=Libmpv position=1172331 audio=1172313 video=28136 dropped=4979 buffer=1471 software=true error=Media3 4003
+sample tierLocal t=1178672 engine=Libmpv position=1175748 audio=1175766 video=28218 dropped=4996 buffer=1510 software=true error=Media3 4003
+sample tierLocal t=1182256 engine=Libmpv position=1179289 audio=1179322 video=28303 dropped=5010 buffer=1553 software=true error=Media3 4003
+sample tierLocal t=1185844 engine=Libmpv position=1182996 audio=1183002 video=28392 dropped=5025 buffer=1451 software=true error=Media3 4003
+sample tierLocal t=1189471 engine=Libmpv position=1186620 audio=1186633 video=28479 dropped=5040 buffer=1582 software=true error=Media3 4003
+sample tierLocal t=1193047 engine=Libmpv position=1190161 audio=1190169 video=28564 dropped=5055 buffer=1497 software=true error=Media3 4003
+sample tierLocal t=1196623 engine=Libmpv position=1193702 audio=1193685 video=28649 dropped=5069 buffer=1390 software=true error=Media3 4003
+sample tierLocal t=1200199 engine=Libmpv position=1197283 audio=1197290 video=28734 dropped=5084 buffer=1415 software=true error=Media3 4003
+sample tierLocal t=1203835 engine=Libmpv position=1200992 audio=1201006 video=28823 dropped=5103 buffer=1460 software=true error=Media3 4003
+sample tierLocal t=1207440 engine=Libmpv position=1204616 audio=1204629 video=28910 dropped=5118 buffer=1442 software=true error=Media3 4003
+sample tierLocal t=1211028 engine=Libmpv position=1208197 audio=1208205 video=28996 dropped=5132 buffer=1445 software=true error=Media3 4003
+sample tierLocal t=1214595 engine=Libmpv position=1211697 audio=1211733 video=29080 dropped=5146 buffer=1550 software=true error=Media3 4003
+sample tierLocal t=1218261 engine=Libmpv position=1215364 audio=1215375 video=29168 dropped=5161 buffer=1488 software=true error=Media3 4003
+sample tierLocal t=1221872 engine=Libmpv position=1219029 audio=1219022 video=29256 dropped=5177 buffer=1578 software=true error=Media3 4003
+sample tierLocal t=1225444 engine=Libmpv position=1222528 audio=1222553 video=29340 dropped=5192 buffer=1514 software=true error=Media3 4003
+sample tierLocal t=1229076 engine=Libmpv position=1226277 audio=1226296 video=29430 dropped=5208 buffer=1519 software=true error=Media3 4003
+sample tierLocal t=1232662 engine=Libmpv position=1229900 audio=1229885 video=29517 dropped=5223 buffer=1587 software=true error=Media3 4003
+sample tierLocal t=1236232 engine=Libmpv position=1233484 audio=1233519 video=29603 dropped=5243 buffer=1587 software=true error=Media3 4003
+sample tierLocal t=1239799 engine=Libmpv position=1236858 audio=1236875 video=29684 dropped=5258 buffer=1520 software=true error=Media3 4003
+sample tierLocal t=1243322 engine=Libmpv position=1240607 audio=1240610 video=29774 dropped=5273 buffer=1525 software=true error=Media3 4003
+sample tierLocal t=1246916 engine=Libmpv position=1243897 audio=1243929 video=29853 dropped=5287 buffer=1542 software=true error=Media3 4003
+sample tierLocal t=1250446 engine=Libmpv position=1247481 audio=1247562 video=29939 dropped=5304 buffer=1542 software=true error=Media3 4003
+sample tierLocal t=1253991 engine=Libmpv position=1251062 audio=1251029 video=30025 dropped=5319 buffer=1417 software=true error=Media3 4003
+sample tierLocal t=1257558 engine=Libmpv position=1254729 audio=1254747 video=30113 dropped=5331 buffer=1505 software=true error=Media3 4003
+sample tierLocal t=1261161 engine=Libmpv position=1258144 audio=1258159 video=30195 dropped=5345 buffer=1546 software=true error=Media3 4003
+sample tierLocal t=1264720 engine=Libmpv position=1261685 audio=1261697 video=30280 dropped=5364 buffer=1439 software=true error=Media3 4003
+sample tierLocal t=1268300 engine=Libmpv position=1265517 audio=1265531 video=30372 dropped=5379 buffer=1511 software=true error=Media3 4003
+sample tierLocal t=1271911 engine=Libmpv position=1268975 audio=1268987 video=30455 dropped=5393 buffer=1509 software=true error=Media3 4003
+sample tierLocal t=1275516 engine=Libmpv position=1272514 audio=1272537 video=30540 dropped=5408 buffer=1426 software=true error=Media3 4003
+sample tierLocal t=1279096 engine=Libmpv position=1276139 audio=1276164 video=30627 dropped=5425 buffer=1535 software=true error=Media3 4003
+sample tierLocal t=1282679 engine=Libmpv position=1279679 audio=1279705 video=30712 dropped=5439 buffer=1600 software=true error=Media3 4003
+sample tierLocal t=1286282 engine=Libmpv position=1283472 audio=1283503 video=30803 dropped=5454 buffer=1412 software=true error=Media3 4003
+sample tierLocal t=1289868 engine=Libmpv position=1286971 audio=1286991 video=30887 dropped=5469 buffer=1519 software=true error=Media3 4003
+sample tierLocal t=1293538 engine=Libmpv position=1290636 audio=1290652 video=30975 dropped=5483 buffer=1438 software=true error=Media3 4003
+sample tierLocal t=1297120 engine=Libmpv position=1294219 audio=1294229 video=31061 dropped=5502 buffer=1460 software=true error=Media3 4003
+sample tierLocal t=1300715 engine=Libmpv position=1298009 audio=1298007 video=31152 dropped=5517 buffer=1425 software=true error=Media3 4003
+sample tierLocal t=1304262 engine=Libmpv position=1301508 audio=1301521 video=31236 dropped=5531 buffer=1531 software=true error=Media3 4003
+sample tierLocal t=1307829 engine=Libmpv position=1304966 audio=1304992 video=31319 dropped=5544 buffer=1508 software=true error=Media3 4003
+sample tierLocal t=1311419 engine=Libmpv position=1308548 audio=1308553 video=31405 dropped=5559 buffer=1531 software=true error=Media3 4003
+sample tierLocal t=1314953 engine=Libmpv position=1312089 audio=1312096 video=31490 dropped=5574 buffer=1446 software=true error=Media3 4003
+sample tierLocal t=1318555 engine=Libmpv position=1315796 audio=1315804 video=31579 dropped=5589 buffer=1494 software=true error=Media3 4003
+sample tierLocal t=1322156 engine=Libmpv position=1319338 audio=1319334 video=31664 dropped=5602 buffer=1536 software=true error=Media3 4003
+sample tierLocal t=1325728 engine=Libmpv position=1322962 audio=1322980 video=31751 dropped=5621 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=1329331 engine=Libmpv position=1326418 audio=1326437 video=31834 dropped=5634 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=1332972 engine=Libmpv position=1330126 audio=1330149 video=31923 dropped=5649 buffer=1564 software=true error=Media3 4003
+sample tierLocal t=1336526 engine=Libmpv position=1333625 audio=1333627 video=32007 dropped=5664 buffer=1499 software=true error=Media3 4003
+sample tierLocal t=1340101 engine=Libmpv position=1337124 audio=1337146 video=32091 dropped=5678 buffer=1456 software=true error=Media3 4003
+sample tierLocal t=1343692 engine=Libmpv position=1340665 audio=1340671 video=32176 dropped=5691 buffer=1521 software=true error=Media3 4003
+sample tierLocal t=1347238 engine=Libmpv position=1344496 audio=1344485 video=32268 dropped=5706 buffer=1444 software=true error=Media3 4003
+sample tierLocal t=1350813 engine=Libmpv position=1347955 audio=1347981 video=32351 dropped=5721 buffer=1505 software=true error=Media3 4003
+sample tierLocal t=1354395 engine=Libmpv position=1351455 audio=1351451 video=32435 dropped=5735 buffer=1440 software=true error=Media3 4003
+sample tierLocal t=1358005 engine=Libmpv position=1355079 audio=1355113 video=32522 dropped=5753 buffer=1571 software=true error=Media3 4003
+sample tierLocal t=1361608 engine=Libmpv position=1358785 audio=1358780 video=32610 dropped=5769 buffer=1470 software=true error=Media3 4003
+sample tierLocal t=1365171 engine=Libmpv position=1362409 audio=1362389 video=32697 dropped=5782 buffer=1451 software=true error=Media3 4003
+sample tierLocal t=1368724 engine=Libmpv position=1365992 audio=1365994 video=32783 dropped=5796 buffer=1452 software=true error=Media3 4003
+sample tierLocal t=1372325 engine=Libmpv position=1369533 audio=1369533 video=32868 dropped=5811 buffer=1517 software=true error=Media3 4003
+sample tierLocal t=1375919 engine=Libmpv position=1372990 audio=1372968 video=32951 dropped=5825 buffer=1516 software=true error=Media3 4003
+sample tierLocal t=1379507 engine=Libmpv position=1376531 audio=1376547 video=33036 dropped=5840 buffer=1431 software=true error=Media3 4003
+sample tierLocal t=1383116 engine=Libmpv position=1380030 audio=1380092 video=33121 dropped=5855 buffer=1516 software=true error=Media3 4003
+sample tierLocal t=1386675 engine=Libmpv position=1383654 audio=1383701 video=33207 dropped=5877 buffer=1497 software=true error=Media3 4003
+sample tierLocal t=1390320 engine=Libmpv position=1387571 audio=1387584 video=33301 dropped=5901 buffer=1484 software=true error=Media3 4003
+sample tierLocal t=1393878 engine=Libmpv position=1391070 audio=1391095 video=33385 dropped=5916 buffer=1441 software=true error=Media3 4003
+sample tierLocal t=1397425 engine=Libmpv position=1394485 audio=1394468 video=33467 dropped=5932 buffer=1461 software=true error=Media3 4003
+sample tierLocal t=1400977 engine=Libmpv position=1398234 audio=1398224 video=33557 dropped=5948 buffer=1466 software=true error=Media3 4003
+sample tierLocal t=1404525 engine=Libmpv position=1401733 audio=1401697 video=33641 dropped=5963 buffer=1423 software=true error=Media3 4003
+sample tierLocal t=1408052 engine=Libmpv position=1405149 audio=1405181 video=33723 dropped=5977 buffer=1613 software=true error=Media3 4003
+sample tierLocal t=1411624 engine=Libmpv position=1408731 audio=1408716 video=33809 dropped=5992 buffer=1465 software=true error=Media3 4003
+sample tierLocal t=1415217 engine=Libmpv position=1412272 audio=1412312 video=33894 dropped=6005 buffer=1530 software=true error=Media3 4003
+sample tierLocal t=1418799 engine=Libmpv position=1415937 audio=1415905 video=33982 dropped=6026 buffer=1470 software=true error=Media3 4003
+sample tierLocal t=1422387 engine=Libmpv position=1419437 audio=1419459 video=34066 dropped=6040 buffer=1575 software=true error=Media3 4003
+sample tierLocal t=1425972 engine=Libmpv position=1422977 audio=1423009 video=34151 dropped=6056 buffer=1470 software=true error=Media3 4003
+sample tierLocal t=1429639 engine=Libmpv position=1426811 audio=1426816 video=34243 dropped=6072 buffer=1391 software=true error=Media3 4003
+terminal t=1431934 position=1429101 duration=1434183 audio=1429137 video=34298 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1430612
+terminal t=1432190 position=1429435 duration=1434183 audio=1429411 video=34306 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1430911
+terminal t=1432441 position=1429685 duration=1434183 audio=1429686 video=34312 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1431210
+terminal t=1432692 position=1429935 duration=1434183 audio=1429960 video=34318 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1431508
+terminal t=1432942 position=1430226 duration=1434183 audio=1430214 video=34325 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1431658
+terminal t=1433197 position=1430435 duration=1434183 audio=1430472 video=34330 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1431956
+sample tierLocal t=1433197 engine=Libmpv position=1430435 audio=1430472 video=34330 dropped=6087 buffer=1521 software=true error=Media3 4003
+terminal t=1433448 position=1430435 duration=1434183 audio=1430472 video=34330 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1431956
+nativeEnd clock=6744442 position=1430685 audioSec=1430.7235655024122 videoSec=null aid=1 paused=false outputDrop=6088 decoderDrop=0 eof=false buffer=1432106
+nativeEnd clock=6744524 position=1430810 audioSec=1430.8055635874123 videoSec=null aid=1 paused=false outputDrop=6089 decoderDrop=0 eof=false buffer=1432255
+nativeEnd clock=6744580 position=1430851 audioSec=1430.8614392844124 videoSec=null aid=1 paused=false outputDrop=6089 decoderDrop=0 eof=false buffer=1432404
+nativeEnd clock=6744656 position=1430935 audioSec=1430.9373677574126 videoSec=null aid=1 paused=false outputDrop=6089 decoderDrop=0 eof=false buffer=1432404
+terminal t=1433723 position=1430935 duration=1434183 audio=1430937 video=34342 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1432404
+nativeEnd clock=6744734 position=1430976 audioSec=1431.0158482544127 videoSec=null aid=1 paused=false outputDrop=6089 decoderDrop=0 eof=false buffer=1432554
+nativeEnd clock=6744826 position=1431060 audioSec=1431.1077929924127 videoSec=null aid=1 paused=false outputDrop=6091 decoderDrop=0 eof=false buffer=1432554
+nativeEnd clock=6744939 position=1431226 audioSec=1431.220216703413 videoSec=null aid=1 paused=false outputDrop=6091 decoderDrop=0 eof=false buffer=1432703
+terminal t=1433998 position=1431226 duration=1434183 audio=1431220 video=34349 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1432703
+nativeEnd clock=6745021 position=1431310 audioSec=1431.302638198413 videoSec=null aid=1 paused=false outputDrop=6091 decoderDrop=0 eof=false buffer=1432852
+terminal t=1434054 position=1431310 duration=1434183 audio=1431302 video=34351 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1432852
+nativeEnd clock=6745100 position=1431351 audioSec=1431.381906361413 videoSec=null aid=1 paused=false outputDrop=6091 decoderDrop=0 eof=false buffer=1432852
+terminal t=1434108 position=1431351 duration=1434183 audio=1431381 video=34352 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1432852
+terminal t=1434181 position=1431351 duration=1434183 audio=1431381 video=34352 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1432852
+nativeEnd clock=6745189 position=1431435 audioSec=1431.470715267413 videoSec=null aid=1 paused=false outputDrop=6091 decoderDrop=0 eof=false buffer=1432852
+terminal t=1434241 position=1431435 duration=1434183 audio=1431470 video=34354 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1432852
+nativeEnd clock=6745257 position=1431518 audioSec=1431.5384252024132 videoSec=null aid=1 paused=false outputDrop=6092 decoderDrop=0 eof=false buffer=1433002
+terminal t=1434295 position=1431518 duration=1434183 audio=1431538 video=34356 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433002
+nativeEnd clock=6745312 position=1431560 audioSec=1431.5930459394135 videoSec=null aid=1 paused=false outputDrop=6092 decoderDrop=0 eof=false buffer=1433151
+terminal t=1434346 position=1431560 duration=1434183 audio=1431593 video=34357 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433151
+nativeEnd clock=6745369 position=1431641 audioSec=1431.6510086104136 videoSec=null aid=1 paused=false outputDrop=6092 decoderDrop=0 eof=false buffer=1433151
+terminal t=1434400 position=1431641 duration=1434183 audio=1431650 video=34359 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433151
+nativeEnd clock=6745428 position=1431725 audioSec=1431.7095389904134 videoSec=null aid=1 paused=false outputDrop=6093 decoderDrop=0 eof=false buffer=1433151
+terminal t=1434460 position=1431725 duration=1434183 audio=1431709 video=34361 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433151
+nativeEnd clock=6745512 position=1431766 audioSec=1431.7932261134135 videoSec=null aid=1 paused=false outputDrop=6093 decoderDrop=0 eof=false buffer=1433300
+terminal t=1434511 position=1431766 duration=1434183 audio=1431793 video=34362 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433300
+terminal t=1434564 position=1431766 duration=1434183 audio=1431793 video=34362 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433300
+nativeEnd clock=6745563 position=1431809 audioSec=1431.8449299784136 videoSec=null aid=1 paused=false outputDrop=6093 decoderDrop=0 eof=false buffer=1433300
+terminal t=1434636 position=1431809 duration=1434183 audio=1431844 video=34363 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433300
+nativeEnd clock=6745639 position=1431850 audioSec=1431.9209625524138 videoSec=null aid=1 paused=false outputDrop=6093 decoderDrop=0 eof=false buffer=1433450
+terminal t=1434706 position=1431850 duration=1434183 audio=1431920 video=34364 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433450
+nativeEnd clock=6745731 position=1431975 audioSec=1432.012645544414 videoSec=null aid=1 paused=false outputDrop=6094 decoderDrop=0 eof=false buffer=1433599
+terminal t=1434757 position=1431975 duration=1434183 audio=1432012 video=34367 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433599
+nativeEnd clock=6745796 position=1432059 audioSec=1432.077420305414 videoSec=null aid=1 paused=false outputDrop=6094 decoderDrop=0 eof=false buffer=1433599
+terminal t=1434807 position=1432059 duration=1434183 audio=1432077 video=34369 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433599
+nativeEnd clock=6745870 position=1432100 audioSec=1432.151389107414 videoSec=null aid=1 paused=false outputDrop=6094 decoderDrop=0 eof=false buffer=1433599
+terminal t=1434864 position=1432059 duration=1434183 audio=1432077 video=34369 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433599
+terminal t=1434920 position=1432100 duration=1434183 audio=1432151 video=34370 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433599
+nativeEnd clock=6745963 position=1432225 audioSec=1432.2443616724142 videoSec=null aid=1 paused=false outputDrop=6095 decoderDrop=0 eof=false buffer=1433748
+terminal t=1434971 position=1432100 duration=1434183 audio=1432151 video=34370 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433599
+terminal t=1435024 position=1432225 duration=1434183 audio=1432244 video=34373 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433748
+nativeEnd clock=6746036 position=1432309 audioSec=1432.317664205414 videoSec=null aid=1 paused=false outputDrop=6096 decoderDrop=0 eof=false buffer=1433748
+terminal t=1435075 position=1432309 duration=1434183 audio=1432317 video=34375 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433748
+nativeEnd clock=6746096 position=1432350 audioSec=1432.3775200884143 videoSec=null aid=1 paused=false outputDrop=6096 decoderDrop=0 eof=false buffer=1433898
+terminal t=1435130 position=1432350 duration=1434183 audio=1432377 video=34376 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433898
+nativeEnd clock=6746171 position=1432434 audioSec=1432.4526034844146 videoSec=null aid=1 paused=false outputDrop=6096 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435189 position=1432434 duration=1434183 audio=1432452 video=34378 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+terminal t=1435242 position=1432434 duration=1434183 audio=1432452 video=34378 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746252 position=1432516 audioSec=1432.5336945564145 videoSec=null aid=1 paused=false outputDrop=6097 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435304 position=1432516 duration=1434183 audio=1432533 video=34380 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746328 position=1432600 audioSec=1432.6097364184145 videoSec=null aid=1 paused=false outputDrop=6097 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435355 position=1432600 duration=1434183 audio=1432609 video=34382 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746401 position=1432641 audioSec=1432.6827871224148 videoSec=null aid=1 paused=false outputDrop=6097 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435405 position=1432641 duration=1434183 audio=1432682 video=34383 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746460 position=1432725 audioSec=1432.7414778794148 videoSec=null aid=1 paused=false outputDrop=6098 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435455 position=1432725 duration=1434183 audio=1432741 video=34385 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+terminal t=1435506 position=1432725 duration=1434183 audio=1432741 video=34385 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746513 position=1432766 audioSec=1432.7943904104147 videoSec=null aid=1 paused=false outputDrop=6098 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435558 position=1432766 duration=1434183 audio=1432794 video=34386 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746580 position=1432850 audioSec=1432.861468158415 videoSec=null aid=1 paused=false outputDrop=6098 decoderDrop=0 eof=false buffer=1433983
+nativeEnd clock=6746648 position=1432891 audioSec=1432.929691344415 videoSec=null aid=1 paused=false outputDrop=6098 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435648 position=1432850 duration=1434183 audio=1432861 video=34388 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+terminal t=1435699 position=1432891 duration=1434183 audio=1432929 video=34389 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746710 position=1432975 audioSec=1432.991683917415 videoSec=null aid=1 paused=false outputDrop=6099 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435751 position=1432975 duration=1434183 audio=1432991 video=34391 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746781 position=1433059 audioSec=1433.0624770014151 videoSec=null aid=1 paused=false outputDrop=6099 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435804 position=1433059 duration=1434183 audio=1433062 video=34393 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746856 position=1433100 audioSec=1433.1379214704152 videoSec=null aid=1 paused=false outputDrop=6099 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435857 position=1433100 duration=1434183 audio=1433137 video=34394 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+terminal t=1435907 position=1433100 duration=1434183 audio=1433137 video=34394 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746915 position=1433184 audioSec=1433.1962252944152 videoSec=null aid=1 paused=false outputDrop=6099 decoderDrop=0 eof=false buffer=1433983
+terminal t=1435961 position=1433184 duration=1434183 audio=1433196 video=34396 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6746976 position=1433266 audioSec=1433.2575529694152 videoSec=null aid=1 paused=false outputDrop=6100 decoderDrop=0 eof=false buffer=1433983
+terminal t=1436016 position=1433266 duration=1434183 audio=1433257 video=34398 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+terminal t=1436068 position=1433266 duration=1434183 audio=1433257 video=34398 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6747074 position=1433350 audioSec=1433.3559389034156 videoSec=null aid=1 paused=false outputDrop=6101 decoderDrop=0 eof=false buffer=1433983
+terminal t=1436122 position=1433350 duration=1434183 audio=1433355 video=34400 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6747142 position=1433434 audioSec=1433.4238720294156 videoSec=null aid=1 paused=false outputDrop=6101 decoderDrop=0 eof=false buffer=1433983
+terminal t=1436173 position=1433434 duration=1434183 audio=1433423 video=34402 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6747208 position=1433475 audioSec=1433.4895459904155 videoSec=null aid=1 paused=false outputDrop=6101 decoderDrop=0 eof=false buffer=1433983
+terminal t=1436230 position=1433475 duration=1434183 audio=1433489 video=34403 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433983
+nativeEnd clock=6747277 position=1433559 audioSec=null videoSec=null aid=1 paused=false outputDrop=6101 decoderDrop=0 eof=false buffer=1434142
+terminal t=1436280 position=1433559 duration=1434183 audio=null video=34405 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1434142
+nativeEnd clock=6747335 position=1433600 audioSec=null videoSec=null aid=1 paused=false outputDrop=6101 decoderDrop=0 eof=false buffer=1434142
+terminal t=1436330 position=1433600 duration=1434183 audio=null video=34406 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1434142
+terminal t=1436384 position=1433600 duration=1434183 audio=null video=34406 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1434142
+nativeEnd clock=6747409 position=1433684 audioSec=null videoSec=null aid=1 paused=false outputDrop=6102 decoderDrop=0 eof=false buffer=1434142
+terminal t=1436448 position=1433684 duration=1434183 audio=null video=34408 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1434142
+nativeEnd clock=6747498 position=1433766 audioSec=null videoSec=null aid=1 paused=false outputDrop=6102 decoderDrop=0 eof=false buffer=1434142
+terminal t=1436510 position=1433766 duration=1434183 audio=null video=34410 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1434142
+nativeEnd clock=6747560 position=1433809 audioSec=null videoSec=null aid=1 paused=false outputDrop=6102 decoderDrop=0 eof=false buffer=1434142
+terminal t=1436561 position=1433809 duration=1434183 audio=null video=34411 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1434142
+nativeEnd clock=6747632 position=1433891 audioSec=null videoSec=null aid=1 paused=false outputDrop=6103 decoderDrop=0 eof=false buffer=1433891
+terminal t=1436632 position=1433891 duration=1434183 audio=null video=34413 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433891
+terminal t=1436685 position=1433891 duration=1434183 audio=null video=34413 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433891
+nativeEnd clock=6747701 position=1433975 audioSec=null videoSec=null aid=1 paused=false outputDrop=6103 decoderDrop=0 eof=false buffer=1433975
+terminal t=1436736 position=1433975 duration=1434183 audio=null video=34415 ended=false playing=true renderedAudio=-1 renderedFrames=-1 buffer=1433975
+sample tierLocal t=1436736 engine=Libmpv position=1433975 audio=-1 video=34415 dropped=6103 buffer=0 software=true error=Media3 4003
+eof tick=0 position=1433975 duration=1434183 audio=null video=34415 ended=false
+nativeEnd clock=6747772 position=1434059 audioSec=null videoSec=null aid=1 paused=false outputDrop=6103 decoderDrop=0 eof=false buffer=1434059
+eof tick=1 position=1434059 duration=1434183 audio=null video=34417 ended=false
+nativeEnd clock=6747847 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=false buffer=1434141
+eof tick=2 position=1434141 duration=1434183 audio=null video=34419 ended=false
+nativeEnd clock=6747931 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=true buffer=1434141
+eof tick=3 position=1434141 duration=1434183 audio=null video=34419 ended=false
+eof tick=4 position=1434141 duration=1434183 audio=null video=34419 ended=true
+FAIL tierLocal engine=Libmpv linked=true seek=41 position=1433975 missing=1 stalls=0 crossed=true target=0 reason=Media3 4003 errorMs=232 switchMs=1412 avMs=6374 tookMs=1436736
+nativeEnd clock=6748032 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=true buffer=1434141
+nativeEnd clock=6748083 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=true buffer=1434141
+nativeEnd clock=6748134 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=true buffer=1434141
+nativeEnd clock=6748185 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=true buffer=1434141
+nativeEnd clock=6748244 position=1434141 audioSec=null videoSec=null aid=1 paused=true outputDrop=6103 decoderDrop=0 eof=true buffer=1434141

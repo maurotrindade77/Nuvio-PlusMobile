@@ -68,7 +68,7 @@ def matrix(lines):
     return failed
 
 
-def signed(revision):
+def signed(revision, digest=None):
     failures = []
     raw = read("startup.jsonl")
     try:
@@ -82,10 +82,17 @@ def signed(revision):
         for clip in ("avc","hevc","main10","eac3"):
             name = route + clip
             cells = [line for line in codecs if line.split()[1:2] == [name]]
-            if len(cells)==1 and clip=="main10" and re.search(r"error at \d+ Media3 400[1345]",cells[0]):
+            if len(cells)==1 and cells[0].startswith("FAIL ") and clip=="main10" and re.search(r"error at \d+ Media3 400[1345]",cells[0]):
                 print(f"::notice title=Isolated decoder failure::{cells[0]}")
             elif len(cells)!=1 or not re.match(r"PASS \S+ seek=\d+ end=\d+ frames=[1-9]\d* audio=[1-9]\d*",cells[0]):
                 failures.append(name)
+    if len(codecs)!=8: failures.append("codec-results count")
+    for line in codecs:
+        if line.startswith("PASS "):
+            row=proof13.fields(line)
+            if not (proof13.numeric(row,"seek",245000) and int(row["seek"])<=249000 and
+                    proof13.numeric(row,"end",307000)):
+                failures.append("codec timing "+line.split()[1])
     immediate = read("immediate-results.txt").splitlines()
     for mode in ("None","Off","Srt","Ass"):
         for n in range(1,11):
@@ -117,6 +124,7 @@ def signed(revision):
         failures.append("functional failure")
     try:
         current = revision != CONTROL12 and any(CONTROL12 in line for line in raw.splitlines())
+        if current: failures.extend(proof13.installed(read,revision,digest))
         failures.extend(proof13.validate(read,RECOVERY,current))
     except (ValueError, IndexError, KeyError, TypeError):
         failures.append("malformed raw evidence")
@@ -133,8 +141,11 @@ def review():
             assert re.search(r"android:" + key + r"\(.*?\)=\(type 0x12\)0x0\b", nodes[0])
         print("::notice title=CI component::Disabled, non-exported")
         return
+    apk = Path(os.environ.get("RUNNER_TEMP","."))/(os.environ.get("OPTIMIZED_APK","candidate")+".apk")
+    import hashlib
+    digest = hashlib.sha256(apk.read_bytes()).hexdigest() if apk.is_file() else None
     failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed(
-        sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"]
+        sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"], digest
     )
     if mode == "arm64":
         Path("acceptance.json").write_text(json.dumps({"failed":failures,

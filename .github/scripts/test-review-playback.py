@@ -43,7 +43,7 @@ print("Historical controls isolated; invalid, missing, duplicate, timed-out and 
 # Synthetic evidence with no existing failures, including the otherwise rare
 # case of continuous audio and video at the final L150 checkpoint.
 import json
-from proof13 import TRANSFERS, CONTROL12
+from proof13 import TRANSFERS, CONTROL12, CONTROL_DIGEST
 MODES = ("None", "Off", "Srt", "Ass")
 
 def complete():
@@ -54,6 +54,10 @@ def complete():
             rows.append(json.dumps(dict(records[0], revision=CONTROL12 if beta==12 else revision,
                 mode="warm" if i%2 else "cold",attempt=2*(i//2)+1+(j>=2), firstAudio=600,firstFrame=400,cpu=22)))
             raw.append(f"com.nuvio.plus.performance.beta{beta} {i} {i%2==0} 3500 22 20000 23000 123000")
+    data["package-samples.txt"]=[f"com.nuvio.plus.performance.beta12 {CONTROL_DIGEST} {CONTROL12}",
+                                 f"com.nuvio.plus.performance.beta13 {'d'*64} {revision}"]
+    data["codec-reference-results.txt"]=[f"::notice title=Original beta.12 {route}::FAIL {route} error at 0 Media3 4003 hvc1.2.4.H150.90"
+                                         for route in ("file-main10","range-main10")]
     data["startup.jsonl"] = rows
     data["startup-samples.txt"] = raw
     data["subtitle-results.txt"] = ["PASS ASS visible and removed"]
@@ -69,7 +73,8 @@ def complete():
         result = (f"PASS {name} engine=Libmpv linked=true seek={target} position={position} missing=0 stalls=0 "
                   f"crossed=true target={target} reason=Media3 4003 errorMs=400 switchMs=1100 avMs=3110 tookMs={took}")
         lines.append(result)
-        raw.extend([f"origin {name} Media3 4003",f"linked {name} t=2000"])
+        tier = "L150" if name.startswith("tier") else "H150"
+        raw.extend([f"origin {name} Media3 4003 {tier}",f"linked {name} t=2000"])
         for n in range(0,position-target,4000):
             raw.append(f"sample {name} engine=Libmpv t={n+3000} position={target+n} video={n} audio={target+n}")
         raw.extend([f"sample {name} engine=Libmpv t={took} position={position} video={position} audio={position}",result])
@@ -93,11 +98,17 @@ def complete():
 def evaluate(bundle):
     signed = tools["signed"]
     signed.__globals__["read"] = lambda key: "\n".join(bundle.get(key,[]))
-    return signed(revision)
+    return signed(revision,"d"*64)
 
 base = complete()
 assert evaluate(base)==[], evaluate(base)
 cases = [
+    ("package-samples.txt",lambda rows:[x.replace("d"*64,"f"*64) for x in rows],"package-samples"),
+    ("package-samples.txt",lambda rows:rows[::-1],"package-samples"),
+    ("codec-reference-results.txt",lambda rows:[x.replace("4003","5001") for x in rows],"control beta.12"),
+    ("recovery-samples.txt",lambda rows:[x.replace("H150","L150") for x in rows],"recovery-samples"),
+    ("recovery-samples.txt",lambda rows:[x for x in rows if not x.startswith("linked tierSaved")],"recovery-samples"),
+    ("codec-results.txt",lambda rows:[x.replace("end=307100","end=250000") for x in rows],"codec timing"),
     ("immediate-results.txt",lambda rows:rows[1:],"mpvNone1"),
     ("codec-results.txt",lambda rows:[],"file-main10"),
     ("startup.jsonl",lambda rows:rows[1:],"startup missing 35096ac6 cold 1"),

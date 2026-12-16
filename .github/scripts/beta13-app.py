@@ -10,7 +10,7 @@ import re
 import time
 import subprocess
 
-assert suite in ("ui","history","back","home","rapid","kill","meter")
+assert suite in ("ui","history","back","home","rapid","kill","meter","persistence")
 lock = Lock()
 written = []
 request_no = 0
@@ -312,6 +312,96 @@ def compare():
     snapshot(f"recent-{beta}")
 
 
+def persistence():
+    path=folder+"/no_backup/mobile-usage.json"
+    def read():
+        return json.loads(adb("shell","cat",path))
+    def inspect(label):
+        data=read()
+        p=next((p for p in data.get("profiles",{}).values() if p.get("stars") or p.get("days") or p.get("recent")), {})
+        result=dict(step=label,sequence=data.get("sequence"),stars=len(p.get("stars",[])),recent=len(p.get("recent",[])),
+                    history=len(p.get("history",[])),days=len(p.get("days",{})),
+                    rx=sum(d.get("Canais",{}).get("rx",0) for d in p.get("days",{}).values()),
+                    app=sum(d.get("rx",0) for d in data.get("app",{}).values()))
+        write("persistence.jsonl",result)
+        print(result)
+        return result
+    def show():
+        restart()
+        click("Profile")
+        click("Network",True)
+        click("Consumo de internet")
+    def confirm(name):
+        click(name,True)
+        click("Confirmar")
+        time.sleep(1)
+    restart()
+    click("Live TV")
+    click("Favorite · Channel A")
+    begin("A")
+    time.sleep(8)
+    back_to_tv()
+    time.sleep(2)
+    adb("shell","am","force-stop",pkg)
+    before=inspect("before")
+    assert before["stars"]==before["recent"]==before["history"]==1 and before["rx"]>0
+    # Reopen legacy bytes (before beta.13 no generation or open-owner field).
+    legacy=read()
+    for key in ("sequence","openOwners","undated"): legacy.pop(key,None)
+    adb("shell","-T",f"cat > {path}",data=json.dumps(legacy).encode())
+    ui["launch"]()
+    time.sleep(5)
+    adb("shell","am","force-stop",pkg)
+    migrated=inspect("legacy")
+    assert migrated["sequence"]>0 and migrated["rx"]==before["rx"]
+    # A directory with a child at .new prevents creation even if AtomicFile retries.
+    # This is an I/O error on the private file only. It does not fill the AVD.
+    adb("shell",f"mkdir {path}.new && touch {path}.new/occupied")
+    try:
+        ui["launch"]()
+        click("Live TV")
+        server.step=2
+        begin("B")
+        time.sleep(10)
+        snapshot("io-failure-playing")
+        assert any(" body " in line for line in trace())
+        blocked=inspect("write-blocked")
+        assert migrated["sequence"]==blocked["sequence"] and migrated["rx"]==blocked["rx"]
+    finally:
+        adb("shell",f"rm -f {path}.new/occupied && rmdir {path}.new")
+    time.sleep(4)
+    back_to_tv()
+    time.sleep(2)
+    repaired=inspect("write-restored")
+    assert repaired["rx"]>before["rx"] and repaired["recent"]==repaired["history"]==2
+    # Simulate partial replacement following a committed write.
+    adb("shell","am","force-stop",pkg)
+    adb("shell",f"echo '{{' > {path}.new")
+    ui["launch"]()
+    time.sleep(5)
+    assert inspect("after-partial")["rx"]==repaired["rx"]
+    show()
+    confirm("Limpar os dez itens deste perfil")
+    cleaned=inspect("clear-history")
+    assert cleaned["history"]==0 and cleaned["recent"]==2 and cleaned["rx"]==repaired["rx"]
+    confirm("Reiniciar a medição do aplicativo em todos os perfis")
+    assert inspect("clear-app")["rx"]==repaired["rx"]
+    confirm("Apagar o consumo deste perfil")
+    item=inspect("clear-profile")
+    assert item["stars"]==1 and item["recent"]==2 and item["rx"]==0
+    restart()
+    click("Live TV")
+    click("Recent")
+    click("Clear")
+    modal=ui["wait_for"]("confirmation",lambda n:ui["has"](n,"Clear recent channels?"))
+    ui["tap"](modal,"Clear",last=True)
+    time.sleep(2)
+    item=inspect("clear-recent")
+    assert item["stars"]==1 and item["recent"]==0
+    click("Favorites")
+    snapshot("remaining-favorite")
+
+
 def meter():
     for i,state in enumerate(("active","inactive","inactive","active"),1):
         server.step=i
@@ -340,7 +430,7 @@ with ThreadingHTTPServer(("127.0.0.1",18192),Lab) as server:
     server.step=1
     server.fail_b=False
     Thread(target=server.serve_forever,daemon=True).start()
-    for beta in ((13,) if suite in ("ui","meter") else (12,13)):
+    for beta in ((13,) if suite in ("ui","meter","persistence") else (12,13)):
         server.beta=beta
         pkg=packages[beta]
         folder=f"/data/user/0/{pkg}"
@@ -356,7 +446,7 @@ with ThreadingHTTPServer(("127.0.0.1",18192),Lab) as server:
         adb("reverse","tcp:18192","tcp:18192")
         adb("logcat","-c")
         sc["shot"].__globals__["output"]=out
-        checks = [portuguese,panel,lambda:sc["series"](52814),lambda:sc["series"](84773)] if suite=="ui" else [meter if suite=="meter" else compare]
+        checks = [portuguese,panel,lambda:sc["series"](52814),lambda:sc["series"](84773)] if suite=="ui" else [dict(meter=meter,persistence=persistence).get(suite,compare)]
         for check in checks:
             try:
                 check()

@@ -12,6 +12,7 @@ def fields(line):
 
 def numeric(row, key, minimum=0):
     try:
+        if type(row[key]) is bool: return False
         value = float(row[key])
         return math.isfinite(value) and value >= minimum
     except (KeyError, TypeError, ValueError):
@@ -68,11 +69,15 @@ def recovery_valid(name, samples, result):
     rows = [fields(line) for line in samples if line.startswith(f"sample {name} ")]
     if not rows or rows[0].get("engine") not in ("ExoPlayer","Libmpv"):
         return False
-    if not any(line.startswith(f"origin {name} Media3 400") for line in samples):
+    origins = [line for line in samples if line.startswith(f"origin {name} ")]
+    links = [line for line in samples if line.startswith(f"linked {name} t=")]
+    tier = "L150" if name.startswith("tier") else "H150"
+    if len(origins)!=1 or tier not in origins[0] or origins[0].split()[2:4]!=["Media3",result.partition("reason=Media3 ")[2].split(" ")[0]]:
         return False
-    if not any(line.startswith(f"linked {name} t=") for line in samples):
+    if len(links)!=1 or not numeric(fields(links[0]),"t") or not (
+        samples.index(origins[0])<samples.index(links[0]) and int(fields(links[0])["t"])<=int(fields(result)["tookMs"])):
         return False
-    if samples.count(result)!=1:
+    if samples.count(result)!=1 or samples.index(result)<=samples.index(links[0]):
         return False
     mpv = [row for row in rows if row.get("engine")=="Libmpv"]
     while mpv and not numeric(mpv[0],"audio"):
@@ -85,6 +90,10 @@ def recovery_valid(name, samples, result):
         if any(int(b[k])<=int(a[k]) for k in ("audio","position","video")):
             return False
     evidence = fields(result)
+    if name!="tierSaved" and evidence.get("target")!=("0" if name=="tierLocal" else "247000"):
+        return False
+    if not any(r["position"]==evidence.get("seek") for r in rows):
+        return False
     if mpv[-1]["position"]!=evidence.get("position") or mpv[-1]["t"]!=evidence.get("tookMs"):
         return False
     if name=="tierLocal" and not any(line.startswith("eof ") and "ended=true" in line for line in samples):
@@ -94,7 +103,7 @@ def recovery_valid(name, samples, result):
 
 def display_valid(name, lines):
     relevant = [x.split() for x in lines if x.startswith(name+" ")]
-    if any(len(x)!=5 or not re.fullmatch("[0-9a-f]{64}",x[2]) or not x[1].isdigit() for x in relevant):
+    if any(len(x)!=5 or not re.fullmatch("[0-9a-f]{64}",x[2]) or not x[1].isdigit() or not 0<=int(x[3])<=int(x[4])<=255 for x in relevant):
         return False
     unique = {x[2] for x in relevant if int(x[4])-int(x[3])>40}
     return (len(unique)>=2 and all(int(y[1])>int(x[1]) for x,y in zip(relevant,relevant[1:])))
@@ -139,4 +148,24 @@ def validate(read, recovery, require_ass):
         rows = [line for line in read("live-results.txt").splitlines() if f"Live {case}::PASS " in line]
         if len(rows)!=1 or not live_valid(rows[0],case):
             failures.append("live evidence "+case)
+    return failures
+
+CONTROL_DIGEST = "5c228b7f3a09025e3121587a331f2470c6b8dca2e4a155a5bf57243a4addbe54"
+
+
+def installed(read, revision, expected_digest=None):
+    failures=[]
+    identities = [row.split() for row in read("package-samples.txt").splitlines()]
+    if (len(identities)!=2 or identities[0]!=["com.nuvio.plus.performance.beta12",CONTROL_DIGEST,CONTROL12]
+            or len(identities[1])!=3 or identities[1][0]!="com.nuvio.plus.performance.beta13"
+            or not re.fullmatch("[0-9a-f]{64}",identities[1][1]) or identities[1][1]==CONTROL_DIGEST
+            or expected_digest and identities[1][1]!=expected_digest or identities[1][2]!=revision):
+        failures.append("package-samples identity")
+    historical = read("codec-reference-results.txt").splitlines()
+    for route in ("file-main10","range-main10"):
+        group = [line for line in historical if f"Original beta.12 {route}::" in line]
+        if len(group)!=1 or not re.fullmatch(
+            rf"(FAIL {route} error at \d+ Media3 400[1345] .*H150.*|PASS {route} seek=\d+ end=\d+ frames=[1-9]\d* audio=[1-9]\d* .*)",
+            group[0].rsplit("::",1)[-1]):
+            failures.append("control beta.12 "+route)
     return failures

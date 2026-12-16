@@ -13,7 +13,7 @@ scripts = Path(__file__).resolve().parent
 fixture = root/"nuvio-hls"
 suite = os.environ["SUITE"]
 assert os.environ.get("GITHUB_ACTIONS") == "true"
-assert suite in ("long","avc","markers","ui","history","back","home","rapid","kill","meter")
+assert suite in ("long","avc","markers","ui","history","back","home","rapid","kill","meter","persistence")
 packages = {i:f"com.nuvio.plus.performance.beta{i}" for i in (12,13)}
 
 
@@ -61,7 +61,7 @@ def install(i):
         assert adb("shell","sha256sum",dest+"/"+movie).decode().split()[0] == hashlib.sha256((fixture/movie).read_bytes()).hexdigest()
 
 
-for i in ((13,) if suite in ("ui","avc","meter","markers") else (12,13)):
+for i in ((13,) if suite in ("ui","avc","meter","markers","persistence") else (12,13)):
     install(i)
 os.environ["TRIAL_PACKAGE"]=packages[13]
 runpy.run_path(str(scripts/("beta13-movie.py" if suite in ("avc","long","markers") else "beta13-app.py")),init_globals={

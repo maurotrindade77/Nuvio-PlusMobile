@@ -35,6 +35,13 @@ class Addon(BaseHTTPRequestHandler):
                                          extra=[dict(name="genre", options=["Esportes", "Cinema"]), dict(name="skip")])])
         elif "/catalog/tv/" in path:
             counts["catalog"] += 1
+            if getattr(self.server, "fail_b", False) and name == "Studio B":
+                counts["failed_b"] += 1
+                return self.send_error(503)
+            if "genre=Esportes" in path:
+                counts["sports_" + name[-1]] += 1
+            if "skip=" in path and "skip=0" not in path:
+                counts["pagination"] += 1
             items = [] if "skip=0" not in path and "skip=" in path else [
                 dict(id="fixture" + x, name="Channel " + x, type="tv") for x in "ABCDEF"]
             result = dict(metas=items)
@@ -232,6 +239,61 @@ def isolation():
     click("Channel A", True)
     shot("preserved-history")
     print("::notice title=Scope::Second guest profile empty. First profile restored. Clearing recent kept favorite and usage.")
+
+
+def localized_tv(service):
+    # Only the synthetic test guest of recheck-beta12.py, after the ratings checks.
+    assert os.getenv("GITHUB_ACTIONS") == "true" and adb("get-serialno").startswith(b"emulator-")
+    adb("shell", "am", "force-stop", package)
+    adb("root")
+    try:
+        folder = f"/data/user/0/{package}"
+        uid = int(adb("shell", "stat", "-c", "%u", folder))
+        assert uid >= 10000
+        pref = folder + "/shared_prefs/nuvio_theme_settings.xml"
+        data = b'<map><string name="selected_app_language">pt-BR</string></map>'
+        adb("shell", "-T", f"cat > {pref} && chown {uid}:{uid} {pref} && chmod 600 {pref} && restorecon {pref}", data=data)
+    finally:
+        adb("unroot")
+        adb("reverse", "tcp:18192", "tcp:18192")
+    adb("shell", "cmd", "locale", "set-app-locales", package, "--user", "0", "--locales", "pt-BR")
+    service.fail_b = True
+    restart()
+    click("Tv Ao Vivo")
+    page = ui["wait_for"]("catalog A", lambda nodes: has(nodes, "Channel A"))
+    shot("pt-channels")
+    assert all(has(page, label) for label in ("Início", "Busca", "Tv Ao Vivo", "Biblioteca", "Perfil",
+                                             "Canais", "Favoritos", "Recentes"))
+    assert counts["failed_b"] and has(page, "Studio A")
+    click("Favorito · Channel A")
+    click("Favoritos")
+    shot("pt-star")
+    assert has(screen(), "Channel A")
+    click("Favorito · Channel A")
+    time.sleep(1)
+    assert not has(screen(), "Channel A")
+    click("Recentes")
+    shot("pt-recent")
+    assert not has(screen(), "Channel A")
+    click("Canais")
+    service.fail_b = False
+    click("Todos ▾")
+    shot("pt-sources")
+    click("Studio B")
+    click("Categoria ▾")
+    click("Esportes")
+    ui["wait_for"]("sports", lambda nodes: has(nodes, "Channel A") and has(nodes, "Esportes ▾"))
+    shot("pt-sports")
+    assert counts["sports_B"] and not counts["sports_A"]
+    adb("shell", "wm", "size", "600x1335")
+    time.sleep(2)
+    shot("pt-narrow")
+    assert has(screen(), "Esportes ▾")
+    click("Mais · Studio B · TV", True)
+    time.sleep(1)
+    shot("pt-end")
+    print(f"::notice title=TV pt-BR::observations {dict(counts)}")
+    assert counts["pagination"] and not counts["stream"]
 
 
 def series(show):

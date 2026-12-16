@@ -40,6 +40,7 @@ for package, filename, digest in [
                 for series in (52814, 84773):
                     scenario["series"](series)
                     assert (output / f"series-{series}-full.png").is_file()
+                scenario["localized_tv"](server)
             finally:
                 server.shutdown()
         raise SystemExit(0)

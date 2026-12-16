@@ -137,6 +137,7 @@ class SubtitlePlaybackTest {
         instrumentation.targetContext.assets.open("composeResources/nuvio.composeapp.generated.resources/font/jetbrains_sans_regular.ttf").use { input ->
             fontFile.outputStream().use(input::copyTo)
         }
+        val mounted = mutableStateOf(false)
         try {
             listOf("video.mp4", "captions.srt", "styled.ass").forEach { name ->
                 instrumentation.context.assets.open("subtitles/$name").use { input ->
@@ -158,6 +159,7 @@ class SubtitlePlaybackTest {
                 appearance = SubtitleAppearance("serif", 16, true, 80, 3),
             )
             compose.setContent {
+                if (!mounted.value) return@setContent
                 NuvioTheme {
                     PlatformPlayerSurface(
                         sourceUrl = Uri.fromFile(File(directory, "video.mp4")).toString(),
@@ -174,6 +176,7 @@ class SubtitlePlaybackTest {
                     )
                 }
             }
+            compose.runOnIdle { mounted.value = true }
             compose.waitUntil(30_000) {
                 compose.runOnIdle { snapshot.durationMs > 15_000 && controller?.getSubtitleTracks()?.size == 2 }
             }
@@ -266,6 +269,8 @@ class SubtitlePlaybackTest {
             }
             compose.runOnIdle { assertNull(error) }
         } finally {
+            compose.runOnIdle { mounted.value = false }
+            compose.waitForIdle()
             fontFile.delete()
         }
     }

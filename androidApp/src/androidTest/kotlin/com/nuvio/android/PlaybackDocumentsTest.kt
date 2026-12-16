@@ -35,7 +35,7 @@ class PlaybackDocumentsTest {
             val result = ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
             check("result=42" in result) { "Missing receiver confirmation" }
         }
-        val visible = mutableStateOf(true)
+        val visible = mutableStateOf(false)
         val url = videoUri.toString()
         var player: PlayerEngineController? = null
         var sample = PlayerPlaybackSnapshot()
@@ -55,6 +55,7 @@ class PlaybackDocumentsTest {
                     onError = { if (it != null) denied = true },
                 )
             }
+            compose.runOnIdle { visible.value = true }
             compose.waitUntil(20000) { compose.runOnIdle { sample.isPlaying && sample.positionMs > 1200 } }
             compose.runOnIdle {
                 check(!denied && player!!.canReadContent(url))
@@ -80,6 +81,8 @@ class PlaybackDocumentsTest {
             compose.runOnIdle { player = null; visible.value = true }
             compose.waitUntil(5000) { compose.runOnIdle { denied && player == null } }
         } finally {
+            compose.runOnIdle { visible.value = false }
+            compose.waitForIdle()
             permission("revoke")
             automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
             PlayerSettingsRepository.setAndroidLibmpvHardwareDecodingEnabled(hardware)

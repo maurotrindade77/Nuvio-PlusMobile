@@ -35,7 +35,7 @@ with (out/"device.txt").open("wb") as report:
 def install(i):
     pkg = packages[i]
     apk = root/f"beta{i}.apk"
-    adb("install","--no-streaming",str(apk))
+    subprocess.run(["adb","install","--no-streaming",apk],check=True,timeout=180)
     path = adb("shell","pm","path",pkg).decode().strip().removeprefix("package:")
     actual = adb("shell","sha256sum",path).decode().split()[0]
     assert actual == hashlib.sha256(apk.read_bytes()).hexdigest()

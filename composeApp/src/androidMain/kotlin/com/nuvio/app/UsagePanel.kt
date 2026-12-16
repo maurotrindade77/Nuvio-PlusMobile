@@ -90,6 +90,7 @@ internal fun UsagePanel(close: () -> Unit) {
     val profiles by ProfileRepository.state.collectAsStateWithLifecycle()
     val owner = remember(auth, profiles.activeProfile) { playbackOwner() }
     val ledger by MobileUsage.data.collectAsStateWithLifecycle()
+    val unavailable by MobileUsage.storageUnavailable.collectAsStateWithLifecycle()
     val profile = ledger.profile(owner)
     var byProfile by rememberSaveable { mutableStateOf(false) }
     var period by rememberSaveable { mutableIntStateOf(0) }
@@ -107,6 +108,8 @@ internal fun UsagePanel(close: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onClick = close) { Text("Voltar") }
                 Text("Consumo de internet", style = MaterialTheme.typography.headlineSmall)
+                if (unavailable) Text("Medição parcial. Não foi possível salvar os últimos dados.",
+                    color = MaterialTheme.colorScheme.error)
                 listOf("Aplicativo neste celular", "Reproduções deste perfil").forEachIndexed { index, name ->
                     FilterChip(selected = byProfile == (index == 1), onClick = { byProfile = index == 1 },
                         label = { Text(name) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))

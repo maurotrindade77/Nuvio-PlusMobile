@@ -2301,9 +2301,14 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         view.setPaused(!latestPlayWhenReady.value)
         val snapshot = view.snapshot()
-        view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-        latestOnSnapshot.value(snapshot)
-        nowPlayingController?.syncPlayback(snapshot)
+        // The native dispatcher can resume a Compose test continuation off the
+        // ViewRoot thread. Publish this first poll like all subsequent polls.
+        withContext(Dispatchers.Main.immediate) {
+            if (view !== playerViewRef) return@withContext
+            view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
+            latestOnSnapshot.value(snapshot)
+            nowPlayingController?.syncPlayback(snapshot)
+        }
     }
 
     LaunchedEffect(playerViewRef, resizeMode) {

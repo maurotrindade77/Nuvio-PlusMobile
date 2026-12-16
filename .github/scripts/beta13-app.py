@@ -129,7 +129,7 @@ def ledger():
 
 def trace():
     raw=adb("logcat","-d","-v","raw","-s","NuvioUsage:I","*:S").decode().splitlines()
-    return [line for line in raw if re.fullmatch(r"t=\d+ (body|commit|readback|end|rating) [a-zA-Z0-9.:= -]+",line)]
+    return [line for line in raw if re.fullmatch(r"t=\d+ (body|commit|readback|end|rating|progress) [a-zA-Z0-9.:= -]+",line)]
 
 
 def snapshot(label):
@@ -284,12 +284,13 @@ def compare():
         seen=[int(re.search(r"request=(\d+)",line)[1]) for line in eligible]
         c=sum(int(re.search(r" C=(\d+)",line)[1]) for line in eligible) if eligible else None
         d=max((int(re.search(r" D=(\d+)",line)[1]) for line in eligible),default=None)
+        observed_d=max((int(m[1]) for x in lines if (m:=re.search(r" D=(\d+)",x))),default=None)
         expected=(letter+expected.replace(letter,""))[:10]
         order=final.get("history")==final.get("recent")==expected
         amount=final.get("total",0)-current.get("total",0)
         row=dict(beta=beta,step=index,letter=letter,begin=before,action=action,checkpoint=checkpoint,
                  immediate=immediate,final=final,reopened=reopened,A=sum(x["A"] for x in bodies),
-                 B=sum(x["B"] for x in bodies),C=c,D=d,credited=amount,order=order,
+                 B=sum(x["B"] for x in bodies),C=c,D=d,observedD=observed_d,credited=amount,order=order,
                  closed=any(" end " in x for x in lines) if beta==13 else None,
                  exact_ids=set(seen)==ids and len(seen)==len(ids),n=len(bodies),observed=ms())
         write("sessions.jsonl",row)

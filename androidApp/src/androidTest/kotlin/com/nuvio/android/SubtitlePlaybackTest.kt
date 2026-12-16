@@ -95,7 +95,12 @@ class SubtitlePlaybackTest {
                         sourceUrl = movie, externalSubtitles = captions, modifier = Modifier.fillMaxSize(),
                         playbackEngine = AndroidPlaybackEngine.Libmpv, playWhenReady = !paused,
                         onControllerReady = { controller = it },
-                        onSnapshot = { snapshot = it },
+                        onSnapshot = {
+                            check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                                "MPV snapshot delivered off the Android UI thread"
+                            }
+                            snapshot = it
+                        },
                         onError = { check(it == null) },
                     )
                 }

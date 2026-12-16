@@ -38,6 +38,7 @@ internal fun safeTvId(id: String) = id.isNotBlank() && id.length <= 200 &&
 
 internal object MobileUsage : MobilePlayback {
     val data = MutableStateFlow(UsageLedger())
+    val storageUnavailable = MutableStateFlow(false)
     private lateinit var context: Context
     private lateinit var file: AtomicFile
     private val worker = Executors.newSingleThreadScheduledExecutor()
@@ -155,13 +156,17 @@ internal object MobileUsage : MobilePlayback {
                     record { "readback visit=${session.item.session} seq=${snapshot.sequence} E=${observed?.volume?.rx} closed=${session.closed}" }
                 }
                 record { "commit seq=${snapshot.sequence} bytes=${encoded.size} active=${activeOwners.size}" }
+                storageUnavailable.value = false
                 lastSaved = snapshot
                 data.value = snapshot
             } catch (error: Exception) {
                 runCatching { file.failWrite(output) }
                 throw error
             }
-        }.onFailure { android.util.Log.w("Usage", "Measurement temporarily unavailable") }
+        }.onFailure {
+            storageUnavailable.value = true
+            android.util.Log.w("Usage", "Measurement temporarily unavailable")
+        }
     }
 
     fun favorite(owner: String, channel: TvChannel, selected: Boolean) = worker.execute {
@@ -271,19 +276,19 @@ internal object MobileUsage : MobilePlayback {
         private var dayEnds = nextMidnight(item.started)
         private val priorDays = mutableMapOf<String, Array<AtomicLong>>()
 
-        fun attach() {
+        @Synchronized fun attach() {
             handles.incrementAndGet()
             phase = Phase.ACTIVE
             requestFlush()
         }
 
-        override fun finish() {
+        @Synchronized override fun finish() {
             if (handles.decrementAndGet() > 0) return
             phase = Phase.FINISHING
             worker.execute { closeIfIdle(); save() }
         }
 
-        private fun closeIfIdle() {
+        @Synchronized private fun closeIfIdle() {
             if (phase == Phase.FINISHING && handles.get() == 0 && requests.get() == 0) {
                 phase = Phase.CLOSED
                 record { "end visit=${item.session} C=${completed.get()} D=${accepted.get()}" }
@@ -334,7 +339,14 @@ internal object MobileUsage : MobilePlayback {
             }
             val transport = if (AppDns.networkChanges.value.toLong() == lastNetworkChange) network else 0
             counters[transport + if (outgoing) 3 else 0].addAndGet(bytes)
-            if (!outgoing) accepted.addAndGet(bytes)
+            if (!outgoing) {
+                val total = accepted.addAndGet(bytes)
+                // Only an opted-in emulator emits checkpoints. The external
+                // log reader can bound uncommitted reads even after process death.
+                if (trace && (total - bytes) / 131072 != total / 131072) {
+                    record { "progress visit=${item.session} D=$total" }
+                }
+            }
             if (pendingBytes.addAndGet(bytes) >= 512 * 1024) requestFlush()
         }
 

@@ -49,7 +49,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-full-debug-build-beta13-${{ (inputs.suite13 || inputs.capture_ratings || inputs.capture_history) && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-beta13-ui-${{ (inputs.suite13 || inputs.capture_ratings || inputs.capture_history) && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

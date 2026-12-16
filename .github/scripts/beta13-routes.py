@@ -63,7 +63,14 @@ def torrent():
     print(report)
     assert result.startswith("PASS ") and readings
     assert all(v["index"]=="1" for v in readings)
-    assert len(engine)>3 and all(v["activeStreams"]==v["activeTorrents"]==1 for v in engine)
+    assert len(engine)>3
+    # At engine creation both route counts are zero. Only a strictly empty
+    # prefix can precede the single active stream, never a shared interval.
+    first=next(i for i,v in enumerate(engine) if v["activeStreams"]==v["activeTorrents"]==1)
+    assert all(v["activeStreams"]==v["activeTorrents"]==v["payloadDown"]==v["delivered"]==0
+               for v in engine[:first])
+    assert all(v["activeStreams"]==v["activeTorrents"]==1 for v in engine[first:])
+    assert all(a["payloadDown"]<=b["payloadDown"] for a,b in zip(engine,engine[1:]))
     assert {str(v["generation"]) for v in engine}=={v["generation"] for v in readings}
     assert len(set(v["generation"] for v in readings))==1
     assert final["volume"]==reopened["volume"] and not final["active"]

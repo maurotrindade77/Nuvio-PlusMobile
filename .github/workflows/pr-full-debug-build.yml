@@ -24,6 +24,10 @@ on:
         description: Capture full episode cards on the verified beta.12 APK instead of repeating paired playback
         type: boolean
         default: false
+      suite13:
+        description: Additional signed beta.13 suite for a verified build specified in clock_run
+        type: string
+        required: false
       clock_run:
         description: Review the sanitized MPV measurements of an earlier run without rebuilding
         type: string
@@ -45,12 +49,95 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-full-debug-build-beta13-${{ (inputs.capture_ratings || inputs.capture_history) && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-beta13-${{ (inputs.suite13 || inputs.capture_ratings || inputs.capture_history) && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  beta13-evidence:
+    name: Verify beta.13 ${{ inputs.suite13 }}
+    if: inputs.clock_run != '' && inputs.suite13 && github.ref_name == 'android-dns-network-recovery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 185
+    env:
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta13
+      SIDE_BY_SIDE: 'true'
+      SUITE: ${{ inputs.suite13 }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify provenance and download the original signed packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.clock_run }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          sudo chmod a+rw /dev/kvm
+          cd "$RUNNER_TEMP"
+          mkdir -p audit
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq '[.head_branch,.head_sha,.path]|@tsv' > source
+          read -r branch sha path < source
+          [[ "$branch" == android-dns-network-recovery && "$path" == .github/workflows/pr-full-debug-build.yml && "$sha" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" --jq '.artifacts[] | select(.name=="nuvio-mobile-full-optimized-arm64-teste") | [.id,.digest]|@tsv' > package
+          read -r id digest < package
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > beta13.zip
+          echo "${digest#sha256:}  beta13.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16948261119/zip" > beta12.zip
+          echo "42520e0847e587bce6f621ac757ec54596ce6621d3a047d92170f75f731699e6  beta12.zip" | sha256sum -c -
+          for beta in 12 13; do
+            file="beta$beta"
+            unzip -tq "$file.zip"
+            [[ "$(unzip -Z1 "$file.zip")" == nuvio-mobile-full-optimized-arm64-teste.apk ]]
+            unzip -p "$file.zip" > "$file.apk"
+          done
+          echo "5c228b7f3a09025e3121587a331f2470c6b8dca2e4a155a5bf57243a4addbe54  beta12.apk" | sha256sum -c -
+          { cat source package; sha256sum beta1[23].apk beta1[23].zip; lscpu; } > audit/inputs.txt
+          cat audit/inputs.txt
+      - name: Prepare deterministic local sources and audio monitor
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg || ! command -v pulseaudio; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          fi
+          if pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=lab rate=48000; then
+            pactl set-default-sink lab
+            pactl list short sinks >> "$RUNNER_TEMP/audit/inputs.txt"
+          fi
+          if [[ "$SUITE" == long || "$SUITE" == avc ]]; then
+            mkdir -p "$RUNNER_TEMP/nuvio-hls"
+            bash .github/scripts/prepare-codec-fixtures.sh
+            bash .github/scripts/beta13-media.sh
+          elif [[ "$SUITE" == markers ]]; then
+            mkdir -p "$RUNNER_TEMP/nuvio-hls"
+          else
+            bash .github/scripts/prepare-playback-fixture.sh
+          fi
+      - name: Run selected verification on the two installed APKs
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          disk-size: 8192M
+          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
+          disable-animations: true
+          script: |
+            adb shell wm size 720x1440
+            adb shell wm density 300
+            python3 -u .github/scripts/beta13-lab.py
+      - name: Save sanitized evidence separately
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: beta13-${{ inputs.suite13 }}-measurements
+          path: ${{ runner.temp }}/audit
+          retention-days: 30
+          if-no-files-found: error
+
   clock-evidence:
-    if: inputs.clock_run != ''
+    if: inputs.clock_run != '' && !inputs.suite13
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

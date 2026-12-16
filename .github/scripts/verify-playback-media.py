@@ -284,8 +284,8 @@ def exercise(scenario):
         page = ui["wait_for"]("HTTP consent", lambda nodes: ui["has"](nodes, once))
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
-    screen = scenario.startswith("tier") or scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
-    deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 460 if scenario == "roundLate" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
+    screen = scenario.startswith("tier") or scenario in ("avcLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
+    deadline = time.monotonic() + (1850 if scenario in ("tierLocal","avcLocal") else 460 if scenario == "roundLate" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
     next_capture = time.monotonic() + (5 if scenario=="tierRemote" else 12)
     milestones = set()
     while time.monotonic() < deadline:

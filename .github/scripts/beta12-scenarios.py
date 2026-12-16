@@ -109,7 +109,7 @@ def configure(enabled):
     adb("reverse", "tcp:18192", "tcp:18192")
 
 
-def tv():
+def tv(graceful=False):
     restart()
     start = time.monotonic()
     click("Live TV")
@@ -134,6 +134,11 @@ def tv():
         tap(page, "Local TV")
     time.sleep(12)
     shot("tv-playing")
+    if graceful:
+        adb("shell", "input", "keyevent", "BACK")
+        time.sleep(2)
+        adb("shell", "input", "keyevent", "HOME")
+        time.sleep(7)
     restart()
     click("Live TV")
     click("Recent")

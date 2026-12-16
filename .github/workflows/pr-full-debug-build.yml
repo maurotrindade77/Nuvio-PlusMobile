@@ -108,6 +108,48 @@ jobs:
           cd "$(dirname "$results")"
           python3 "$GITHUB_WORKSPACE/.github/scripts/review-playback.py" arm64 "$revision"
 
+      - name: Prepare published beta.12 and original beta.11 for the paired recheck
+        if: inputs.review_arm64 && inputs.clock_run == '49661287291'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16790025365/zip" > "$RUNNER_TEMP/control.zip"
+          echo "c285cb69e71f51273fe5ee94a60bd973c1f7f20d98f9badfb4257980c118187d  $RUNNER_TEMP/control.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/control.zip" > "$RUNNER_TEMP/control.apk"
+          bash .github/scripts/prepare-playback-fixture.sh
+          bash .github/scripts/prepare-codec-fixtures.sh
+      - name: Recheck HLS on normal exit and paired HEVC Main 10 playback
+        if: inputs.review_arm64 && inputs.clock_run == '49661287291'
+        env:
+          SIDE_BY_SIDE: 'true'
+          TRIAL_PACKAGE: com.nuvio.plus.performance.beta12
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          disk-size: 6144M
+          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
+          disable-animations: true
+          script: |
+            adb shell wm size 720x1440
+            adb shell wm density 300
+            python3 .github/scripts/recheck-beta12.py
+      - name: Upload paired recheck evidence
+        if: always() && inputs.review_arm64 && inputs.clock_run == '49661287291'
+        uses: actions/upload-artifact@v7
+        with:
+          name: beta12-paired-evidence
+          path: ${{ runner.temp }}/arm64-http-settings
+          retention-days: 30
+
   full-debug-build:
     if: inputs.clock_run == '' && !inputs.native_only
     name: Build ${{ matrix.distribution }} ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) && 'optimized' || 'debug' }} APK

@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.nuvio.ci.marker">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <application android:label="AVD marker meter" android:allowBackup="false">
+        <activity android:name=".Probe" android:exported="true"/>
+    </application>
+</manifest>

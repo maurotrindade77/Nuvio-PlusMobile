@@ -26,6 +26,9 @@ adb = ui["adb"]
 assert adb("get-serialno").startswith(b"emulator-")
 assert b"1" in (adb("shell","getprop","ro.boot.qemu")+adb("shell","getprop","ro.kernel.qemu"))
 adb("root")
+if (root/"probe.apk").exists():
+    subprocess.run(["adb","install","-g",root/"probe.apk"],check=True,timeout=180)
+    adb("shell","cmd","media_session","volume","--stream","3","--set","13")
 with (out/"device.txt").open("wb") as report:
     for args in ["getprop ro.product.cpu.abilist","getprop ro.build.version.sdk","getconf PAGE_SIZE",
                  "getprop ro.dalvik.vm.native.bridge","dumpsys thermalservice | head -15"]:

@@ -11,6 +11,32 @@ import time
 scenario = "tierLocal" if suite=="long" else "avcLocal"
 errors = []
 
+
+def probe_start(folder):
+    if not (root/"probe.apk").exists(): return
+    adb("shell","am","force-stop","com.nuvio.ci.marker")
+    adb("shell","am","start","-W","-n","com.nuvio.ci.marker/.Probe")
+    a=time.monotonic_ns()//1000000
+    up=float(adb("shell","cat","/proc/uptime").decode().split()[0])*1000
+    b=time.monotonic_ns()//1000000
+    (folder/"offset.txt").write_text(f"{a} {up} {b}")
+
+
+def probe_result(folder):
+    rows=[]
+    if not (folder/"offset.txt").exists(): return rows
+    a,up,b=map(float,(folder/"offset.txt").read_text().split())
+    offset=(a+b)/2-up
+    logs=adb("logcat","-d","-v","raw","-s","MarkerProbe:I","*:S").decode().splitlines()
+    for line in logs:
+        if re.fullmatch(r"\d+ \d+ \d+",line):
+            t,lo,hi=map(int,line.split())
+            rows.append([round(t+offset),lo,hi])
+        elif line.startswith("unavailable"): print(line)
+    (folder/"output.csv").write_text("".join(f"{t},{lo},{hi}\n" for t,lo,hi in rows))
+    adb("shell","am","force-stop","com.nuvio.ci.marker")
+    return rows
+
 def monitor(folder, pkg, stop):
     # Sample the audio sink independently from the app. Store only 50ms RMS levels.
     try:
@@ -69,7 +95,7 @@ def terminal(folder,stop):
 if suite=="markers":
     runpy = __import__("runpy")
     runpy.run_path(str(scripts/"beta13-markers.py"),init_globals={name:globals()[name] for name in (
-        "out","fixture","monitor","adb","tool","packages")})
+        "out","fixture","monitor","adb","tool","packages","probe_start","probe_result")})
     raise SystemExit(0)
 
 for index,beta in enumerate((12,13,13,12) if suite=="long" else (13,),1):
@@ -90,7 +116,9 @@ for index,beta in enumerate((12,13,13,12) if suite=="long" else (13,),1):
     for worker in workers: worker.start()
     try:
         start = time.monotonic_ns()//1000000
+        probe_start(folder)
         result = media["exercise"](scenario)
+        probe_result(folder)
         print("Result",index,beta,result)
         (folder/"summary.txt").write_text(f"{start} {time.monotonic_ns()//1000000}\n{result}\n")
         if not (result.startswith("PASS ") or suite=="avc" and result.startswith("DIRECT ")):

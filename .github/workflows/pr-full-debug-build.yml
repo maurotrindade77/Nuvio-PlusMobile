@@ -100,7 +100,15 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
           fi
+          if [[ "$SUITE" == markers || "$SUITE" == long ]]; then
+            bash .github/scripts/audio-test/build.sh
+          fi
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$RUNNER_TEMP/sound}"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           if pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=lab rate=48000; then
+            echo "PULSE_SERVER=$(pactl info | sed -n 's/^Server String: //p')" >> "$GITHUB_ENV"
             pactl set-default-sink lab
             pactl list short sinks >> "$RUNNER_TEMP/audit/inputs.txt"
           fi

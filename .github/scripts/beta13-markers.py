@@ -42,6 +42,7 @@ for mode in ("full","short","cut","freeze"):
     adb("shell","am","force-stop",pkg)
     adb("push",str(clip),dest)
     adb("shell",f"chown -R {uid}:{uid} {folder0}/files/downloads && restorecon -R {folder0}/files/downloads")
+    probe_start(folder)
     ui["launch"]()
     time.sleep(3)
     adb("logcat","-c")
@@ -62,6 +63,7 @@ for mode in ("full","short","cut","freeze"):
             if "18700" in times:
                 if mode=="cut" and "mute" not in times:
                     # Fault injection happens outside the player on the sink input.
+                    adb("shell","cmd","media_session","volume","--stream","3","--set","0")
                     active=subprocess.check_output(["pactl","list","short","sink-inputs"]).decode()
                     for line in active.splitlines():
                         subprocess.run(["pactl","set-sink-input-mute",line.split()[0],"1"],check=True)
@@ -76,6 +78,8 @@ for mode in ("full","short","cut","freeze"):
         stop.set()
         worker.join(3)
         adb("shell","am","force-stop",pkg)
+    if mode=="cut": adb("shell","cmd","media_session","volume","--stream","3","--set","13")
+    probe=probe_result(folder)
     green=[]
     hashes=set()
     for a,b in frames:
@@ -87,12 +91,18 @@ for mode in ("full","short","cut","freeze"):
     audio=[tuple(map(float,line.split(","))) for line in (folder/"audio.csv").read_text().splitlines()]
     low=[t for t,v,z in audio if v>50 and 19<=z<=25]
     high=[t for t,v,z in audio if v>50 and 40<=z<=48]
+    detector="pulse"
+    inside=[t for t,lo,hi in probe if lo>=50 and lo>4*hi]
+    if len(inside)>50:
+        detector="Android Visualizer"
+        low=inside
+        high=[t for t,lo,hi in probe if hi>=50 and hi>4*lo]
     overlap=sum(any(a<=t<=b for t in high) for a,b in green)
     ok=bool(len(low)>50 and "18700" in times)
     if mode=="freeze": ok=ok and len(hashes)==1 and not green and len(high)>8
     elif mode=="full": ok=ok and len(high)>8 and overlap>=1
     else: ok=ok and bool(green) and not high and low[-1]<green[0][0]
-    result=dict(mode=mode,frames=frames,green=green,distinct=len(hashes),milestones=times,low=len(low),
+    result=dict(mode=mode,detector=detector,frames=frames,green=green,distinct=len(hashes),milestones=times,low=len(low),
         last440=max(low,default=None),high=len(high),last880=max(high,default=None),overlap=overlap,ok=ok)
     (folder/"verdict.json").write_text(json.dumps(result))
     print(result)

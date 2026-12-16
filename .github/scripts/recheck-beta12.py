@@ -31,6 +31,18 @@ for package, filename, digest in [
     ui["seed_guest"].__globals__["PACKAGE"] = package
     ui["seed_guest"]()
     time.sleep(4)
+    if os.getenv("CAPTURE_RATINGS") == "true":
+        assert package == candidate
+        with ThreadingHTTPServer(("127.0.0.1", 18192), scenario["Addon"]) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                scenario["configure"](True)
+                for series in (52814, 84773):
+                    scenario["series"](series)
+                    assert (output / f"series-{series}-full.png").is_file()
+            finally:
+                server.shutdown()
+        raise SystemExit(0)
     adb("shell", "am", "force-stop", package)
     adb("root")
     adb("shell", "pm", "enable", package + "/com.nuvio.app.features.player.PlaybackFixtureActivity")

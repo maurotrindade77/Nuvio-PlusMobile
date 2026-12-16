@@ -16,6 +16,10 @@ on:
         description: Include ARM64 samples and check the APK ZIP from the selected clock run
         type: boolean
         default: false
+      capture_ratings:
+        description: Capture full episode cards on the verified beta.12 APK instead of repeating paired playback
+        type: boolean
+        default: false
       clock_run:
         description: Review the sanitized MPV measurements of an earlier run without rebuilding
         type: string
@@ -37,7 +41,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-full-debug-build-${{ inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-${{ inputs.capture_ratings && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -115,6 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
+          if [[ "${{ inputs.capture_ratings }}" == true ]]; then exit 0; fi
           if ! command -v ffmpeg; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
@@ -128,6 +133,7 @@ jobs:
         if: inputs.review_arm64 && inputs.clock_run == '49661287291'
         env:
           SIDE_BY_SIDE: 'true'
+          CAPTURE_RATINGS: ${{ inputs.capture_ratings }}
           TRIAL_PACKAGE: com.nuvio.plus.performance.beta12
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:

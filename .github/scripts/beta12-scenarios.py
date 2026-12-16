@@ -258,7 +258,10 @@ def series(show):
                 y = str((top + bottom) // 2 - 40)
                 adb("shell", "input", "swipe", "515", y, "40", y, "400")
                 shot(f"series-{show}-next")
+                # Complete the scroll to the end so the second card's date is inside the viewport.
+                adb("shell", "input", "swipe", "570", y, "90", y, "320")
                 if has(screen(), str(ratings[1])):
+                    shot(f"series-{show}-full")
                     print(f"::notice title=Next episode::{show} second value visible={ratings[1]}")
                     return
         adb("shell", "input", "swipe", "360", "1050", "360", "620", "500")

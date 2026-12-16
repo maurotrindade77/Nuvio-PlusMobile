@@ -133,6 +133,7 @@ def trace():
 
 
 def snapshot(label):
+    time.sleep(1.2)
     ui["capture"](out,label+".png")
 
 
@@ -179,6 +180,7 @@ def portuguese():
     click("Favorito · Channel A")
     snapshot("canais")
     click("Favoritos")
+    page=ui["wait_for"]("only starred channels",lambda n: ui["has"](n,"Channel A") and not ui["has"](n,"Channel C"))
     snapshot("favoritos")
     assert not (out/"resolutions.jsonl").exists()
     begin("A",True)
@@ -189,6 +191,7 @@ def portuguese():
     restart()
     click("Tv Ao Vivo")
     click("Recentes")
+    ui["wait_for"]("recent",lambda n:ui["has"](n,"Limpar") and ui["has"](n,"Channel A"))
     snapshot("recentes")
     resolution=json.loads((out/"resolutions.jsonl").read_text().splitlines()[0])
     stored=adb("shell","cat",folder+"/no_backup/mobile-usage.json").decode()
@@ -198,6 +201,7 @@ def portuguese():
         problems.append("channel identity")
     click("Canais")
     click("Todos ▾")
+    ui["wait_for"]("origin picker",lambda n:ui["has"](n,"Studio B"))
     snapshot("origens")
     click("Studio B")
     click("Categoria ▾")

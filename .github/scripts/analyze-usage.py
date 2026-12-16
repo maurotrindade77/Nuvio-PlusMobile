@@ -27,6 +27,7 @@ def report(folder):
         observed=[]
         worst=0
         gaps=[]
+        bounds=[]
         delta=[]
         for r in sessions:
             start=r["step"]
@@ -73,14 +74,20 @@ def report(folder):
             pending=max(0,(r["observedD"] or 0)-e)
             totals["confirmedPending"]+=pending
             worst=max(worst,pending)
-            stamps=[int(line.split()[0][2:]) for line in messages if " commit " in line or " progress " in line or " body " in line]
-            commits=[int(line.split()[0][2:]) for line in messages if " commit " in line]
-            if pending and commits and stamps: gaps.append(max(stamps)-max(commits))
+            # Logcat includes the next process. Restrict the last write to the
+            # exact sequence on disk after the abrupt stop, before reopening.
+            stamps=[int(x.split()[0][2:]) for x in messages if " progress " in x or " body " in x]
+            seq=f.get("seq")
+            commits=[int(x.split()[0][2:]) for x in messages if f" commit seq={seq} " in x]
+            following=[int(x.split()[0][2:]) for x in messages if seq and f" commit seq={seq+1} " in x]
+            if pending and commits and stamps:
+                gaps.append(max(stamps)-max(commits))
+                if following: bounds.append(min(following)-max(commits))
             if case=="kill":
                 observed.append([start,r["B"],r["C"],r["observedD"],e,pending,after.get("partial")])
         result.update(totals)
         result.update(worstGap=max(delta),medianGap=median(delta),last=sessions[-1]["final"].get("recent"))
-        if observed: result.update(worstPending=worst,observedWindowMs=max(gaps,default=None),kill=observed)
+        if observed: result.update(worstPending=worst,observedWindowMs=max(gaps,default=None),nextProcessBoundMs=max(bounds,default=None),windows=gaps,kill=observed)
         trials.append(result)
     return trials
 

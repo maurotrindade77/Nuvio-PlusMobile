@@ -25,6 +25,10 @@ def probe_start(folder):
 def probe_result(folder):
     rows=[]
     if not (folder/"offset.txt").exists(): return rows
+    start=time.monotonic_ns()//1000000
+    uptime=float(adb("shell","cat","/proc/uptime").decode().split()[0])*1000
+    end=time.monotonic_ns()//1000000
+    (folder/"last-offset.txt").write_text(f"{start} {uptime} {end}")
     a,up,b=map(float,(folder/"offset.txt").read_text().split())
     offset=(a+b)/2-up
     logs=adb("logcat","-d","-v","raw","-s","MarkerProbe:I","*:S").decode().splitlines()
@@ -79,7 +83,7 @@ def terminal(folder,stop):
     n = 0
     while not stop.wait(.8):
         try:
-            lines = adb("logcat","-d","-t","10","-v","raw","-s","NuvioFixture:W","*:S").decode()
+            lines = adb("logcat","-d","-v","raw","-s","NuvioFixture:W","*:S").decode()
             if not any(int(p)>=threshold for p in re.findall(r"position=(\d+)",lines)):
                 continue
             for n in range(14):
@@ -98,14 +102,14 @@ if suite=="markers":
         "out","fixture","monitor","adb","tool","packages","probe_start","probe_result")})
     raise SystemExit(0)
 
-for index,beta in enumerate((12,13,13,12) if suite=="long" else (13,),1):
+for index,beta in enumerate((12,13,13,12) if os.environ["SUITE"]=="long" else (13,),1):
     pkg = packages[beta]
     folder = out/f"{index}-beta{beta}"
     folder.mkdir()
     os.environ["TRIAL_PACKAGE"] = pkg
     media = tool("verify-playback-media")
     for old in packages.values():
-        if suite=="long" or old==pkg: adb("shell","am","force-stop",old)
+        if os.environ["SUITE"]=="long" or old==pkg: adb("shell","am","force-stop",old)
     stop = threading.Event()
     workers = [threading.Thread(target=fn,args=(folder,pkg,stop),daemon=True) for fn in (sample,monitor)]
     # Avoid polling logcat for the full 24 minutes just to find the final 5 seconds.

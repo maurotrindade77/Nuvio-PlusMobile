@@ -12,6 +12,8 @@ out = root/"audit"
 scripts = Path(__file__).resolve().parent
 fixture = root/"nuvio-hls"
 suite = os.environ["SUITE"]
+if suite=="tail":
+    suite="long"
 assert os.environ.get("GITHUB_ACTIONS") == "true"
 assert suite in ("long","avc","markers","torrent","subtitles","ui","history","back","complete","home","rapid","kill","meter","persistence")
 packages = {i:f"com.nuvio.plus.performance.beta{i}" for i in (12,13)}
@@ -27,6 +29,7 @@ assert adb("get-serialno").startswith(b"emulator-")
 assert b"1" in (adb("shell","getprop","ro.boot.qemu")+adb("shell","getprop","ro.kernel.qemu"))
 adb("root")
 if (root/"probe.apk").exists():
+    adb("logcat","-G","16M")
     subprocess.run(["adb","install","-g",root/"probe.apk"],check=True,timeout=180)
     adb("shell","cmd","media_session","volume","--stream","3","--set","13")
 with (out/"device.txt").open("wb") as report:
@@ -64,7 +67,7 @@ def install(i):
         assert adb("shell","sha256sum",dest+"/"+movie).decode().split()[0] == hashlib.sha256((fixture/movie).read_bytes()).hexdigest()
 
 
-for i in ((13,) if suite in ("ui","avc","meter","markers","persistence","torrent","subtitles") else (12,13)):
+for i in ((13,) if os.environ["SUITE"]=="tail" or suite in ("ui","avc","meter","markers","persistence","torrent","subtitles") else (12,13)):
     install(i)
 os.environ["TRIAL_PACKAGE"]=packages[13]
 runpy.run_path(str(scripts/("beta13-routes.py" if suite in ("torrent","subtitles") else "beta13-movie.py" if suite in ("avc","long","markers") else "beta13-app.py")),init_globals={

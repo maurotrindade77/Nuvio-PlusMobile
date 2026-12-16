@@ -100,7 +100,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
           fi
-          if [[ "$SUITE" == markers || "$SUITE" == long ]]; then
+          if [[ "$SUITE" == markers || "$SUITE" == tail ]]; then
             bash .github/scripts/audio-test/build.sh
           fi
           export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$RUNNER_TEMP/sound}"
@@ -112,7 +112,7 @@ jobs:
             pactl set-default-sink lab
             pactl list short sinks >> "$RUNNER_TEMP/audit/inputs.txt"
           fi
-          if [[ "$SUITE" == long || "$SUITE" == avc ]]; then
+          if [[ "$SUITE" == long || "$SUITE" == avc || "$SUITE" == tail ]]; then
             mkdir -p "$RUNNER_TEMP/nuvio-hls"
             bash .github/scripts/prepare-codec-fixtures.sh
             bash .github/scripts/beta13-media.sh

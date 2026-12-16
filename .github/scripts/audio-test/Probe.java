@@ -8,7 +8,7 @@ import android.util.Log;
 
 /** Synthetic AVD only. Analyze playback mix after decoding, never open the microphone. */
 public class Probe extends Activity {
-    private volatile boolean stopped;
+
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -17,7 +17,23 @@ public class Probe extends Activity {
             finish();
             return;
         }
-        new Thread(this::observe, "test-output-meter").start();
+        startForegroundService(new android.content.Intent(this, Meter.class));
+        finish();
+    }
+
+    // A cached background Activity is suspended on API 36. Keep the disposable
+    // analyzer active until the synthetic recording finishes or the lab stops it.
+    public static final class Meter extends android.app.Service {
+    private volatile boolean stopped;
+
+    @Override public android.os.IBinder onBind(android.content.Intent intent) { return null; }
+    @Override public int onStartCommand(android.content.Intent intent, int flags, int startId) {
+        getSystemService(android.app.NotificationManager.class).createNotificationChannel(
+            new android.app.NotificationChannel("test","Audio test",android.app.NotificationManager.IMPORTANCE_LOW));
+        startForeground(11,new android.app.Notification.Builder(this,"test")
+            .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("Synthetic playback test").build());
+        new Thread(this::observe,"test-output-meter").start();
+        return START_NOT_STICKY;
     }
 
     @Override public void onDestroy() {
@@ -62,6 +78,8 @@ public class Probe extends Activity {
             Log.w("MarkerProbe","unavailable "+ex.getClass().getSimpleName());
         } finally {
             if(meter!=null) meter.release();
+            stopSelf();
         }
     }
+}
 }

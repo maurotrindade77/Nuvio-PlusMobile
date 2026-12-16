@@ -15,7 +15,7 @@ suite = os.environ["SUITE"]
 if suite=="tail":
     suite="long"
 assert os.environ.get("GITHUB_ACTIONS") == "true"
-assert suite in ("long","avc","markers","torrent","subtitles","ui","history","back","complete","home","rapid","kill","meter","persistence")
+assert suite in ("long","avc","markers","torrent","subtitles","ui","cost","history","back","complete","home","rapid","kill","meter","persistence")
 packages = {i:f"com.nuvio.plus.performance.beta{i}" for i in (12,13)}
 
 
@@ -47,7 +47,7 @@ def install(i):
     assert actual == hashlib.sha256(apk.read_bytes()).hexdigest()
     print("Installed",pkg,actual)
     folder=f"/data/user/0/{pkg}"
-    if i==13:
+    if i==13 and suite!="cost":
         adb("shell",f"mkdir -p {folder}/no_backup && touch {folder}/no_backup/usage-trace-enabled && chown -R $(stat -c %u {folder}):$(stat -c %u {folder}) {folder}/no_backup && restorecon -R {folder}/no_backup")
     os.environ["TRIAL_PACKAGE"]=pkg
     tool("verify-playback-http-settings")["seed_guest"]()
@@ -56,11 +56,11 @@ def install(i):
     adb("shell","am","force-stop",pkg)
     uid = int(adb("shell","stat","-c","%u",folder))
     assert uid>=10000
-    if suite in ("long","avc","markers","torrent","subtitles"):
+    if suite in ("long","avc","markers","torrent","subtitles","cost"):
         adb("shell","pm","enable",pkg+"/com.nuvio.app.features.player.PlaybackFixtureActivity")
         dest=folder+"/files/downloads"
         adb("shell","mkdir","-p",dest)
-        if suite in ("markers","torrent","subtitles"): return
+        if suite in ("markers","torrent","subtitles","cost"): return
         movie = "low.mkv" if suite=="long" else "long-avc.mkv"
         subprocess.run(["adb","push",fixture/movie,dest+"/"+movie],check=True,timeout=240)
         adb("shell",f"chown -R {uid}:{uid} {dest} && restorecon -R {dest}")
@@ -70,6 +70,6 @@ def install(i):
 for i in ((13,) if os.environ["SUITE"]=="tail" or suite in ("ui","avc","meter","markers","persistence","torrent","subtitles") else (12,13)):
     install(i)
 os.environ["TRIAL_PACKAGE"]=packages[13]
-runpy.run_path(str(scripts/("beta13-routes.py" if suite in ("torrent","subtitles") else "beta13-movie.py" if suite in ("avc","long","markers") else "beta13-app.py")),init_globals={
+runpy.run_path(str(scripts/("beta13-cost.py" if suite=="cost" else "beta13-routes.py" if suite in ("torrent","subtitles") else "beta13-movie.py" if suite in ("avc","long","markers") else "beta13-app.py")),init_globals={
     name:globals()[name] for name in ("root","out","scripts","fixture","suite","packages","tool","adb")
 })

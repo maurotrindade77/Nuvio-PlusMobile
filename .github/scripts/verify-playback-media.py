@@ -286,11 +286,19 @@ def exercise(scenario):
         ui["tap"](page, once if scenario == "accept" else "Cancel")
     screen = scenario.startswith("tier") or scenario in ("screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
     deadline = time.monotonic() + (1850 if scenario == "tierLocal" else 460 if scenario == "roundLate" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
-    next_capture = time.monotonic() + 18
+    next_capture = time.monotonic() + (5 if scenario=="tierRemote" else 12)
+    milestones = set()
     while time.monotonic() < deadline:
         messages = events()
+        if scenario.startswith("mpv") and scenario.endswith("Long"):
+            for line in messages:
+                stamp = re.fullmatch(r"visual (mpv\w+) target=(\d+) position=(\d+) shown=\w+ expected=\w+",line)
+                if stamp and line not in milestones:
+                    milestones.add(line)
+                    pixels = adb("exec-out","screencap","-p")
+                    (fixture.parent/f"{stamp[1]}-{stamp[2]}.png").write_bytes(pixels)
         if screen and time.monotonic() >= next_capture:
-            next_capture = time.monotonic() + 30
+            next_capture = time.monotonic() + (3 if scenario=="tierRemote" else 30)
             try:
                 # Capture only a digest and luminance from the centre of the synthetic video.
                 png = adb("exec-out", "screencap", "-p")
@@ -303,7 +311,7 @@ def exercise(scenario):
                 pass
         if any(line.startswith(("PASS", "FAIL", "DIRECT")) for line in messages):
             break
-        time.sleep(1)
+        time.sleep(.2 if scenario.endswith("Long") and len(milestones)<4 else 1)
     if scenario.startswith(("mpv", "round")):
         with (fixture.parent / "transfer-samples.txt").open("a") as report:
             print(*messages, sep="\n", file=report)
@@ -448,6 +456,11 @@ if __name__ == "__main__":
                     result = f"FAIL {case} {type(failure).__name__}"
                 with (fixture.parent / "immediate-results.txt").open("a") as out:
                     print(attempt, result, file=out)
+        try:
+            from subtitle_samples import evaluate
+            print("::notice title=ASS surface::" + str(evaluate(fixture.parent)))
+        except Exception as error:
+            print("::warning title=ASS samples::" + type(error).__name__)
         for clip in ("low.mkv", "episodes.torrent"):
             if clip == "episodes.torrent":
                 subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture, "tier"], check=True)

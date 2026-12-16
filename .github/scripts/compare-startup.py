@@ -7,18 +7,27 @@ import re
 import runpy
 import statistics
 import time
-from startup_evidence import BASE
+from startup_evidence import CONTROL12 as BASE
 
 media = runpy.run_path(str(Path(__file__).with_name("verify-playback-media.py")))
 adb, fixture, candidate = media["adb"], media["fixture"], media["package"]
-baseline = "com.nuvio.plus.performance.beta11"
+baseline = "com.nuvio.plus.performance.beta12"
 component = "/com.nuvio.app.features.player.PlaybackFixtureActivity"
-if baseline == candidate or not list((fixture.parent/"beta11").glob("*.apk")):
-    print("::warning title=Comparison::Missing independent installed beta.11")
+if baseline == candidate or not list((fixture.parent/"beta12").glob("*.apk")):
+    print("::warning title=Comparison::Missing independent installed beta.12")
     raise SystemExit(0)
 
 adb("root")
 adb("wait-for-device")
+for pkg in (baseline,candidate):
+    path = adb("shell","pm","path",pkg).decode().strip().removeprefix("package:")
+    digest = adb("shell","sha256sum",path).decode().split()[0]
+    from hashlib import sha256
+    expected = "5c228b7f3a09025e3121587a331f2470c6b8dca2e4a155a5bf57243a4addbe54" if pkg==baseline else sha256(
+        (fixture.parent/(os.environ["OPTIMIZED_APK"]+".apk")).read_bytes()).hexdigest()
+    assert digest == expected
+    with (fixture.parent/"package-samples.txt").open("a") as report:
+        print(pkg,digest,BASE if pkg==baseline else os.environ["GITHUB_SHA"],file=report)
 adb("shell", "pm", "enable", baseline + component)
 adb("shell", "am", "force-stop", baseline)
 # Restore the default DNS after the synthetic persistence check.
@@ -48,7 +57,7 @@ try:
         except Exception as failure:
             result = "FAIL " + type(failure).__name__
         with (fixture.parent/"codec-reference-results.txt").open("a") as report:
-            print(f"::notice title=Original beta.11 {route}::{result}", file=report)
+            print(f"::notice title=Original beta.12 {route}::{result}", file=report)
 finally:
     original["package"] = candidate
 

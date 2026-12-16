@@ -4,7 +4,8 @@ import os
 import re
 import sys
 from pathlib import Path
-from startup_evidence import BASE, verified_labels
+from startup_evidence import BASE, verified_labels, CONTROL12
+import proof13
 
 
 def read(name):
@@ -19,7 +20,8 @@ RECOVERY = {"screenLocal","screenRemote","screenRedirect","screenTorrent",
 
 
 def startup(rows, revision):
-    expected = {(sha, mode, n) for sha in (BASE, revision) for mode in ("cold", "warm") for n in range(1,21)}
+    base = CONTROL12 if revision != CONTROL12 and any(row.get("revision")==CONTROL12 for row in rows) else BASE
+    expected = {(sha, mode, n) for sha in (base, revision) for mode in ("cold", "warm") for n in range(1,21)}
     failed = []
     for row in rows:
         if row.get("scenario") != "hls" or row.get("metric") != "checkpoint2600" or row.get("environment") != "arm64-translated-api36":
@@ -32,7 +34,7 @@ def startup(rows, revision):
         expected.remove(key)
         if type(row.get("ms")) is not int or row["ms"] <= 0:
             failed.append(f"{key[0][:8]} {key[1]} timeout {key[2]}")
-    return failed + ([f"{len(expected)} startup missing"] if expected else [])
+    return failed + [f"startup missing {sha[:8]} {mode} {attempt}" for sha,mode,attempt in sorted(expected)]
 
 
 def recover(line):
@@ -72,6 +74,7 @@ def signed(revision):
     try:
         rows = verified_labels([json.loads(line) for line in raw.splitlines()], read("startup-samples.txt").splitlines())
         failures.extend(startup(rows, revision))
+        failures.extend(proof13.trace(rows,read("startup-samples.txt").splitlines(),revision))
     except (ValueError, TypeError, AttributeError, KeyError):
         failures.append("invalid startup report")
     codecs = read("codec-results.txt").splitlines()
@@ -112,6 +115,11 @@ def signed(revision):
             failures.append(label)
     if "FAIL" in transport or any(line.startswith("FAIL") for line in lines):
         failures.append("functional failure")
+    try:
+        current = revision != CONTROL12 and any(CONTROL12 in line for line in raw.splitlines())
+        failures.extend(proof13.validate(read,RECOVERY,current))
+    except (ValueError, IndexError, KeyError, TypeError):
+        failures.append("malformed raw evidence")
     return failures
 
 
@@ -128,6 +136,10 @@ def review():
     failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed(
         sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"]
     )
+    if mode == "arm64":
+        Path("acceptance.json").write_text(json.dumps({"failed":failures,
+            "state":"failed" if failures else "passed measured cases",
+            "physical":"not executed"}, indent=2))
     result = "INCOMPLETE / FAILED " + str(failures) if failures else "PASS measured cases only"
     print(f"::{'warning' if failures else 'notice'} title=Technical acceptance {mode}::{result}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

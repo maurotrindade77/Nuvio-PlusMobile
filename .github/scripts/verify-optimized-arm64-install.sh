@@ -33,7 +33,7 @@ apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
 if [[ "$test_mode" == side ]]; then
     : "${TRIAL_PACKAGE:?}"
     declare -A owners markers
-    for apkref in "$reference" "$RUNNER_TEMP"/{beta7,beta8,beta9,beta10,beta11}/*.apk; do
+    for apkref in "$reference" "$RUNNER_TEMP"/{beta7,beta8,beta9,beta10,beta11,beta12}/*.apk; do
         [[ -f "$apkref" ]] || continue
         package=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apkref" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
         adb install --no-streaming "$apkref"
@@ -126,7 +126,11 @@ installed_path=$(adb shell pm path "$package" | tr -d '\r')
 verified=$(adb shell sha256sum "${installed_path#package:}" | cut -d' ' -f1)
 [[ "$verified" == "$apk_digest" ]] || fail 'The installed APK does not match the candidate.'
 if [[ "$test_mode" == side ]]; then
-    echo "::notice title=ARM64 side by side::Installed test APK SHA-256: $verified"
+    if [[ ${VERIFY_REPEAT:-false} == true ]]; then
+        echo "Repeated install verified $verified"
+    else
+        echo "::notice title=ARM64 side by side::Installed test APK SHA-256: $verified"
+    fi
 elif [[ "$test_mode" == internal ]]; then
     echo "::notice title=ARM64 internal clean install::The current revision opened on Android 16. Installed APK SHA-256: $verified"
 else

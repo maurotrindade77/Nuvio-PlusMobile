@@ -26,3 +26,6 @@ def verified_labels(rows, samples):
         result.append(dict(row, revision=BASE) if control else row)
     print("b5e24957: verified all 80 raw package observations. Control is beta.11 (e587f98c), mislabeled f6314335 in JSONL.")
     return result
+
+# Keep BASE tied to the historical archive above.
+CONTROL12 = "35096ac64756263b21c16c4ef226f24cee502905"

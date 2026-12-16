@@ -39,3 +39,85 @@ for before,after in (("PASS","DIRECT"),("linked=true","linked=false"),("247002",
                      ("avMs=4450",""),("missing=0","missing=2"),("Libmpv","ExoPlayer")):
     assert not tools["recover"](good.replace(before,after))
 print("Historical controls isolated; invalid, missing, duplicate, timed-out and direct-only cases rejected")
+
+# Synthetic evidence with no existing failures, including the otherwise rare
+# case of continuous audio and video at the final L150 checkpoint.
+import json
+from proof13 import TRANSFERS, CONTROL12
+MODES = ("None", "Off", "Srt", "Ass")
+
+def complete():
+    data = {}
+    rows, raw = [], []
+    for i in range(20):
+        for j, beta in enumerate((12,13,13,12)):
+            rows.append(json.dumps(dict(records[0], revision=CONTROL12 if beta==12 else revision,
+                mode="warm" if i%2 else "cold",attempt=2*(i//2)+1+(j>=2), firstAudio=600,firstFrame=400,cpu=22)))
+            raw.append(f"com.nuvio.plus.performance.beta{beta} {i} {i%2==0} 3500 22 20000 23000 123000")
+    data["startup.jsonl"] = rows
+    data["startup-samples.txt"] = raw
+    data["subtitle-results.txt"] = ["PASS ASS visible and removed"]
+    data["codec-results.txt"] = [f"PASS {route}-{clip} seek=247005 end=307100 frames=1450 audio=2800 dropped=0"
+                                  for route in ("range","file") for clip in ("avc","hevc","eac3","main10")]
+    data["immediate-results.txt"] = [f"{i} PASS mpv{mode}{'Long' if i==1 else ''} elapsed=63000 first=2200 delta=20 audio=61100 position=61110 leaks=false stalls=0"
+                                     for i in range(1,11) for mode in MODES]
+    lines, raw, displays, transfers = [], [], [], []
+    for name in tools["RECOVERY"]:
+        target = 0 if name=="tierLocal" else 247000
+        position = 1434000 if not target else 548000
+        took = position-target+3000
+        result = (f"PASS {name} engine=Libmpv linked=true seek={target} position={position} missing=0 stalls=0 "
+                  f"crossed=true target={target} reason=Media3 4003 errorMs=400 switchMs=1100 avMs=3110 tookMs={took}")
+        lines.append(result)
+        raw.extend([f"origin {name} Media3 4003",f"linked {name} t=2000"])
+        for n in range(0,position-target,4000):
+            raw.append(f"sample {name} engine=Libmpv t={n+3000} position={target+n} video={n} audio={target+n}")
+        raw.extend([f"sample {name} engine=Libmpv t={took} position={position} video={position} audio={position}",result])
+        displays.extend([f"{name} 12000 {'a'*64} 0 255",f"{name} 15000 {'b'*64} 0 255"])
+    raw.append("eof tick=0 ended=true")
+    for name in TRANSFERS:
+        lines.append(f"PASS {name} transitions=2 audio=true video=true injected={str(name in ('roundIncident','roundLate')).lower()}")
+        for i,engine in enumerate(("ExoPlayer","Libmpv","ExoPlayer")):
+            transfers.append(f"transfer {name} step={i} engine={engine} progress=60600")
+    lines.extend([f"PASS caption paused={p} first=2000 position=5300 cleared=true audio=5300" for p in ("true","false")])
+    data.update({"integrated-results.txt":lines, "transfer-samples.txt":transfers,
+                 "recovery-samples.txt":raw, "display-samples.txt":displays})
+    data["live-results.txt"] = [
+        "::notice title=Live manifestBrief::PASS transient terminalCodes=[] attempts=1 errors=1 reloads=0 frames=1 audio=1 {'404': 1}",
+        "::notice title=Live manifestDown::PASS bounded terminalCodes=[2004] attempts=2 errors=8 reloads=1 frames=1 audio=1 {'410': 8}",
+        "::notice title=Live manifestTwice::PASS attempts=3 errors=8 reloads=2 frames=3 audio=3 {2=ms=60100 video=1100 audio=2400, 3=ms=60300 video=1440 audio=2400}",
+        "::notice title=Live manifestDash::PASS attempts=2 errors=4 reloads=1 frames=2 audio=2 {2=ms=60209 video=1443 audio=2831}"]
+    data["transport-results.txt"]=[f"::notice title={n}::PASS done" for n in ("Fixed engine UI","Manual engine UI","Native playback","RTSP playback")]
+    return data
+
+def evaluate(bundle):
+    signed = tools["signed"]
+    signed.__globals__["read"] = lambda key: "\n".join(bundle.get(key,[]))
+    return signed(revision)
+
+base = complete()
+assert evaluate(base)==[], evaluate(base)
+cases = [
+    ("immediate-results.txt",lambda rows:rows[1:],"mpvNone1"),
+    ("codec-results.txt",lambda rows:[],"file-main10"),
+    ("startup.jsonl",lambda rows:rows[1:],"startup missing 35096ac6 cold 1"),
+    ("live-results.txt",lambda rows:[x.partition("::PASS")[0]+"::PASS " for x in rows],"live evidence"),
+    ("immediate-results.txt",lambda rows:[x.replace("first=2200 delta=20","first=-1 delta=-1") for x in rows],"SRT"),
+    ("startup-samples.txt",lambda rows:[],"startup-samples"),
+    ("startup.jsonl",lambda rows:[x.replace("firstFrame","x").replace("firstAudio","y") for x in rows],"firstFrame"),
+    ("recovery-samples.txt",lambda rows:[],"recovery-samples"),
+    ("display-samples.txt",lambda rows:[],"display-samples"),
+    ("transfer-samples.txt",lambda rows:[],"transfer-samples"),
+    ("display-samples.txt",lambda rows:[x.replace("b"*64,"a"*64) for x in rows],"display-samples"),
+    ("subtitle-results.txt",lambda rows:["invisible"],"ASS visual"),
+    ("startup.jsonl",lambda rows:rows+[rows[0]],"duplicate"),
+    ("startup.jsonl",lambda rows:["{invalid"],"invalid startup"),
+    ("startup.jsonl",lambda rows:[x.replace('"ms": 3500','"ms": null') for x in rows],"timeout"),
+    ("recovery-samples.txt",lambda rows:[x.replace("audio=251000","audio=-1") for x in rows],"recovery-samples"),
+    ("integrated-results.txt",lambda rows:[x.replace("PASS tierLocal","DIRECT tierLocal") for x in rows],"direct only"),
+]
+for key,mutate,label in cases:
+    failures=evaluate(dict(base, **{key:mutate(base[key])}))
+    assert any(label in name for name in failures), (label,failures[:4])
+    if label=="firstFrame": assert any("firstAudio" in name for name in failures)
+print(f"{len(cases)} isolated negative controls detected")

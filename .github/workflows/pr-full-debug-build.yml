@@ -45,7 +45,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: pr-full-debug-build-${{ (inputs.capture_ratings || inputs.capture_history) && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
+  group: pr-full-debug-build-beta13-${{ (inputs.capture_ratings || inputs.capture_history) && inputs.clock_run && github.run_id || inputs.clock_run || inputs.native_only && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -178,12 +178,12 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '170'
+      ARM64_VERSION_CODE: '171'
       IMDB_RATINGS_API_BASE_URL: https://seriesgraph.com
       IMDB_TAPFRAME_API_BASE_URL: https://imdb.tapframe.space
-      ARM64_VERSION_NAME: 1.1.0-beta.12
-      TRIAL_PACKAGE: com.nuvio.plus.performance.beta12
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 12
+      ARM64_VERSION_NAME: 1.1.0-beta.13
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta13
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 13
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -250,6 +250,19 @@ jobs:
           run-id: 49201105745
           artifact-ids: 16714738523
           path: ${{ runner.temp }}/beta9
+
+      - name: Retrieve exact signed beta.12 for comparison
+        if: env.SIDE_BY_SIDE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16948261119/zip" > beta12.zip; then
+            echo '42520e0847e587bce6f621ac757ec54596ce6621d3a047d92170f75f731699e6  beta12.zip' | sha256sum -c -
+            unzip -q beta12.zip -d beta12
+          else
+            echo "::warning::beta.12 unavailable"
+          fi
 
       - name: Check original beta.11 ZIP
         if: env.SIDE_BY_SIDE == 'true'
@@ -399,7 +412,9 @@ jobs:
 
       - name: Check playback reviewer against invalid and historical reports
         if: env.SIDE_BY_SIDE == 'true'
-        run: python3 .github/scripts/test-review-playback.py
+        run: |
+          python3 .github/scripts/test-review-playback.py
+          python3 .github/scripts/subtitle_samples.py
 
       - name: Verify Robolectric SDKs before the ARM64 regression suite
         if: env.ARM64_FULL == 'true'
@@ -626,6 +641,7 @@ jobs:
           if [[ "$SIDE_BY_SIDE" == true ]]; then
             expected="$TRIAL_PACKAGE"
             grep -F "application-label:'$TRIAL_LABEL'" <<< "$badging"
+            grep -q "^sdkVersion:'24'" <<< "$badging"
             grep '^sdkVersion:' <<< "$badging" | sed 's/^/::notice title=Minimum Android SDK::/'
             "$tools/zipalign" -c 4 "$apk"
             if ! "$tools/zipalign" -c -P 16 4 "$apk"; then
@@ -641,7 +657,7 @@ jobs:
           architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
           echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
           if [[ "$ARM64_FULL" == true ]]; then
-            [[ "$ARM64_VERSION_CODE" -gt 169 && "$architectures" == arm64-v8a ]]
+            [[ "$ARM64_VERSION_CODE" -gt 170 && "$architectures" == arm64-v8a ]]
             grep -F "versionCode='$ARM64_VERSION_CODE' versionName='$ARM64_VERSION_NAME'" <<< "$badging"
             certificate=$("$tools/apksigner" verify --print-certs "$apk" |
               sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
@@ -744,6 +760,69 @@ jobs:
           disable-animations: true
           script: bash .github/scripts/verify-full-debug-install.sh androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk "$RUNNER_TEMP/reported-full-debug/androidApp-full-debug.apk"
 
+      - name: Prove coexistence and verify installed hash before sharing the signed binary
+        if: env.SIDE_BY_SIDE == 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          disk-size: 6144M
+          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim
+          disable-animations: true
+          script: bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side
+
+      - name: Upload optimized Full APK in ZIP
+        id: upload-optimized
+        if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/${{ env.OPTIMIZED_APK }}.apk
+          name: ${{ env.OPTIMIZED_APK }}
+          archive: true
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Download uploaded optimized Full APK
+        if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload-optimized.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/verified.zip"
+          for attempt in 1 2 3; do
+            if EXPECTED_DIGEST=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .digest) &&
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive" &&
+              printf '%s  %s\n' "${EXPECTED_DIGEST#sha256:}" "$archive" | sha256sum -c -; then
+              break
+            fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 5
+          done
+          [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
+          unzip -q "$archive" -d "$RUNNER_TEMP/published-full-optimized"
+
+      - name: Confirm the downloaded APK matches the verified APK
+        if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
+        env:
+          APK_URL: ${{ steps.upload-optimized.outputs.artifact-url }}
+        run: |
+          downloaded="$RUNNER_TEMP/published-full-optimized/$OPTIMIZED_APK.apk"
+          test "$(find "$RUNNER_TEMP/published-full-optimized" -type f | wc -l)" -eq 1
+          cmp "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$downloaded"
+          if [[ "$SIDE_BY_SIDE" == true ]]; then
+            archive="$RUNNER_TEMP/verified.zip"
+            [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
+            unzip -p "$archive" | cmp - "$downloaded"
+            echo "::notice title=Verified original ZIP::$(sha256sum "$archive" | cut -d' ' -f1) $(stat -c%s "$archive") bytes"
+          fi
+          echo "::notice title=Verified single APK in downloaded artifact::$OPTIMIZED_APK.apk $(sha256sum "$downloaded" | cut -d' ' -f1)"
+          sha256sum "$downloaded"
+          printf '\nAPK SHA-256: %s\n' "$(sha256sum "$downloaded" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Download optimized Full APK in ZIP](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install and launch the optimized Full APK on Android 16
         if: env.OPTIMIZED_FULL == 'true'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -759,10 +838,10 @@ jobs:
             adb shell wm size 720x1440
             adb shell wm density 300
             if [ "$ARM64_INTERNAL" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" internal; fi
-            if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side; fi
+            if [ "$SIDE_BY_SIDE" = true ]; then VERIFY_REPEAT=true bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side; fi
             if [ "$ARM64_INTERNAL" = true ] || [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-ui.py; fi
-            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.12::Incomplete UI scenarios"; fi
+            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.13::Incomplete UI scenarios"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/prepare-test-emulator-tls.sh; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-live-manifest.py; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/compare-startup.py || echo "::warning title=Comparison::Incomplete performance measurements"; fi
@@ -803,6 +882,8 @@ jobs:
             ${{ runner.temp }}/nuvio-hls/fixture-sha256.txt
             ${{ runner.temp }}/nuvio-hls/low*-headers.txt
             ${{ runner.temp }}/startup.jsonl
+            ${{ runner.temp }}/acceptance.json
+            ${{ runner.temp }}/mpv*.png
             ${{ runner.temp }}/host-names.txt
           name: arm64-measurements
           retention-days: 30
@@ -823,17 +904,6 @@ jobs:
           path: ${{ runner.temp }}/arm64-http-settings/*.png
           name: arm64-http-settings-evidence
           if-no-files-found: ignore
-
-      - name: Upload optimized Full APK in ZIP
-        id: upload-optimized
-        if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ runner.temp }}/${{ env.OPTIMIZED_APK }}.apk
-          name: ${{ env.OPTIMIZED_APK }}
-          archive: true
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Upload debug APK
         id: upload
@@ -867,44 +937,24 @@ jobs:
           APK_URL: ${{ steps.upload.outputs.artifact-url }}
         run: printf '[Download %s debug APK](%s)\n' "$DISTRIBUTION" "$APK_URL" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Download uploaded optimized Full APK
-        if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.upload-optimized.outputs.artifact-id }}
+  technical-acceptance:
+    needs: full-debug-build
+    if: always() && inputs.clock_run == '' && !inputs.native_only && !inputs.verify_arm64_internally && github.ref_name == 'android-dns-network-recovery'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: arm64-measurements
+      - name: Keep functional verdict independent of experimental publication
         run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/verified.zip"
-          for attempt in 1 2 3; do
-            if EXPECTED_DIGEST=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .digest) &&
-              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive" &&
-              printf '%s  %s\n' "${EXPECTED_DIGEST#sha256:}" "$archive" | sha256sum -c -; then
-              break
-            fi
-            [[ "$attempt" != 3 ]] || exit 1
-            sleep 5
-          done
-          [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
-          unzip -q "$archive" -d "$RUNNER_TEMP/published-full-optimized"
-
-      - name: Confirm the downloaded APK matches the verified APK
-        if: env.OPTIMIZED_FULL == 'true' && env.ARM64_INTERNAL != 'true'
-        env:
-          APK_URL: ${{ steps.upload-optimized.outputs.artifact-url }}
-        run: |
-          downloaded="$RUNNER_TEMP/published-full-optimized/$OPTIMIZED_APK.apk"
-          test "$(find "$RUNNER_TEMP/published-full-optimized" -type f | wc -l)" -eq 1
-          cmp "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$downloaded"
-          if [[ "$SIDE_BY_SIDE" == true ]]; then
-            archive="$RUNNER_TEMP/verified.zip"
-            [[ "$(unzip -Z1 "$archive")" == "$OPTIMIZED_APK.apk" ]]
-            unzip -p "$archive" | cmp - "$downloaded"
-            echo "::notice title=Verified original ZIP::$(sha256sum "$archive" | cut -d' ' -f1) $(stat -c%s "$archive") bytes"
-          fi
-          echo "::notice title=Verified single APK in downloaded artifact::$OPTIMIZED_APK.apk $(sha256sum "$downloaded" | cut -d' ' -f1)"
-          sha256sum "$downloaded"
-          printf '\nAPK SHA-256: %s\n' "$(sha256sum "$downloaded" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
-          printf '[Download optimized Full APK in ZIP](%s)\n' "$APK_URL" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json, os
+          status = json.load(open("acceptance.json"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              print("Functional review", status, file=f)
+          if status["failed"]:
+              raise SystemExit("Incomplete or failed checks in acceptance.json")
+          PY
 
   local-playback:
     name: Check MPV and Media3 separately on Android 16

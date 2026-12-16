@@ -67,6 +67,9 @@ finally:
     scenario["configure"](False)
     service.shutdown()
 
+# configure(False) restores the normal shell. Only the CI emulator can start the private fixture.
+adb("root")
+adb("wait-for-device")
 for package in (control, candidate):
     os.environ["TRIAL_PACKAGE"] = package
     media = runpy.run_path(str(scripts / "verify-playback-media.py"))

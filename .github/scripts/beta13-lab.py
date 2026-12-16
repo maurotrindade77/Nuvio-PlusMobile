@@ -13,7 +13,7 @@ scripts = Path(__file__).resolve().parent
 fixture = root/"nuvio-hls"
 suite = os.environ["SUITE"]
 assert os.environ.get("GITHUB_ACTIONS") == "true"
-assert suite in ("long","avc","markers","torrent","subtitles","ui","history","back","home","rapid","kill","meter","persistence")
+assert suite in ("long","avc","markers","torrent","subtitles","ui","history","back","complete","home","rapid","kill","meter","persistence")
 packages = {i:f"com.nuvio.plus.performance.beta{i}" for i in (12,13)}
 
 

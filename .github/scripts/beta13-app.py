@@ -10,7 +10,7 @@ import re
 import time
 import subprocess
 
-assert suite in ("ui","history","back","home","rapid","kill","meter","persistence")
+assert suite in ("ui","history","back","complete","home","rapid","kill","meter","persistence")
 lock = Lock()
 written = []
 request_no = 0
@@ -244,7 +244,7 @@ def compare():
     expected=""
     for index,letter in enumerate(sequence,1):
         server.step=index
-        if index==1 or suite in ("history","kill","back"):
+        if index==1 or suite in ("history","kill","back","complete"):
             restart()
             click("Live TV")
         current=ledger()
@@ -252,6 +252,19 @@ def compare():
         begin(letter)
         if suite=="kill":
             time.sleep((.3,1.75,3.2,5.7,8.5)[(index-1)%5])
+        elif suite=="complete":
+            # Wait for the last actual HLS body and its eligible client reads.
+            # For the uninstrumented control only the server can be observed.
+            until=time.monotonic()+35
+            while time.monotonic()<until:
+                with lock:
+                    ids={r["request"] for r in written if r["step"]==index and r["beta"]==beta}
+                if len(ids)>=21:
+                    if beta==12: break
+                    completed={int(m[1]) for x in trace() if (m:=re.search(r" body .* request=(\d+)",x))}
+                    if ids<=completed: break
+                time.sleep(.3)
+            else: problems.append(f"{beta} incomplete source {index}")
         else: time.sleep(3 if suite=="rapid" else 7)
         checkpoint=ledger()
         action=ms()
@@ -276,7 +289,9 @@ def compare():
                     if any(" end " in x for x in trace()) and not ledger().get("active"): break
                     time.sleep(.35)
         final=ledger()
-        if suite in ("back","kill"):
+        if suite=="complete":
+            adb("shell","am","force-stop",pkg)
+        if suite in ("back","kill","complete"):
             ui["launch"]()
             time.sleep(2)
         reopened=ledger()
@@ -299,12 +314,15 @@ def compare():
                  exact_ids=set(seen)==ids and len(seen)==len(ids),n=len(bodies),observed=ms())
         write("sessions.jsonl",row)
         print("Sample",beta,index,letter,final.get("recent"),row["B"],c,d,final.get("E"))
+        if suite=="complete" and (reopened.get("history")!=expected or reopened.get("recent")!=expected
+                or reopened.get("total")!=final.get("total") or (beta==13 and row["A"]!=row["C"])):
+            problems.append(f"{beta} persistence {index}")
         if suite!="kill":
             if not order or final.get("source")!=("Studio A" if letter in "ACEGIK" else "Studio B"):
                 problems.append(f"{beta} ordering {index}")
             if final.get("E")!=amount: problems.append(f"{beta} sum {index}")
             if beta==13 and (not eligible or c!=d or d!=amount or reopened.get("E")!=amount or
-                             (suite=="back" and (final.get("active") or not row["closed"])) or not row["exact_ids"]):
+                             (suite in ("back","complete") and (final.get("active") or not row["closed"])) or not row["exact_ids"]):
                 problems.append(f"trace {index}")
         elif reopened.get("total",0)<checkpoint.get("total",0):
             problems.append(f"{beta} lost committed bytes at {index}")

@@ -108,6 +108,13 @@ jobs:
             mkdir -p "$RUNNER_TEMP/nuvio-hls"
             bash .github/scripts/prepare-codec-fixtures.sh
             bash .github/scripts/beta13-media.sh
+          elif [[ "$SUITE" == torrent ]]; then
+            bash .github/scripts/prepare-playback-fixture.sh
+            bash .github/scripts/prepare-codec-fixtures.sh
+            cp "$RUNNER_TEMP/nuvio-hls/fixture-sha256.txt" "$RUNNER_TEMP/audit/"
+          elif [[ "$SUITE" == subtitles ]]; then
+            mkdir -p "$RUNNER_TEMP/nuvio-hls"
+            ffmpeg -nostdin -v error -stream_loop 5 -i testFixtures/subtitles/video.mp4 -t 82 -c copy "$RUNNER_TEMP/nuvio-hls/sustained.mp4"
           elif [[ "$SUITE" == markers ]]; then
             mkdir -p "$RUNNER_TEMP/nuvio-hls"
           else

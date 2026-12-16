@@ -246,7 +246,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         }
         DisposableEffect(liveChannel) {
             onDispose {
-                liveChannel.usage?.flush()
+                liveChannel.usage?.finish()
                 finishLivePlaybackChannel(liveChannel)
             }
         }

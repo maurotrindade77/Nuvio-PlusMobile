@@ -24,6 +24,7 @@ internal fun periodStart(today: String, period: Int): String {
 @Serializable
 internal data class TvChannel(
     val origin: String, val id: String, val title: String, val provider: String, val time: Long = 0,
+    val videoId: String? = null,
 ) {
     val key get() = "$origin:tv:$id"
 }
@@ -79,18 +80,24 @@ internal data class ProfileUsage(
     val days: Map<String, Map<String, Volume>> = emptyMap(),
     val pending: Map<String, Volume> = emptyMap(),
     val since: String? = null,
+    val interrupted: Boolean = false,
 ) {
     fun star(channel: TvChannel, selected: Boolean): ProfileUsage {
         if (stars.any { it.key == channel.key } == selected) return this
         return copy(stars = if (selected) listOf(channel) + stars else stars.filterNot { it.key == channel.key })
     }
 
-    fun confirm(item: Visit, channel: TvChannel?): ProfileUsage = copy(
-        history = (listOf(item) + history.filterNot { it.key == item.key }).take(10),
-        recent = if (channel == null) recent else
-            (listOf(channel) + recent.filterNot { it.key == channel.key }).take(10),
-        since = since ?: civilDay(item.started),
-    )
+    fun confirm(item: Visit, channel: TvChannel?, showHistory: Boolean = true): ProfileUsage {
+        val newer = history.any { it.key == item.key && it.started > item.started }
+        val newerChannel = channel == null || recent.any { it.key == channel.key && it.time > channel.time }
+        return copy(
+            history = if (!showHistory || newer) history else
+                (listOf(item) + history.filterNot { it.key == item.key }).sortedByDescending { it.started }.take(10),
+            recent = if (channel == null || newerChannel) recent else
+                (listOf(channel) + recent.filterNot { it.key == channel.key }).sortedByDescending { it.time }.take(10),
+            since = since ?: civilDay(item.started),
+        )
+    }
 
     fun add(item: Visit, day: String, bytes: Volume, duration: Long): ProfileUsage {
         val kinds = days[day].orEmpty()
@@ -110,12 +117,27 @@ internal data class UsageLedger(
     val since: String? = null,
     val app: Map<String, Volume> = emptyMap(),
     val profiles: Map<String, ProfileUsage> = emptyMap(),
+    val undated: Volume = Volume(),
+    val sequence: Long = 0,
+    val openOwners: Set<String> = emptySet(),
 ) {
     fun profile(owner: String) = profiles[owner] ?: ProfileUsage()
     fun update(owner: String, change: (ProfileUsage) -> ProfileUsage) =
         copy(profiles = profiles + (owner to change(profile(owner))))
+    // The snapshot contains totals and pending visits together. On restart it is
+    // already committed, so no attempt is replayed from the previous process.
+    fun recovered(): UsageLedger = copy(openOwners = emptySet(), profiles = profiles.mapValues { (owner, value) ->
+        if (owner in openOwners) value.copy(interrupted = true) else value
+    })
+
     fun sample(reading: Reading): UsageLedger {
         val delta = reading.delta(baseline)
+        if (baseline != null && (reading.day != baseline.day || reading.zone != baseline.zone)) {
+            return copy(baseline = reading, undated = undated + delta,
+                app = app + (reading.day to (app[reading.day] ?: Volume()).copy(gap = true)))
+        }
+        if (baseline != null && !delta.gap && delta.total == 0L && reading.network == baseline.network &&
+            app[reading.day]?.known == true) return this
         val data = if (baseline == null) app else app + (reading.day to ((app[reading.day] ?: Volume()) + delta))
         return copy(baseline = reading, since = since ?: reading.day, app = data)
     }
@@ -128,10 +150,17 @@ internal fun Map<String, Volume>.sumPeriod(start: String, end: String) =
 /** High-water marks are per engine route. Replayed or late smaller counters add no bytes. */
 internal class PayloadCounter {
     private val seen = mutableMapOf<String, Long>()
-    fun accept(route: String, cumulative: Long, exclusive: Boolean): Long {
+    private val shared = mutableSetOf<String>()
+    @Synchronized fun accept(route: String, cumulative: Long, exclusive: Boolean): Long {
         val previous = seen[route] ?: 0L
-        if (cumulative <= previous) return 0
+        if (cumulative < previous) return 0
         seen[route] = cumulative
-        return if (exclusive) cumulative - previous else 0
+        // The first exclusive sample after overlap is a new baseline, since
+        // its delta still spans an interval with more than one active torrent.
+        if (!exclusive) {
+            shared.add(route)
+            return 0
+        }
+        return if (shared.remove(route)) 0 else cumulative - previous
     }
 }

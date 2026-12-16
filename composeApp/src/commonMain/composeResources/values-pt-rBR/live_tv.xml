@@ -16,4 +16,6 @@
     <string name="tv_favorite">Favorito</string>
     <string name="tv_category">Categoria</string>
     <string name="tv_setup">Configure um add-on de TV para começar.</string>
+    <string name="tv_provider_search">Buscar no add-on</string>
+    <string name="tv_resolver">Escolha uma fonte</string>
 </resources>

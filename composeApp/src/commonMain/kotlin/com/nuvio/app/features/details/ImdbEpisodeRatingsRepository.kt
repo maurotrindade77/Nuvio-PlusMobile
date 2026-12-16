@@ -76,16 +76,17 @@ object ImdbEpisodeRatingsRepository {
                     fetchEpisodeRatings(
                         imdbId = normalizedImdbId,
                         tmdbId = normalizedTmdbId,
-                    ).also { episodes ->
+                    ).let { page ->
                         mutex.withLock {
                             if (requestedGeneration == generation.value) {
                                 cache[cacheKey] = CacheEntry(
-                                    episodes = episodes,
-                                    expiresAtMs = currentTimeMs() + if (episodes.isEmpty()) EMPTY_TTL_MS else CACHE_TTL_MS,
+                                    episodes = page.episodes,
+                                    expiresAtMs = currentTimeMs() + page.ttl,
                                 )
                                 if (cache.size > MAX_CACHE) cache.remove(cache.keys.first())
                             }
                         }
+                        page.episodes
                     }
                 } finally {
                     mutex.withLock {
@@ -104,15 +105,20 @@ object ImdbEpisodeRatingsRepository {
         generation.update { it + 1 }
     }
 
+    private data class RatingsPage(val episodes: List<ExternalEpisodeRating>, val ttl: Long)
+
     private suspend fun fetchEpisodeRatings(
         imdbId: String?,
         tmdbId: Int?,
-    ): List<ExternalEpisodeRating> {
-        return when {
-            imdbId != null -> toEpisodeRatings(ImdbTapframeApi.getSeasonRatings(imdbId), "Tapframe", imdbId)
-            tmdbId != null -> toEpisodeRatings(SeriesGraphApi.getSeasonRatings(tmdbId), "SeriesGraph", tmdbId.toString())
-            else -> emptyList()
-        }
+    ): RatingsPage {
+        val provider = if (imdbId != null) "Tapframe" else "SeriesGraph"
+        val payload = if (imdbId != null) ImdbTapframeApi.getSeasonRatings(imdbId)
+            else SeriesGraphApi.getSeasonRatings(requireNotNull(tmdbId))
+        val result = payload as? SeasonResult
+        val episodes = toEpisodeRatings(payload, provider, imdbId ?: tmdbId.toString())
+        val ttl = if (episodes.isEmpty() || result != null && result.category != "valid") EMPTY_TTL_MS else CACHE_TTL_MS
+        log.i { "provider=$provider state=${result?.category ?: "response"} count=${episodes.size}" }
+        return RatingsPage(episodes, maxOf(ttl, (result?.retryAt ?: 0L) - currentTimeMs()))
     }
 
     private fun toEpisodeRatings(payload: List<SeriesGraphSeasonRatingsDto>, provider: String, seriesId: String): List<ExternalEpisodeRating> =

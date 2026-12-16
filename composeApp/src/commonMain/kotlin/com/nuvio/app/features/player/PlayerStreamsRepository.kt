@@ -230,7 +230,7 @@ object PlayerStreamsRepository {
         setJob: (Job) -> Unit,
     ) {
         val origin = parentMetaId?.takeIf { type == "tv" && it.startsWith(com.nuvio.app.LIVE_PREFIX) }
-            ?.removePrefix(com.nuvio.app.LIVE_PREFIX)
+            ?.removePrefix(com.nuvio.app.LIVE_PREFIX)?.substringBefore(':')
         val pluginUiState = if (origin == null && AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value

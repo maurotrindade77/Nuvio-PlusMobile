@@ -41,6 +41,7 @@ internal class PlaybackHttpScope(
     override fun close() {
         closed.set(true)
         dispatcher.cancelAll()
+        usage?.flush()
     }
 }
 
@@ -49,6 +50,6 @@ internal fun initialHttpMode(packageName: String) = when (packageName) {
     "com.nuvio.plus.performance", "com.nuvio.plus.performance.teste",
     "com.nuvio.plus.performance.teste166", "com.nuvio.plus.performance.preview",
     "com.nuvio.plus.performance.beta10", "com.nuvio.plus.performance.beta11",
-    "com.nuvio.plus.performance.beta12" -> PlaybackHttpMode.AlwaysAllow
+    "com.nuvio.plus.performance.beta12", "com.nuvio.plus.performance.beta13" -> PlaybackHttpMode.AlwaysAllow
     else -> PlaybackHttpMode.Ask
 }

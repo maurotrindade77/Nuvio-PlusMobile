@@ -17,6 +17,9 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import java.io.File
+import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -45,6 +48,17 @@ internal object MobileUsage : MobilePlayback {
     @Volatile private var lastNetworkChange = -1L
     @Volatile var foreground = false
     private var ready = false
+    private val pendingFlush = AtomicBoolean()
+    private val torrentOwners = java.util.concurrent.ConcurrentHashMap<Long, Session>()
+    private val pendingBytes = AtomicLong()
+    @Volatile private var testMeterOff = false
+    override fun rating(season: Int, number: Int, provider: String?, byId: Boolean) {
+        record { "rating season=$season episode=$number provider=$provider hasId=$byId" }
+    }
+    @Volatile private var trace = false
+    private fun record(message: () -> String) {
+        if (trace) android.util.Log.i("NuvioUsage", "t=${SystemClock.elapsedRealtime()} ${message()}")
+    }
     private var lastSaved: UsageLedger? = null
 
     fun initialize(app: Context) {
@@ -61,12 +75,16 @@ internal object MobileUsage : MobilePlayback {
                             .getOrElse { UsageLedger() }
                     }
             }
+            trace = File(app.noBackupFilesDir, "usage-trace-enabled").exists() &&
+                (android.os.Build.MODEL.contains("sdk", ignoreCase = true) || android.os.Build.HARDWARE.startsWith("ranchu"))
+            testMeterOff = trace && File(app.noBackupFilesDir, "usage-test-paused").exists()
+            ledger = ledger.recovered()
             ready = true
             save()
         }
         worker.scheduleWithFixedDelay({
             if (foreground || synchronized(visits) { visits.values.any { it.dirty() } }) save()
-        }, 5, 5, TimeUnit.SECONDS)
+        }, 2, 2, TimeUnit.SECONDS)
     }
 
     private fun read(): Reading {
@@ -95,15 +113,28 @@ internal object MobileUsage : MobilePlayback {
 
     fun flush() = worker.execute { save() }
 
+    private fun requestFlush() {
+        if (pendingFlush.compareAndSet(false, true)) worker.schedule({
+            pendingFlush.set(false)
+            save()
+        }, 160, TimeUnit.MILLISECONDS)
+    }
+
+    fun torrentSample(id: Long, down: Long, up: Long, exclusive: Boolean) {
+        torrentOwners[id]?.torrent(id, down, up, exclusive)
+    }
+
     // Every write, including the UID reference, pending attempts and both lists, is serialized here.
     private fun save() {
-        if (!ready) return
+        if (!ready || testMeterOff) return
         runCatching {
+            pendingBytes.set(0)
             val reading = read()
             ledger = ledger.sample(reading)
             val active = synchronized(visits) { visits.values.toList() }
             for (session in active) session.drain(reading.day)
-            var snapshot = ledger
+            val activeOwners = active.filter { !it.closed && !it.deleted }.mapTo(mutableSetOf()) { it.owner }
+            var snapshot = ledger.copy(openOwners = activeOwners)
             for (session in active) session.unconfirmed.forEach { (day, bytes) ->
                 snapshot = snapshot.update(session.owner) { profile ->
                     profile.copy(pending = profile.pending + (day to ((profile.pending[day] ?: Volume()) + bytes)))
@@ -111,15 +142,23 @@ internal object MobileUsage : MobilePlayback {
             }
             // Never publish an uncommitted baseline if the disk is temporarily unavailable.
             if (snapshot == lastSaved) return
+            snapshot = snapshot.copy(sequence = ledger.sequence + 1)
             val encoded = Json.encodeToString(snapshot).encodeToByteArray()
             val output = file.startWrite()
             try {
                 output.write(encoded)
                 file.finishWrite(output)
+                check(file.readFully().contentEquals(encoded))
+                ledger = ledger.copy(sequence = snapshot.sequence)
+                if (trace) active.forEach { session ->
+                    val observed = snapshot.profile(session.owner).history.firstOrNull { it.session == session.item.session }
+                    record { "readback visit=${session.item.session} seq=${snapshot.sequence} E=${observed?.volume?.rx} closed=${session.closed}" }
+                }
+                record { "commit seq=${snapshot.sequence} bytes=${encoded.size} active=${activeOwners.size}" }
                 lastSaved = snapshot
                 data.value = snapshot
             } catch (error: Exception) {
-                file.failWrite(output)
+                runCatching { file.failWrite(output) }
                 throw error
             }
         }.onFailure { android.util.Log.w("Usage", "Measurement temporarily unavailable") }
@@ -130,10 +169,24 @@ internal object MobileUsage : MobilePlayback {
         save()
     }
 
+    override fun delete(owner: String) {
+        worker.execute {
+            synchronized(visits) { visits.values.filter { it.owner == owner }.forEach { it.reset() } }
+            ledger = ledger.copy(profiles = ledger.profiles - owner)
+            save()
+        }
+    }
+
     fun clear(owner: String, target: String) = worker.execute {
         save()
+        synchronized(visits) {
+            visits.values.filter { it.owner == owner }.forEach {
+                if (target == "recent") it.hideRecent = true
+                if (target == "history") it.hideHistory = true
+            }
+        }
         when (target) {
-            "app" -> ledger = ledger.copy(app = emptyMap(), baseline = null, since = null)
+            "app" -> ledger = ledger.copy(app = emptyMap(), baseline = null, since = null, undated = Volume())
             "recent" -> ledger = ledger.update(owner) { it.copy(recent = emptyList()) }
             "history" -> ledger = ledger.update(owner) { it.copy(history = emptyList()) }
             "profile" -> {
@@ -148,15 +201,21 @@ internal object MobileUsage : MobilePlayback {
     override fun Channels(open: (MetaPreview) -> Unit, manage: () -> Unit) = TvScreen(open, manage)
 
     override fun start(launch: Long?, media: WatchProgressPlaybackSession, local: Boolean): PlaybackUsage? {
-        if (media.profileId != ProfileRepository.activeProfileId) return null
+        if (testMeterOff || media.profileId != ProfileRepository.activeProfileId) return null
         val owner = playbackOwner()
         val channel = if (media.parentMetaType == "tv" && media.parentMetaId.startsWith(LIVE_PREFIX)) {
-            val origin = media.parentMetaId.removePrefix(LIVE_PREFIX)
+            val parts = media.parentMetaId.removePrefix(LIVE_PREFIX).split(':', limit = 3)
+            val resolver = parts.first()
+            val origin = parts.getOrNull(1) ?: resolver
             val addon = AddonRepository.uiState.value.addons.firstOrNull {
-                it.isActive && it.tvOrigin() == origin && it.streamAddonInstanceId(it.manifest!!.id) == media.providerAddonId
+                it.isActive && it.tvOrigin() == resolver && it.streamAddonInstanceId(it.manifest!!.id) == media.providerAddonId
             } ?: return null
             if (!safeTvId(media.videoId)) return null
-            TvChannel(origin, media.videoId, safeLabel(media.title), safeLabel(addon.displayTitle))
+            val channelId = parts.getOrNull(2) ?: media.videoId
+            if (!safeTvId(channelId)) return null
+            val catalog = AddonRepository.uiState.value.addons.firstOrNull { it.isActive && it.tvOrigin() == origin }
+                ?: return null
+            TvChannel(origin, channelId, safeLabel(media.title), safeLabel(catalog.displayTitle), videoId = media.videoId)
         } else null
         val kind = when {
             channel != null -> "Canais"
@@ -172,24 +231,86 @@ internal object MobileUsage : MobilePlayback {
                 val visit = Visit(UUID.randomUUID().toString(), key, safeLabel(media.title) + suffix,
                     channel?.provider ?: safeLabel(media.providerName.orEmpty()), kind, System.currentTimeMillis())
                 Session(owner, visit, channel, local)
-            }.also {
-                if (visits.size > 16) worker.execute {
-                    save()
-                    synchronized(visits) {
-                        while (visits.size > 16) {
-                            val old = visits.remove(visits.keys.first()) ?: break
-                            old.archive()
-                        }
-                    }
-                }
-            }
+            }.also { it.attach() }
         }
+    }
+
+    private enum class Phase { ACTIVE, FINISHING, CLOSED }
+
+    private fun retire(session: Session) {
+        // Keep the visit reachable across surface recreation. Never evict an open
+        // transport to make room for another player, regardless of the list size.
+        worker.schedule({
+            synchronized(visits) {
+                if (!session.closed) return@synchronized
+                if (session.dirty()) {
+                    retire(session)
+                    return@synchronized
+                }
+                if (!visits.entries.removeAll { it.value === session }) return@synchronized
+                torrentOwners.entries.removeAll { it.value === session }
+                session.archive()
+            }
+            save()
+        }, 30, TimeUnit.SECONDS)
     }
 
     private class Session(
         val owner: String, val item: Visit, val channel: TvChannel?, val local: Boolean,
     ) : PlaybackUsage {
-        private val counters = Array(6) { AtomicLong() }
+        private var counters = Array(6) { AtomicLong() }
+        private val requests = AtomicInteger()
+        private val accepted = AtomicLong()
+        private val completed = AtomicLong()
+        private val handles = AtomicInteger()
+        @Volatile private var phase = Phase.ACTIVE
+        val closed get() = phase == Phase.CLOSED
+        @Volatile var deleted = false
+        var hideRecent = false
+        var hideHistory = false
+        private var dayEnds = nextMidnight(item.started)
+        private val priorDays = mutableMapOf<String, Array<AtomicLong>>()
+
+        fun attach() {
+            handles.incrementAndGet()
+            phase = Phase.ACTIVE
+            requestFlush()
+        }
+
+        override fun finish() {
+            if (handles.decrementAndGet() > 0) return
+            phase = Phase.FINISHING
+            worker.execute { closeIfIdle(); save() }
+        }
+
+        private fun closeIfIdle() {
+            if (phase == Phase.FINISHING && handles.get() == 0 && requests.get() == 0) {
+                phase = Phase.CLOSED
+                record { "end visit=${item.session} C=${completed.get()} D=${accepted.get()}" }
+                retire(this)
+            }
+        }
+
+        override fun openBody(): (Long, String?) -> Unit {
+            requests.incrementAndGet()
+            return { count, requestId ->
+                completed.addAndGet(count)
+                record { "body visit=${item.session} request=${requestId ?: 0} C=$count D=${accepted.get()}" }
+                if (requests.decrementAndGet() == 0) {
+                    if (phase == Phase.FINISHING) worker.execute { closeIfIdle(); save() }
+                    else requestFlush()
+                }
+            }
+        }
+
+        private fun nextMidnight(now: Long) = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DATE, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         private val elapsed = AtomicLong()
         val unconfirmed = mutableMapOf<String, Volume>()
         private var promoted = false
@@ -201,23 +322,42 @@ internal object MobileUsage : MobilePlayback {
         private var lastDay = civilDay(item.started)
         @Volatile private var confirmed = false
 
-        override fun receive(bytes: Long) {
+        @Synchronized private fun count(bytes: Long, outgoing: Boolean) {
+            if (deleted || bytes <= 0) return
+            val now = System.currentTimeMillis()
+            if (now >= dayEnds || now < dayEnds - 25 * 3600000L) {
+                priorDays[lastDay] = counters
+                lastDay = civilDay(now)
+                counters = priorDays.remove(lastDay) ?: Array(6) { AtomicLong() }
+                dayEnds = nextMidnight(now)
+                requestFlush()
+            }
             val transport = if (AppDns.networkChanges.value.toLong() == lastNetworkChange) network else 0
-            if (bytes > 0) counters[transport].addAndGet(bytes)
+            counters[transport + if (outgoing) 3 else 0].addAndGet(bytes)
+            if (!outgoing) accepted.addAndGet(bytes)
+            if (pendingBytes.addAndGet(bytes) >= 512 * 1024) requestFlush()
+        }
+
+        override fun receive(bytes: Long) = count(bytes, false)
+
+        private fun bind(generation: Long) {
+            if (!closed && !deleted) torrentOwners.putIfAbsent(generation, this)
         }
 
         override fun torrent(generation: Long, received: Long, uploaded: Long, exclusive: Boolean) {
+            bind(generation)
+            if (deleted || torrentOwners[generation] !== this) return
             val key = generation.toString()
             val bytes = payload.accept(key, received, exclusive)
             val outgoing = sent.accept(key, uploaded, exclusive)
             if (!exclusive) partial = true
             if (exclusive) torrentMeasured = true
             receive(bytes)
-            val transport = if (AppDns.networkChanges.value.toLong() == lastNetworkChange) network else 0
-            counters[3 + transport].addAndGet(outgoing)
+            count(outgoing, true)
         }
 
         override fun observe(snapshot: PlayerPlaybackSnapshot, generation: Any) {
+            if (deleted || closed) return
             val delta = clock.advance(snapshot, generation, SystemClock.elapsedRealtime())
             if (delta == 0L) return
             elapsed.addAndGet(delta)
@@ -228,8 +368,10 @@ internal object MobileUsage : MobilePlayback {
         }
 
         override fun flush() = MobileUsage.flush()
-        fun dirty() = elapsed.get() > 0 || counters.any { it.get() > 0 }
-        fun reset() {
+        @Synchronized fun dirty() = elapsed.get() > 0 || priorDays.isNotEmpty() || counters.any { it.get() > 0 }
+        @Synchronized fun reset() {
+            deleted = true
+            priorDays.clear()
             unconfirmed.clear()
             elapsed.set(0)
             counters.forEach { it.set(0) }
@@ -241,8 +383,23 @@ internal object MobileUsage : MobilePlayback {
             }
         }
 
-        fun drain(day: String) {
-            val time = elapsed.getAndSet(0)
+        fun drain(today: String) {
+            if (deleted) return
+            val buckets = synchronized(this) {
+                val result = priorDays.toMutableMap()
+                priorDays.clear()
+                result[lastDay] = counters
+                counters = Array(6) { AtomicLong() }
+                if (today != lastDay) {
+                    lastDay = today
+                    dayEnds = nextMidnight(System.currentTimeMillis())
+                }
+                result
+            }
+            for ((day, bucket) in buckets) applyDay(day, bucket, if (day == buckets.keys.last()) elapsed.getAndSet(0) else 0L)
+        }
+
+        private fun applyDay(day: String, counters: Array<AtomicLong>, time: Long) {
             val unknown = counters[0].getAndSet(0)
             val wifi = counters[1].getAndSet(0)
             val mobile = counters[2].getAndSet(0)
@@ -255,16 +412,15 @@ internal object MobileUsage : MobilePlayback {
             val bytes = Volume(
                 rx = if (local || torrentMeasured || count > 0) count else null,
                 tx = if (torrentMeasured || local && count == 0L) outgoing else null,
-                gap = day != lastDay || partial,
+                gap = partial,
                 wifi = wifi + wifiTx, mobile = mobile + mobileTx, unknown = unknown + unknownTx,
             )
-            lastDay = day
             if (!promoted) {
                 unconfirmed[day] = (unconfirmed[day] ?: Volume()) + bytes
-                if (!confirmed || playbackOwner() != owner) return
+                if (!confirmed) return
                 promoted = true
                 ledger = ledger.update(owner) { profile ->
-                    var updated = profile.confirm(item, channel?.copy(time = System.currentTimeMillis()))
+                    var updated = profile.confirm(item, channel?.takeUnless { hideRecent }?.copy(time = item.started), !hideHistory)
                     for ((date, volume) in unconfirmed) updated = updated.add(item, date, volume, 0)
                     updated
                 }

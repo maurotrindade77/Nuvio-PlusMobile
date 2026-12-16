@@ -95,7 +95,7 @@ object StreamsRepository {
     }
 
     private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean) {
-        val origin = parentMetaId?.takeIf { type == "tv" && it.startsWith(LIVE_PREFIX) }?.removePrefix(LIVE_PREFIX)
+        val origin = parentMetaId?.takeIf { type == "tv" && it.startsWith(LIVE_PREFIX) }?.removePrefix(LIVE_PREFIX)?.substringBefore(':')
         val pluginUiState = if (origin == null && AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value

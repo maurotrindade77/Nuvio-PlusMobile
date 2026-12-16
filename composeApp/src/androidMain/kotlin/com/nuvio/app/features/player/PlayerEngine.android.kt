@@ -1971,6 +1971,7 @@ private fun LibmpvPlayerSurface(
     val sanitizedSourceHeaders = remember(sourceHeaders) {
         sanitizePlaybackHeaders(sourceHeaders)
     }
+    val measureTerminal = LocalPlaybackProbe.current != null
     var playerViewRef by remember { mutableStateOf<NuvioLibmpvView?>(null) }
     val autoSyncCoordinator = rememberLibmpvAutoSyncCoordinator( // AutoSync hook
         scope = coroutineScope,
@@ -2343,7 +2344,7 @@ private fun LibmpvPlayerSurface(
                 }
                 // The native observer can miss the initial cue when sid and codec change together.
                 if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
-                val snapshot = view.snapshot()
+                val snapshot = view.snapshot(measureTerminal)
                 if (snapshot.isPlaying && snapshot.audioPtsMs != null && snapshot.audioPtsMs > 0)
                     playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES, snapshot.positionMs)
                 withContext(Dispatchers.Main.immediate) {
@@ -2351,7 +2352,8 @@ private fun LibmpvPlayerSurface(
                     nowPlayingController?.syncPlayback(snapshot)
                     view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
                 }
-                delay(250L)
+                delay(if (measureTerminal && snapshot.durationMs > 0 &&
+                    snapshot.durationMs - snapshot.positionMs in 0..3500L) 50L else 250L)
             }
         }
     }
@@ -2728,14 +2730,23 @@ private class NuvioLibmpvView(
         }.getOrDefault(emptyList())
     }
 
-    suspend fun snapshot(): PlayerPlaybackSnapshot {
+    suspend fun snapshot(measure: Boolean = false): PlayerPlaybackSnapshot {
         if (released.get()) return latestSnapshot
         return withContext(mpvDispatcher) {
             if (released.get()) {
                 latestSnapshot
             } else {
                 runCatching { readSnapshotNow() }
-                    .onSuccess { latestSnapshot = it }
+                    .onSuccess { sample ->
+                        latestSnapshot = sample
+                        if (measure && sample.durationMs > 0L && sample.durationMs - sample.positionMs in 0L..3500L) {
+                            Log.w("NuvioFixture", "nativeEnd clock=${SystemClock.elapsedRealtime()} position=${sample.positionMs} " +
+                                "audioSec=${mpv.getPropertyDouble("audio-pts")} videoSec=${mpv.getPropertyDouble("video-pts")} " +
+                                "aid=${mpv.getPropertyInt("aid")} paused=${mpv.getPropertyBoolean("pause")} " +
+                                "outputDrop=${sample.droppedFrames} decoderDrop=${mpv.getPropertyInt("decoder-frame-drop-count")} " +
+                                "eof=${sample.isEnded} buffer=${sample.bufferedPositionMs}")
+                        }
+                    }
                     .getOrDefault(latestSnapshot)
             }
         }

@@ -36,6 +36,7 @@ class PlaybackHttpCompatibilityTest {
         val mode = initialHttpMode("com.nuvio.plus.performance.beta10")
         assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta11"))
         assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta12"))
+        assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta13"))
         assertEquals(PlaybackHttpMode.AlwaysAllow, mode)
         assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.other"))
         val preference = PlaybackHttpPreference()

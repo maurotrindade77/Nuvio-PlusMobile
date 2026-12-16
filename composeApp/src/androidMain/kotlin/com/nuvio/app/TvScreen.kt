@@ -13,6 +13,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import com.nuvio.app.features.catalog.nextCatalogPaginationState
+import com.nuvio.app.features.streams.supportsStream
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -38,19 +44,21 @@ import org.jetbrains.compose.resources.stringResource
 internal data class TvCatalog(val addon: ManagedAddon, val catalog: AddonCatalog) {
     val origin = addon.tvOrigin()
     val key = "$origin:${catalog.id}"
+    val requiresSearch = catalog.extra.any { it.name == "search" && it.isRequired }
     val genre = catalog.extra.firstOrNull { it.name == "genre" }
 }
 
-internal fun tvCatalogs(addons: List<ManagedAddon>) = addons.filter { it.isActive }.flatMap { addon ->
+internal fun tvCatalogs(addons: List<ManagedAddon>, includeSearch: Boolean = false) = addons.filter { it.isActive }.flatMap { addon ->
     addon.manifest!!.catalogs.filter { catalog ->
         catalog.type == "tv" && catalog.extra.none {
-            it.isRequired && (it.name !in listOf("genre", "skip") || it.name == "genre" && it.options.isEmpty())
+            it.isRequired && !(includeSearch && it.name == "search") && (it.name !in listOf("genre", "skip") || it.name == "genre" && it.options.isEmpty())
         }
     }.map { TvCatalog(addon, it) }
 }
 
 private data class ChannelPage(
     val channels: List<TvChannel> = emptyList(), val next: Int? = 0,
+    val duplicates: Int = 0,
     val loading: Boolean = false, val failed: Boolean = false,
 )
 
@@ -70,7 +78,7 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
     val addons by AddonRepository.uiState.collectAsStateWithLifecycle()
     val ledger by MobileUsage.data.collectAsStateWithLifecycle()
     val profile = ledger.profile(owner)
-    val sources = remember(addons) { tvCatalogs(addons.addons) }
+    val sources = remember(addons) { tvCatalogs(addons.addons, includeSearch = true) }
     val providers = remember(sources) { sources.distinctBy { it.origin } }
     val activeByOrigin = remember(addons) {
         addons.addons.filter { it.isActive }.associateBy { it.tvOrigin() }
@@ -87,7 +95,14 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
     val options = sources.filter { it.origin == installed?.origin }
     val selected = options.firstOrNull { it.key == catalog } ?: options.firstOrNull()
     val requested = selected?.let { listOf(it) } ?: sources
-    val pages = remember(requested, genre) { mutableStateMapOf<String, ChannelPage>() }
+    val needsTerm = requested.any { it.requiresSearch }
+    var search by rememberSaveable { mutableStateOf("") }
+    val term = if (needsTerm) search.trim() else ""
+    val previews = remember(addons) { mutableStateMapOf<String, MetaPreview>() }
+    var choices by remember(addons) { mutableStateOf<List<Pair<String, MetaPreview>>>(emptyList()) }
+    var noResolver by remember(addons) { mutableStateOf(false) }
+    val pages = remember(requested, genre, term) { mutableStateMapOf<String, ChannelPage>() }
+    val currentPages = rememberUpdatedState(pages)
     val scope = rememberCoroutineScope()
     val limits = remember { Semaphore(3) }
     val lists = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
@@ -99,6 +114,7 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
             ?: source.genre?.takeIf { it.isRequired }?.options?.firstOrNull()
 
     suspend fun load(source: TvCatalog, refresh: Boolean) {
+        if (source.requiresSearch && term.isBlank()) return
         val old = pages[source.key] ?: ChannelPage()
         val next = old.next ?: return
         if (old.loading) return
@@ -106,17 +122,21 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
         try {
             val result = limits.withPermit {
                 fetchCatalogPage(source.addon.manifest!!.transportUrl, "tv", source.catalog.id,
-                    genre = category(source), skip = next.takeIf { source.catalog.supportsPagination() },
+                    genre = category(source), search = term.takeIf { source.requiresSearch }, skip = next.takeIf { source.catalog.supportsPagination() },
                     forceRefresh = refresh)
             }
             if (owner != playbackOwner()) return
-            val rows = result.items.filter { safeTvId(it.id) }.map {
-                TvChannel(source.origin, it.id, safeLabel(it.name), safeLabel(source.addon.displayTitle))
+            val rows = result.items.filter { it.type == "tv" && safeTvId(it.id) }.map { preview ->
+                val video = preview.defaultVideoId ?: preview.liveVideoIds.singleOrNull()
+                val row = TvChannel(source.origin, preview.id, safeLabel(preview.name), safeLabel(source.addon.displayTitle),
+                    videoId = video?.takeIf(::safeTvId))
+                if (pages === currentPages.value) previews[row.key] = preview
+                row
             }
             val merged = (old.channels + rows).distinctBy { it.key }
-            pages[source.key] = ChannelPage(merged, result.nextSkip.takeIf {
-                source.catalog.supportsPagination() && merged.size > old.channels.size
-            })
+            val pagination = nextCatalogPaginationState(source.catalog.supportsPagination(), next, result,
+                merged.size > old.channels.size, old.duplicates)
+            pages[source.key] = ChannelPage(merged, pagination.nextSkip, pagination.consecutiveDuplicatePages)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -124,7 +144,8 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
         }
     }
 
-    LaunchedEffect(requested, genre) {
+    LaunchedEffect(requested, genre, term) {
+        if (term.isNotEmpty()) kotlinx.coroutines.delay(400)
         requested.forEach { launch { load(it, false) } }
     }
     val labels = listOf(stringResource(Res.string.tv_channels), stringResource(Res.string.tv_stars),
@@ -159,7 +180,11 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (tab == 0 && providers.isNotEmpty()) item {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TvMenu(installed?.addon?.displayTitle ?: all, listOf(all) + providers.map { it.addon.displayTitle }) {
+                        val names = providers.mapIndexed { index, provider ->
+                            val label = provider.addon.displayTitle
+                            if (providers.count { it.addon.displayTitle == label } > 1) "$label · ${index + 1}" else label
+                        }
+                        TvMenu(names.getOrNull(installed?.let { providers.indexOf(it) } ?: -1) ?: all, listOf(all) + names) {
                             origin = providers.getOrNull(it - 1)?.origin.orEmpty()
                             catalog = ""
                             genre = ""
@@ -177,6 +202,10 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
                         }
                     }
                 }
+                if (tab == 0 && needsTerm) item {
+                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(stringResource(Res.string.tv_provider_search)) })
+                }
                 if (channels.isNotEmpty() || query.isNotEmpty()) item {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                         placeholder = { Text(stringResource(Res.string.tv_search)) })
@@ -193,13 +222,27 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
                     Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 3.dp) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).clickable(enabled = addon != null) {
-                                if (owner == playbackOwner()) open(MetaPreview(id = channel.id, name = channel.title,
-                                    type = "tv", liveOrigin = channel.origin))
-                            }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                                    contentAlignment = Alignment.Center) {
-                                    Text(channel.title.take(2).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                if (owner != playbackOwner()) return@clickable
+                                val preview = previews[channel.key]
+                                val preferred = preview?.defaultVideoId ?: channel.videoId.takeIf { preview == null }
+                                val videos = preferred?.let { listOf(it) } ?: preview?.liveVideoIds.orEmpty().ifEmpty { listOf(channel.id) }
+                                val optionsForChannel = videos.filter(::safeTvId).flatMapIndexed { index, video ->
+                                    val eligible = activeByOrigin.values.filter { it.manifest?.supportsStream("tv", video) == true }
+                                    val local = eligible.filter { it.tvOrigin() == channel.origin }
+                                    local.ifEmpty { eligible }.mapIndexed { number, target ->
+                                        val label = "${target.displayTitle} · ${number + 1}" + if (videos.size > 1) " / ${index + 1}" else ""
+                                        label to MetaPreview(id = channel.id, name = channel.title, type = "tv",
+                                            liveOrigin = channel.origin, liveResolver = target.tvOrigin(), defaultVideoId = video)
+                                    }
                                 }
+                                when {
+                                    optionsForChannel.isEmpty() -> noResolver = true
+                                    optionsForChannel.size == 1 && optionsForChannel.first().second.liveResolver == channel.origin ->
+                                        open(optionsForChannel.first().second)
+                                    else -> choices = optionsForChannel
+                                }
+                            }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ChannelImage(owner, channel, previews[channel.key].takeIf { addon != null })
                                 Column(Modifier.padding(start = 12.dp)) {
                                     Text(channel.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(addon?.displayTitle ?: channel.provider + " · " + stringResource(Res.string.tv_unavailable),
@@ -227,6 +270,24 @@ private fun TvLists(owner: String, open: (MetaPreview) -> Unit, manage: () -> Un
             }
         }
     }
+    if (choices.isNotEmpty() || noResolver) AlertDialog(
+        onDismissRequest = { choices = emptyList(); noResolver = false },
+        title = { Text(stringResource(if (noResolver) Res.string.tv_unavailable else Res.string.tv_resolver)) },
+        text = {
+            LazyColumn { items(choices) { (name, preview) ->
+                TextButton(onClick = {
+                    choices = emptyList()
+                    if (owner == playbackOwner()) open(preview)
+                }) { Text(name) }
+            } }
+        },
+        confirmButton = { TextButton(onClick = { choices = emptyList(); noResolver = false; manage() }) {
+            Text(stringResource(Res.string.tv_manage))
+        } },
+        dismissButton = { TextButton(onClick = { choices = emptyList(); noResolver = false }) {
+            Text(stringResource(Res.string.tv_cancel))
+        } },
+    )
     if (clearing) AlertDialog(onDismissRequest = { clearing = false },
         title = { Text(stringResource(Res.string.tv_clear_question)) },
         confirmButton = { TextButton(onClick = { MobileUsage.clear(owner, "recent"); clearing = false }) {
@@ -244,6 +305,31 @@ private fun TvMenu(label: String, choices: List<String>, select: (Int) -> Unit) 
             choices.forEachIndexed { index, choice ->
                 DropdownMenuItem(text = { Text(choice) }, onClick = { expanded = false; select(index) })
             }
+        }
+    }
+}
+
+@Composable
+private fun ChannelImage(owner: String, row: TvChannel, preview: MetaPreview?) {
+    val context = LocalContext.current
+    val images = remember(preview) {
+        listOfNotNull(preview?.logo, preview?.poster, preview?.banner).distinct().filter {
+            it.startsWith("https://") || it.startsWith("http://")
+        }
+    }
+    var index by remember(owner, row.key, images) { mutableIntStateOf(0) }
+    val image = images.getOrNull(index)
+    Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+        contentAlignment = Alignment.Center) {
+        if (image == null) {
+            Text(row.title.take(2).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer)
+        } else {
+            val request = remember(context, owner, row.key, image) {
+                val cacheKey = "tv-" + opaque("$owner|${row.key}|$image")
+                ImageRequest.Builder(context).data(image).memoryCacheKey(cacheKey).diskCacheKey(cacheKey).build()
+            }
+            AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.size(40.dp), onError = { index++ })
         }
     }
 }

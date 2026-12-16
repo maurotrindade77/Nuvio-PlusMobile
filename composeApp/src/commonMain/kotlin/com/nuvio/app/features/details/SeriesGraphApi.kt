@@ -5,7 +5,8 @@ import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
+import com.nuvio.app.features.library.LibraryClock
+import com.nuvio.app.features.mdblist.retryAfterEpochMs
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
@@ -43,6 +44,12 @@ internal data class SeriesGraphSeasonRatingsDto(
 private val seriesGraphLog = Logger.withTag("SeriesGraphApi")
 private val seriesGraphJson = Json { ignoreUnknownKeys = true }
 
+internal class SeasonResult(
+    private val rows: List<SeriesGraphSeasonRatingsDto>,
+    val category: String,
+    val retryAt: Long? = null,
+) : List<SeriesGraphSeasonRatingsDto> by rows
+
 private suspend fun requestSeasonRatings(
     baseUrl: String,
     showId: String,
@@ -50,7 +57,7 @@ private suspend fun requestSeasonRatings(
     val resolvedBaseUrl = baseUrl.trim().trimEnd('/')
     if (resolvedBaseUrl.isBlank()) {
         seriesGraphLog.w { "Ratings configuration absent" }
-        return emptyList()
+        return SeasonResult(emptyList(), "configuration")
     }
 
     return runCatching {
@@ -63,11 +70,13 @@ private suspend fun requestSeasonRatings(
             maxResponseBodyBytes = 8 * 1024 * 1024,
         ) } ?: run {
             seriesGraphLog.w { "Ratings request timed out" }
-            return emptyList()
+            return SeasonResult(emptyList(), "timeout")
         }
         if (response.status !in 200..299 || response.body.isBlank()) {
             seriesGraphLog.w { "Season ratings request failed (${response.status})" }
-            return emptyList()
+            val retry = response.headers.entries.firstOrNull { it.key.equals("Retry-After", true) }
+                ?.value?.let { retryAfterEpochMs(it, LibraryClock.nowEpochMs()) }
+            return SeasonResult(emptyList(), if (response.status in 200..299) "invalid" else "http-${response.status}", retry)
         }
         parseImdbSeasons(response.body).also { seasons ->
             seriesGraphLog.i { "IMDb episodes received: ${seasons.sumOf { it.episodes.orEmpty().size }}" }
@@ -75,19 +84,32 @@ private suspend fun requestSeasonRatings(
     }.onFailure { error ->
         if (error is CancellationException) throw error
         seriesGraphLog.w { if (error is IllegalArgumentException) "Incompatible ratings payload" else "Ratings network failure" }
-    }.getOrDefault(emptyList())
+    }.getOrElse {
+        SeasonResult(emptyList(), if (it is IllegalArgumentException) "invalid" else "network")
+    }
 }
 
 // The current API also returns community_avg and vote_average. Neither proves IMDb provenance.
-internal fun parseImdbSeasons(payload: String): List<SeriesGraphSeasonRatingsDto> =
-    seriesGraphJson.parseToJsonElement(payload).jsonArray.map { season ->
-        SeriesGraphSeasonRatingsDto(requireNotNull(season.jsonObject["episodes"]).jsonArray.mapNotNull { item ->
-            val row = item.jsonObject
+internal fun parseImdbSeasons(payload: String): SeasonResult {
+    var damaged = false
+    var noVotes = false
+    val seasons = seriesGraphJson.parseToJsonElement(payload).jsonArray.mapNotNull seasonRow@{ season ->
+        val episodes = (season as? JsonObject)?.get("episodes") as? JsonArray
+        if (episodes == null) {
+            damaged = true
+            return@seasonRow null
+        }
+        SeriesGraphSeasonRatingsDto(episodes.mapNotNull { item ->
+            val row = item as? JsonObject ?: run { damaged = true; return@mapNotNull null }
             fun field(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull
             val votes = field("imdb_votes")
-            if (votes != null && (votes.toLongOrNull() ?: 0) <= 0) return@mapNotNull null
+            if (votes != null && (votes.toLongOrNull() ?: 0) <= 0) {
+                if (votes.toLongOrNull() == 0L) noVotes = true else damaged = true
+                return@mapNotNull null
+            }
             val score = field("imdb_rating")?.toDoubleOrNull()?.takeIf { it > 0 && it <= 10 }
-                ?: return@mapNotNull null
+                ?: run { damaged = true; return@mapNotNull null }
+            if (field("season_number")?.toIntOrNull() == null || field("episode_number")?.toIntOrNull() == null) damaged = true
             SeriesGraphEpisodeRatingDto(
                 seasonNumber = field("season_number")?.toIntOrNull(),
                 episodeNumber = field("episode_number")?.toIntOrNull(),
@@ -97,3 +119,10 @@ internal fun parseImdbSeasons(payload: String): List<SeriesGraphSeasonRatingsDto
             )
         })
     }
+    return SeasonResult(seasons, when {
+        damaged -> "partial"
+        noVotes -> "no-votes"
+        seasons.all { it.episodes.isNullOrEmpty() } -> "empty"
+        else -> "valid"
+    })
+}

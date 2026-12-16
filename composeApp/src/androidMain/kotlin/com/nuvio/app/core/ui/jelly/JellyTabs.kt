@@ -85,7 +85,7 @@ internal fun JellyTabRow(
                     Box(Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction)) {
                         BasicText(
                             text = item.label,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = if (compactSize) 12.sp else 13.sp),
+                            autoSize = TextAutoSize.StepBased(minFontSize = if (items.size >= 5) 9.sp else 10.sp, maxFontSize = if (compactSize) 12.sp else 13.sp),
                             style = TextStyle(
                                 color = color,
                                 fontSize = if (compactSize) 12.sp else 13.sp,
@@ -95,7 +95,7 @@ internal fun JellyTabRow(
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = if (items.size >= 5) 1.dp else 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = if (items.size >= 5) 0.dp else 4.dp),
                         )
                     }
                 }

@@ -84,7 +84,7 @@ internal actual fun FloatingNavigationBar(
     val density = LocalDensity.current
     val trackHeight = 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
     // Five 48 dp touch targets must still fit at 320 dp when the row collapses.
-    val horizontalPadding = if (items.size >= 5) 28.dp - 18.dp * labelFraction
+    val horizontalPadding = if (items.size >= 5) 28.dp - 23.dp * labelFraction
         else 58.dp - 30.dp * labelFraction
 
     LaunchedEffect(visualSelectedIndex, items.size) {

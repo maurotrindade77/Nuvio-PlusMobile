@@ -98,26 +98,37 @@ internal fun alignRequestedRatings(
     if (requested.isEmpty()) return rows.groupBy { it.season to it.episode }
         .mapNotNull { (key, group) -> group.singleOrNull()?.takeIf { it.rating != null }?.let { key to it } }
         .toMap()
+    // Badges are addressed by local season/episode. Two different videos at that
+    // address cannot be disambiguated by the view, even if each has its own IMDb ID.
+    val cards = requested.distinct().filter { it.season != null && it.episode != null }
+    val unique = cards.groupBy { it.season to it.episode }.values.mapNotNull { it.singleOrNull() }
+    fun AddonEpisodeAirDate.number() = (imdbSeason ?: season!!) to (imdbEpisode ?: episode!!)
     val byId = rows.filter { it.episodeId != null }.groupBy { it.episodeId }
     val byNumber = rows.groupBy { it.season to it.episode }
-    val days = requested.groupingBy { parseAirDay(it.released) }.eachCount()
     val byDay = rows.filter { it.season > 0 }.groupBy { parseAirDay(it.airDate) }
-    return buildMap {
-        for (video in requested) {
-            val season = video.season ?: continue
-            val episode = video.episode ?: continue
-            val number = (video.imdbSeason ?: season) to (video.imdbEpisode ?: episode)
-            val day = parseAirDay(video.released)
-            val knownId = video.episodeId
-            val candidate = when {
-                knownId != null && knownId in byId -> byId[knownId]?.singleOrNull()
-                number in byNumber -> byNumber[number]?.singleOrNull()
-                season > 0 && day != null && days[day] == 1 -> byDay[day]?.singleOrNull()
-                else -> null
-            } ?: continue
-            if (knownId != null && candidate.episodeId != null && candidate.episodeId != knownId) continue
-            if ((number.first == 0) != (candidate.season == 0)) continue
-            if (candidate.rating != null) put(season to episode, candidate)
-        }
+    val days = cards.groupingBy { parseAirDay(it.released) }.eachCount()
+    val ids = cards.groupingBy { it.episodeId }.eachCount()
+    val numbers = cards.groupingBy { it.number() }.eachCount()
+    val used = mutableSetOf<ExternalEpisodeRating>()
+    val result = mutableMapOf<Pair<Int,Int>, ExternalEpisodeRating>()
+    // Each row can be claimed once. Ambiguous stronger matches never fall back to a date.
+    for (priority in 0..2) for (card in unique) {
+        val key = card.season!! to card.episode!!
+        val number = card.number()
+        val id = card.episodeId
+        val day = parseAirDay(card.released)
+        val candidate = when {
+            id != null && id in byId -> if (priority == 0 && ids[id] == 1) byId[id]?.singleOrNull() else null
+            number in byNumber -> if (priority == 1 && numbers[number] == 1) byNumber[number]?.singleOrNull() else null
+            priority == 2 && number.first > 0 && day != null && days[day] == 1 ->
+                byDay[day]?.singleOrNull()?.takeIf { (it.season to it.episode) !in numbers }
+            else -> null
+        } ?: continue
+        if (id != null && candidate.episodeId != null && id != candidate.episodeId) continue
+        if (candidate.episodeId != null && (byId[candidate.episodeId]?.size != 1 ||
+                id == null && candidate.episodeId in ids)) continue
+        if ((number.first == 0) != (candidate.season == 0)) continue
+        if (candidate.rating != null && used.add(candidate)) result[key] = candidate
     }
+    return result
 }

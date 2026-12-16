@@ -52,4 +52,58 @@ class Beta13Test {
         val ledger = UsageLedger().sample(a).sample(b)
         assertEquals(0L,ledger.app.sumPeriod(b.day,b.day).total)
     }
+
+    @Test fun channelAndVideoAreSeparateAndDuplicatePagesAdvance() {
+        val parsed = com.nuvio.app.features.home.HomeCatalogParser.parseCatalogResponse(
+            """{"metas":[null,{"type":"tv","name":"Studio","id":"X","logo":"https://example.invalid/art","behaviorHints":{"defaultVideoId":"Y"}}]}""")
+        val item = parsed.items.single()
+        assertEquals("X",item.id)
+        assertEquals("Y",item.defaultVideoId)
+        assertEquals("https://example.invalid/art",item.logo)
+        assertEquals(2,parsed.rawItemCount)
+        val seen = mutableSetOf<String>()
+        var skip: Int? = 0
+        var duplicates = 0
+        for (ids in listOf("AB","AB","C","")) {
+            val page = com.nuvio.app.features.catalog.CatalogPage(ids.map { item.copy(id=it.toString()) },
+                ids.length, requireNotNull(skip)+ids.length)
+            val next = com.nuvio.app.features.catalog.nextCatalogPaginationState(true,requireNotNull(skip),page,
+                seen.addAll(page.items.map { it.id }), duplicates)
+            duplicates = next.consecutiveDuplicatePages
+            skip = next.nextSkip
+        }
+        assertNull(skip)
+        assertEquals(setOf("A","B","C"),seen)
+    }
+
+    @Test fun restartDoesNotReplayACommittedSnapshot() {
+        val before = UsageLedger(sequence=12,openOwners=setOf("a"),
+            profiles=mapOf("a" to ProfileUsage(pending=mapOf("2026-01-01" to Volume(42)))))
+        val after = Json.decodeFromString<UsageLedger>(Json.encodeToString(UsageLedger.serializer(),before)).recovered()
+        assertEquals(after,after.recovered())
+        assertTrue(after.profile("a").interrupted)
+        assertEquals(42L,after.profile("a").pending.values.single().total)
+        assertFalse(after.profile("b").interrupted)
+    }
+
+    @Test fun highWaterMarksQuarantineSharedIntervals() {
+        val c = PayloadCounter()
+        assertEquals(100L,c.accept("first",100,true))
+        assertEquals(0L,c.accept("first",170,false))
+        assertEquals(0L,c.accept("first",180,true))
+        assertEquals(10L,c.accept("first",190,true))
+        assertEquals(0L,c.accept("first",155,true))
+        assertEquals(55L,c.accept("second",55,true))
+    }
+
+    @Test fun twentyOneVisitsKeepLateBytesOffTheNewSelection() {
+        val item = Visit("1","A","A","Test","Filmes",1)
+        var state = ProfileUsage().confirm(item,null)
+        for (n in 2..21) state = state.confirm(item.copy(session="$n",key="$n",started=n.toLong()),null)
+        state = state.add(item, "2026-12-16",Volume(80),0)
+        assertEquals(10,state.history.size)
+        assertEquals("21",state.history.first().session)
+        assertTrue(state.history.none { it.volume.known })
+        assertEquals(80L,state.days.values.single().values.single().total)
+    }
 }

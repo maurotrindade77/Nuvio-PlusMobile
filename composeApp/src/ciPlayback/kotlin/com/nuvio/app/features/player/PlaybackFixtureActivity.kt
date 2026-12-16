@@ -48,7 +48,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
-            "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "avcLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
@@ -88,7 +88,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 CodecFixture(scenario)
                 return@setContent
             }
-            if (scenario in listOf("screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3")) {
+            if (scenario in listOf("avcLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3")) {
                 Main10Fixture(requireNotNull(scenario))
                 return@setContent
             }
@@ -317,7 +317,9 @@ class PlaybackFixtureActivity : ComponentActivity() {
         val output: (StyledSubtitleCues) -> Unit = remember {
             { cues ->
                 shown = cues.blocks.isNotEmpty()
-                cue = cues.blocks.any { it.text.text.contains("First caption") }
+                cue = cues.blocks.any {
+                    it.text.text.contains(if (variant == "mpvAss") "Styled caption at the top" else "First caption")
+                }
             }
         }
         NuvioTheme {
@@ -334,6 +336,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(Unit) {
+            val visualTargets = ArrayDeque(listOf(600L, 3100L, 6500L, 18700L))
             var selected = false
             var first = -1L
             var delta = -1L
@@ -354,6 +357,9 @@ class PlaybackFixtureActivity : ComponentActivity() {
                         else loaded.firstOrNull { it.label.contains(label) }?.index ?: return@repeat)
                     selected = true
                 }
+                if (long && visualTargets.isNotEmpty() && sample.positionMs >= visualTargets.first()) {
+                    report("visual $variant target=${visualTargets.removeFirst()} position=${sample.positionMs} shown=$shown expected=$cue")
+                }
                 if (cue && first < 0) {
                     first = sample.positionMs
                     delta = sample.audioPtsMs?.let { kotlin.math.abs(first - it) } ?: -1L
@@ -369,6 +375,8 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     last = sample
                 }
                 if (failed || initial >= 0 && sample.positionMs - initial >= (if (long) 60500 else 5700)) {
+                    // ASS may be drawn by libass without Compose text. The visual proof
+                    // is independent from these startup checks (see subtitle_samples.py).
                     val ok = !failed && selected && !leaked && bad == 0 && (sample.audioPtsMs ?: 0) > 4000 &&
                         (variant != "mpvSrt" || first in 1500..4999 && !cue && delta in 0..500)
                     return@LaunchedEffect report("${if (ok) "PASS" else "FAIL"} $scenario elapsed=$elapsed first=$first delta=$delta audio=${sample.audioPtsMs} position=${sample.positionMs} leaks=$leaked stalls=$bad")
@@ -459,14 +467,14 @@ class PlaybackFixtureActivity : ComponentActivity() {
         var id by remember { mutableStateOf<String?>(null) }
         val tier = scenario.startsWith("tier")
         val torrent = scenario.endsWith("Torrent")
-        val movie = if (scenario == "tierEac3") "low-eac3.mkv" else if (tier) "low.mkv" else "main10.mkv"
+        val movie = if (scenario == "avcLocal") "long-avc.mkv" else if (scenario == "tierEac3") "low-eac3.mkv" else if (tier) "low.mkv" else "main10.mkv"
         val key = if (scenario == "tierSaved") "tierRemote" else scenario
         val resume = remember {
             if (scenario == "tierSaved") com.nuvio.app.features.watchprogress.WatchProgressRepository
                 .progressForVideo(key, key)?.lastPositionMs ?: -1L else 0L
         }
         val target = when (scenario) {
-            "tierLocal", "tierRemote" -> 0L
+            "avcLocal", "tierLocal", "tierRemote" -> 0L
             "tierSaved" -> resume
             else -> 247000L
         }
@@ -530,13 +538,15 @@ class PlaybackFixtureActivity : ComponentActivity() {
             var crossed = false
             var lastBefore = -1L
             val finish = when (scenario) {
+                "avcLocal" -> 1399000L
                 "tierLocal" -> 1433000L
                 "tierRemote" -> 251000L
                 "tierSaved", "tierEac3" -> target + 62000L
                 else -> 547000L
             }
-            repeat(if (scenario == "tierLocal") 6900 else 1750) {
-                delay(250)
+            val full = scenario == "tierLocal" || scenario == "avcLocal"
+            repeat(if (full) 7100 else 1750) {
+                delay(if (full && snapshot.positionMs >= finish - 2000) 50L else 250L)
                 val elapsed = android.os.SystemClock.elapsedRealtime() - began
                 val sample = snapshot
                 if (torrent) {
@@ -545,7 +555,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                         if (state.selectedFileIndex != 1 || (route != null && route != state.localUrl))
                             return@LaunchedEffect report("FAIL screenTorrent file or route changed")
                         route = state.localUrl
-                        if (elapsed - lastSample >= 4000) report("p2p index=1 verified=${state.verifiedBytes} delivered=${state.deliveredBytes}")
+                        if (elapsed - lastSample >= 4000) report("p2p index=1 generation=${state.payloadGeneration} rx=${state.downloadedBytes} tx=${state.uploadedBytes} exclusive=${state.exclusivePayload} verified=${state.verifiedBytes} delivered=${state.deliveredBytes}")
                     } else if (state is P2pStreamingState.Error || route != null) {
                         return@LaunchedEffect report("FAIL screenTorrent engine state")
                     }
@@ -560,10 +570,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     return@repeat
                 }
                 val anchor = if (sought) 247000L else target
-                if (scenario == "tierLocal" && sample.positionMs >= 1429000) {
-                    report("terminal t=$elapsed position=${sample.positionMs} duration=${sample.durationMs} audio=${sample.audioPtsMs} video=${sample.estimatedFrame} ended=${sample.isEnded} playing=${sample.isPlaying}")
+                if (full && sample.positionMs >= finish - 4000) {
+                    report("terminal t=$elapsed position=${sample.positionMs} duration=${sample.durationMs} audio=${sample.audioPtsMs} video=${sample.estimatedFrame} ended=${sample.isEnded} playing=${sample.isPlaying} renderedAudio=${sample.renderedAudio} renderedFrames=${sample.renderedFrames} buffer=${sample.bufferedPositionMs}")
                 }
-                if (scenario == "tierLocal" && sample.isPlaying) {
+                if (full && sample.isPlaying) {
                     if (sample.positionMs < 247000) lastBefore = sample.positionMs
                     else if (lastBefore >= 245000 && sample.positionMs < 249000) crossed = true
                 }
@@ -613,19 +623,19 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     val switched = engine == AndroidPlaybackEngine.Libmpv
                     val status = when {
                         sample.videoWidth != 1920 || sample.videoHeight != 1080 || missing != 0 || stalled != 0 ||
-                            first < 0 || (torrent && route == null) || (scenario == "tierLocal" && !crossed) ||
+                            first < 0 || (torrent && route == null) || (full && !crossed) ||
                             (scenario == "tierRemote" && !sought) || runtime?.activeVideoId != key -> "FAIL"
                         !switched && original < 0 -> "DIRECT"
                         !switched || !linked || !reason.startsWith("Media3 400") || transition < 0 -> "FAIL"
                         else -> "PASS"
                     }
                     // Keep the strict checkpoint verdict. Observe the actual native EOF separately.
-                    if (scenario == "tierLocal") {
-                        for (tick in 0..20) {
+                    if (full) {
+                        for (tick in 0..100) {
                             val end = snapshot
                             report("eof tick=$tick position=${end.positionMs} duration=${end.durationMs} audio=${end.audioPtsMs} video=${end.estimatedFrame} ended=${end.isEnded}")
                             if (end.isEnded) break
-                            delay(250)
+                            delay(50)
                         }
                     }
                     return@LaunchedEffect report("$status $scenario engine=$engine linked=$linked seek=$seek position=$position missing=$missing stalls=$stalled crossed=$crossed target=$anchor reason=$reason errorMs=$original switchMs=$transition avMs=$first tookMs=$elapsed")

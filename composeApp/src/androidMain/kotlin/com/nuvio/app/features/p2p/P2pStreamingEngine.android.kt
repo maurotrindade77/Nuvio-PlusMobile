@@ -725,6 +725,11 @@ actual object P2pStreamingEngine {
                                 "diskOverBudget=${aggregate.diskCacheOverBudget}",
                         )
                     }
+                    if (isCurrentGeneration(generation)) com.nuvio.app.MobileUsage.torrentSample(
+                        generation, (aggregate.totalPayloadDownloadBytes - payloadDownloadBaseline).coerceAtLeast(0L),
+                        (aggregate.totalPayloadUploadBytes - uploadBaseline).coerceAtLeast(0L),
+                        aggregate.activeTorrents.toInt() == 1 && aggregate.activeStreams.toInt() == 1,
+                    )
                     updateStreamingIfCurrent(generation) { latestState ->
                         latestState.copy(
                             downloadSpeed = aggregate.downloadRateBytesPerSecond,

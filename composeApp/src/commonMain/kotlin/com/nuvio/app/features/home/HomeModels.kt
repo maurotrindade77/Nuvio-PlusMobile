@@ -28,9 +28,12 @@ data class MetaPreview(
     val language: String? = null,
     val externalRatings: List<MetaExternalRating> = emptyList(),
     val liveOrigin: String? = null,
+    val liveResolver: String? = null,
+    val defaultVideoId: String? = null,
+    val liveVideoIds: List<String> = emptyList(),
 )
 
-fun MetaPreview.stableKey(): String = "$type:$id"
+fun MetaPreview.stableKey(): String = if (type == "tv" && liveOrigin != null) "$liveOrigin:$type:$id" else "$type:$id"
 
 enum class PosterShape {
     Poster,

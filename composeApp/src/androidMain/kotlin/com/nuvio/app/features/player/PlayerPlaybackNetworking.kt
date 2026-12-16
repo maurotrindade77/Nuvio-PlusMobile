@@ -186,11 +186,28 @@ internal object PlayerPlaybackNetworking {
                 return@addNetworkInterceptor response
             }
             val body = response.body
+            val complete = session.openBody()
+            // Only an opaque numeric fixture ID is permitted in an opted-in test trace.
+            val requestId = response.header("X-Nuvio-Sample")?.toLongOrNull()?.toString()
             val measured = object : okhttp3.ResponseBody() {
                 private val stream = object : ForwardingSource(body.source()) {
+                    private var received = 0L
+                    private var reported = false
+                    private fun done() {
+                        if (!reported) {
+                            reported = true
+                            complete(received, requestId)
+                        }
+                    }
+                    override fun close() {
+                        try { super.close() } finally { done() }
+                    }
                     override fun read(sink: Buffer, byteCount: Long): Long {
                         val count = super.read(sink, byteCount)
-                        if (count > 0) session.receive(count)
+                        if (count > 0) {
+                            received += count
+                            session.receive(count)
+                        } else if (count < 0) done()
                         return count
                     }
                 }.buffer()

@@ -119,6 +119,12 @@ internal fun UsagePanel(close: () -> Unit) {
                 Text("${start.brDate()} a ${today.brDate()}")
                 if (since != null && since > start) Text("Dados desde ${since.brDate()}")
                 VolumeDetails(days.sumPeriod(start, today))
+                if (!byProfile && ledger.undated.known) {
+                    Text("Sem data precisa · ${ledger.undated.label()} · fora dos períodos")
+                }
+                if (byProfile && profile.interrupted) {
+                    Text("Medição parcial. O aplicativo foi interrompido e pode haver dados sem registro.")
+                }
                 UsageChart(days, start, today, period == 0)
                 if (byProfile) {
                     listOf("Filmes", "Episódios", "Canais").forEach { kind ->

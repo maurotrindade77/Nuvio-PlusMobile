@@ -13,22 +13,26 @@ import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 
 internal fun opaque(value: String) = ProfilePinCrypto.sha256Hex(value)
 
-internal fun playbackOwner(): String {
+internal fun playbackOwner(profileId: Int = ProfileRepository.activeProfileId): String {
     val account = (AuthRepository.state.value as? AuthState.Authenticated)?.userId
         ?: ProfileRepository.state.value.activeProfile?.userId ?: "guest"
-    return opaque(ProfileScopedKey.of("playback:$account"))
+    return opaque(ProfileScopedKey.of("playback:$account", profileId))
 }
 
 internal fun ManagedAddon.tvOrigin() = opaque("$manifestUrl|"+manifest?.id)
 
 internal interface PlaybackUsage {
     fun receive(bytes: Long)
+    fun openBody(): (Long, String?) -> Unit
+    fun finish()
     fun observe(snapshot: PlayerPlaybackSnapshot, generation: Any)
     fun torrent(generation: Long, received: Long, uploaded: Long, exclusive: Boolean)
     fun flush()
 }
 
 internal interface MobilePlayback {
+    fun delete(owner: String)
+    fun rating(season: Int, number: Int, provider: String?, byId: Boolean)
     @Composable
     fun Channels(open: (MetaPreview) -> Unit, manage: () -> Unit)
     fun start(launch: Long?, media: WatchProgressPlaybackSession, local: Boolean): PlaybackUsage?

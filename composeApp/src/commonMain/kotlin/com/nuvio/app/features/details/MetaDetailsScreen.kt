@@ -396,10 +396,12 @@ fun MetaDetailsScreen(
         val tmdbId = extractTmdbId(metaForRatings.id)
             ?: extractTmdbId(id)
 
-        episodeImdbRatings = ImdbEpisodeRatingsRepository.getEpisodeRatings(
+        val owner = com.nuvio.app.playbackOwner()
+        episodeImdbRatings = emptyMap()
+        val matches = ImdbEpisodeRatingsRepository.getEpisodeRatings(
             imdbId = imdbId,
             tmdbId = tmdbId,
-            owner = com.nuvio.app.playbackOwner(),
+            owner = owner + "|" + tmdbSettingsUiState.hashCode(),
             addonEpisodes = metaForRatings.videos.map {
                 AddonEpisodeAirDate(it.season, it.episode, it.released,
                     it.imdbId?.takeUnless { value -> value == imdbId }, it.imdbSeason, it.imdbEpisode)
@@ -407,8 +409,14 @@ fun MetaDetailsScreen(
             resolveTmdb = {
                 TmdbService.ensureTmdbId(metaForRatings.id, metaForRatings.type, fallbackImdbId = imdbId)?.toIntOrNull()
             },
-            publish = { episodeImdbRatings = it },
+            publish = { if (owner == com.nuvio.app.playbackOwner()) episodeImdbRatings = it },
         )
+        if (owner == com.nuvio.app.playbackOwner()) {
+            episodeImdbRatings = matches
+            matches.forEach { (key, row) ->
+                com.nuvio.app.mobilePlayback?.rating(key.first, key.second, row.provider, row.episodeId != null)
+            }
+        }
     }
 
     LaunchedEffect(type, id, displayedMeta, uiState.isLoading, autoLoadAttempted) {

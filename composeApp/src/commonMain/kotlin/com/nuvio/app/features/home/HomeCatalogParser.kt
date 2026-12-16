@@ -51,13 +51,18 @@ internal object HomeCatalogParser {
                     poster = meta.string("poster"),
                     banner = meta.string("banner") ?: meta.string("background") ?: landscapePoster,
                     logo = meta.string("logo"),
+                    defaultVideoId = if (type == "tv") ((meta["behaviorHints"] as? JsonObject)?.string("defaultVideoId")
+                        ?: meta.string("defaultVideoId"))?.takeIf { it.isNotBlank() } else null,
+                    liveVideoIds = if (type == "tv") meta.array("videos").mapNotNull {
+                        (it as? JsonObject)?.string("id")?.takeIf(String::isNotBlank)
+                    }.distinct() else emptyList(),
                     posterShape = meta.string("posterShape").toPosterShape(),
                     description = meta.string("description"),
                     releaseInfo = meta.string("releaseInfo"),
                     rawReleaseDate = meta.string("released"),
                     imdbRating = meta.string("imdbRating"),
                     genres = meta.array("genres").mapNotNull { genre ->
-                        genre.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
+                        (genre as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                     },
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },

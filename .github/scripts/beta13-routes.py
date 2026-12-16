@@ -36,6 +36,16 @@ def torrent():
     for line in (out/samples.name).read_text().splitlines():
         if not line.startswith("p2p "): continue
         readings.append(dict(re.findall(r"(\w+)=(\S+)",line)))
+    # Sample the engine directly. The fixture only logs P2P after 4 s,
+    # whereas player polling resets its sample clock every 3.5 s.
+    numeric=("elapsedMs","generation","payloadDown","activeTorrents","activeStreams",
+             "verified","delivered","fileBytes","memUsed","memHits","upBps")
+    engine=[]
+    for line in adb("logcat","-d","-v","raw","-s","NuvioP2PDiag:I","*:S").decode().splitlines():
+        if line.startswith("sample "):
+            values={k:int(v) for k,v in re.findall(r"(\w+)=(-?\d+)",line) if k in numeric}
+            if "payloadDown" in values: engine.append(values)
+    (out/"engine.jsonl").write_text("".join(json.dumps(row)+"\n" for row in engine))
     initial=usage()
     adb("shell","input","keyevent","BACK")
     deadline=time.monotonic()+12
@@ -48,15 +58,17 @@ def torrent():
     time.sleep(5)
     reopened=usage()
     report=dict(result=result,initial=initial,final=final,reopened=reopened,
-                samples=len(readings),first=readings[:1],last=readings[-1:],requests=media["counts"]["seed"])
+                engineCount=len(engine),lastEngine=engine[-1:],samples=len(readings),first=readings[:1],last=readings[-1:],requests=media["counts"]["seed"])
     (out/"verdict.json").write_text(json.dumps(report))
     print(report)
     assert result.startswith("PASS ") and readings
-    assert all(v["index"]=="1" and v["exclusive"]=="true" for v in readings)
+    assert all(v["index"]=="1" for v in readings)
+    assert len(engine)>3 and all(v["activeStreams"]==v["activeTorrents"]==1 for v in engine)
+    assert {str(v["generation"]) for v in engine}=={v["generation"] for v in readings}
     assert len(set(v["generation"] for v in readings))==1
     assert final["volume"]==reopened["volume"] and not final["active"]
-    for key in ("rx","tx"):
-        assert final["volume"][key]==int(readings[-1][key])
+    assert final["volume"]["rx"]==engine[-1]["payloadDown"]
+    assert final["volume"]["tx"]==0 and not any(v["upBps"] for v in engine)
 
 
 def subtitles():

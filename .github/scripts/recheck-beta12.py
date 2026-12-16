@@ -31,6 +31,17 @@ for package, filename, digest in [
     ui["seed_guest"].__globals__["PACKAGE"] = package
     ui["seed_guest"]()
     time.sleep(4)
+    if os.getenv("CAPTURE_HISTORY") == "true":
+        assert package == candidate
+        with ThreadingHTTPServer(("127.0.0.1", 18192), scenario["Addon"]) as server:
+            server.history_check = True
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                scenario["configure"](True)
+                scenario["two_histories"]()
+            finally:
+                server.shutdown()
+        raise SystemExit(0)
     if os.getenv("CAPTURE_RATINGS") == "true":
         assert package == candidate
         with ThreadingHTTPServer(("127.0.0.1", 18192), scenario["Addon"]) as server:

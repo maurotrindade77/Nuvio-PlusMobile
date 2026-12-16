@@ -44,6 +44,10 @@ class Addon(BaseHTTPRequestHandler):
                 counts["pagination"] += 1
             items = [] if "skip=0" not in path and "skip=" in path else [
                 dict(id="fixture" + x, name="Channel " + x, type="tv") for x in "ABCDEF"]
+            if getattr(self.server, "history_check", False):
+                # Keep equal IDs between origins, with distinct visible names for the UI test.
+                for item, letter in zip(items, "ACEGIK" if name == "Studio A" else "BDFHJL"):
+                    item["name"] = "Channel " + letter
             result = dict(metas=items)
         elif "/stream/tv/" in path:
             counts["stream"] += 1
@@ -239,6 +243,51 @@ def isolation():
     click("Channel A", True)
     shot("preserved-history")
     print("::notice title=Scope::Second guest profile empty. First profile restored. Clearing recent kept favorite and usage.")
+
+
+def two_histories():
+    """Run real player selections, then audit sanitized numbers from the emulator's guest."""
+    assert os.getenv("GITHUB_ACTIONS") == "true" and adb("get-serialno").startswith(b"emulator-")
+    adb("root")
+    adb("reverse", "tcp:18192", "tcp:18192")
+    adb("shell", "wm", "size", "720x2520")
+    expected = ""
+    previous = 0
+    path = f"/data/user/0/{package}/no_backup/mobile-usage.json"
+    for index, letter in enumerate("ABCDEFGHIJKBABCDEFGHIJKLE", 1):
+        adb("shell", "am", "force-stop", package)
+        ui["launch"]()
+        click("Live TV")
+        click("Channel " + letter, True)
+        click("Watch live")
+        expected = (letter + expected.replace(letter, ""))[:10]
+        time.sleep(7)
+        adb("shell", "input", "keyevent", "HOME")
+        time.sleep(6)
+        ledger = json.loads(adb("shell", "cat", path))
+        profiles = [v for v in ledger["profiles"].values() if v.get("history")]
+        assert len(profiles) == 1
+        profile = profiles[0]
+        recent = "".join(item["title"][-1] for item in profile["recent"])
+        history = "".join(item["title"][-1] for item in profile["history"])
+        item = profile["history"][0]
+        received = item.get("volume", {}).get("rx", 0)
+        total = sum(day.get("Canais", {}).get("rx", 0) for day in profile["days"].values())
+        record = (f"{index} {letter} recent={recent} history={history} received={received} "
+                  f"total={total} served={counts['body']} watched={item.get('watched', 0)}")
+        print("::notice title=History::" + record, flush=True)
+        with (output / "history-check.txt").open("a") as report:
+            print(record, file=report)
+        assert expected == recent == history
+        assert item["source"] == ("Studio A" if letter in "ACEGIK" else "Studio B")
+        assert received > 0 and total == previous + received
+        previous = total
+    assert expected == "ELKJIHGFDC"
+    restart()
+    click("Live TV")
+    click("Recent")
+    shot("tv-ten")
+    assert counts["body"] == previous
 
 
 def localized_tv(service):

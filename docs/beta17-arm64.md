@@ -2,6 +2,8 @@
 
 Esta candidata usa a [beta.16 publicada](https://github.com/maurotrindade77/Nuvio-PlusMobile/commit/e7567bc4c2e417b049085b5e9cf13fd6a973158d) como referência. O fluxo de teste gera o pacote independente `com.nuvio.plus.performance.beta17`, código 175, com assinatura temporária de teste. As instalações anteriores continuam disponíveis. Dados, perfis e preferências de uma instalação não são herdados por outra.
 
+Assim como na beta.16, a instalação limpa desta edição pessoal permite mídia HTTP por padrão. HTTP transmite dados sem criptografia. Em **Configurações → Reprodução**, você pode escolher perguntar ou bloquear. Uma escolha salva tem prioridade.
+
 ## Verificação rápida
 
 1. Abra **Configurações → Rede → Dados e diagnósticos → Logs de reprodução**. Os [logs locais](logs-mobile-e-comparacao-tv.md) guardam até cinco sessões por perfil, sete dias e 256 KiB. O documento vinculado contém a análise antes das demais adaptações desta versão.

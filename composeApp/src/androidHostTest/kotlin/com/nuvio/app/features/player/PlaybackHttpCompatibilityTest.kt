@@ -33,15 +33,25 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class PlaybackHttpCompatibilityTest {
     @Test fun trialPackageUsesPersonalDefaultOnlyOnCleanInstall() {
-        val mode = initialHttpMode("com.nuvio.plus.performance.beta10")
-        assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta11"))
-        assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta12"))
-        assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode("com.nuvio.plus.performance.beta13"))
-        assertEquals(PlaybackHttpMode.AlwaysAllow, mode)
+        for (version in 10..17) {
+            val name = "com.nuvio.plus.performance.beta$version"
+            assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode(name), name)
+        }
         assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.other"))
-        val preference = PlaybackHttpPreference()
-        preference.initialize(PlaybackHttpMode.Block.name, mode) { true }
-        assertEquals(PlaybackHttpMode.Block, preference.state.value.mode)
+        assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.beta17.other"))
+    }
+
+    @Test
+    fun currentTrialPreservesExplicitHttpChoices() {
+        // Also check the package selected by Actions before it builds and signs the trial.
+        val trial = System.getenv("TRIAL_PACKAGE") ?: "com.nuvio.plus.performance.beta17"
+        val mode = initialHttpMode(trial)
+        assertEquals(PlaybackHttpMode.AlwaysAllow, mode, trial)
+        for (saved in listOf(PlaybackHttpMode.Ask, PlaybackHttpMode.Block)) {
+            val preference = PlaybackHttpPreference()
+            preference.initialize(saved.name, mode) { true }
+            assertEquals(saved, preference.state.value.mode)
+        }
     }
 
     @Test

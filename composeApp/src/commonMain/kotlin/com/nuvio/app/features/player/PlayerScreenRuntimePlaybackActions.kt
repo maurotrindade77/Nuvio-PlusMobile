@@ -36,6 +36,7 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     playbackKey: PlaybackKey = activePlaybackKey,
 ): Boolean {
     if (playbackKey != activePlaybackKey) return false
+    if (snapshot.isLive) engineWindow.observeLive(sourcePlaybackKey)
     if (engineIncident.observe(playerController?.playbackEngine, snapshot,
             shouldPlay && !engineFailoverDisarmed && !isScrubbingTimeline && scrubbingPositionMs == null &&
                 pendingSeekTarget?.second?.elapsedNow()?.let { it < PendingSeekWindow } != true,
@@ -148,6 +149,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     val sourceIdentity = sourcePlaybackKey
     if (lastResetSourcePlaybackIdentity != sourceIdentity) {
         lastResetSourcePlaybackIdentity = sourceIdentity
+        engineWindow.retainOnly(sourceIdentity)
         shouldPlay = true
         pendingSeekTarget = null
         switchSpeed = null
@@ -526,7 +528,9 @@ private fun PlayerScreenRuntime.prepareEngineSwitch(target: AndroidPlaybackEngin
         playerController?.playbackEngine == AndroidPlaybackEngine.ExoPlayer &&
         playbackSnapshot.renderedFrames <= 0 && !playbackSnapshot.isPlaying
     val observed = playbackSnapshot.positionMs.takeIf { initialSeekApplied && !unrenderedStart && it > 0 }
-    val position = if (parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) 0L else pending ?: scrubbingPositionMs ?: observed
+    val position = engineWindow.startPosition(
+        sourcePlaybackKey, parentMetaId, pending ?: scrubbingPositionMs ?: observed,
+    )
     if (observed != null && pending == null) flushWatchProgress()
     if (position != null) {
         activeInitialPositionMs = position.coerceAtLeast(0L)

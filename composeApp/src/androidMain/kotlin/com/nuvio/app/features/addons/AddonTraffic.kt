@@ -62,7 +62,12 @@ internal class AddonTraffic(
         try {
             val response = chain.proceed(chain.request())
             val raw = response.header("Retry-After")
-            val wait = retryAfterDelayMs(raw, wall()) ?: if (response.code == 429) 1000L else 0L
+            // A valid server deadline always wins. Do not retry or replay an event here.
+            val wait = retryAfterDelayMs(raw, wall()) ?: when (response.code) {
+                429 -> 1_000L
+                503 -> 5_000L
+                else -> 0L
+            }
             val delayedRedirect = response.isRedirect && wait > 0
             if (wait > 0 && (response.code == 429 || response.code == 503 || delayedRedirect)) {
                 synchronized(windows) {

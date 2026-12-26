@@ -39,6 +39,37 @@ class AddonTrafficTest {
         }
     }
 
+    @Test fun unavailableWithoutUsableDeadlineBlocksOnlyItsOriginForFiveSeconds() {
+        val time = AtomicLong(3_000L)
+        val traffic = AddonTraffic(time::get)
+        val base = OkHttpClient()
+        val api = traffic.protect(base, false)
+        val sources = traffic.protect(base, true)
+        MockWebServer().use { a ->
+            MockWebServer().use { b ->
+                a.enqueue(MockResponse().setResponseCode(503))
+                a.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "invalid"))
+                a.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "2"))
+                a.enqueue(MockResponse().setBody("ok"))
+                b.enqueue(MockResponse().setBody("independent"))
+                sources.call(a).execute().use { assertEquals(503, it.code) }
+                api.call(b).execute().use { assertEquals(200, it.code) }
+                time.addAndGet(4999)
+                assertEquals(1L, assertFailsWith<AddonDeferred> { api.call(a).execute() }.waitMs)
+                time.incrementAndGet()
+                api.call(a).execute().use { assertEquals(503, it.code) }
+                assertEquals(5000L, assertFailsWith<AddonDeferred> { sources.call(a).execute() }.waitMs)
+                time.addAndGet(5000)
+                sources.call(a).execute().use { assertEquals(503, it.code) }
+                assertEquals(2000L, assertFailsWith<AddonDeferred> { api.call(a).execute() }.waitMs)
+                time.addAndGet(2000)
+                api.call(a).execute().use { assertEquals(200, it.code) }
+                assertEquals(4, a.requestCount)
+                assertEquals(1, b.requestCount)
+            }
+        }
+    }
+
     @Test fun delayedRedirectNeverReachesDestination() {
         val client = AddonTraffic().protect(OkHttpClient(), true)
         MockWebServer().use { a ->

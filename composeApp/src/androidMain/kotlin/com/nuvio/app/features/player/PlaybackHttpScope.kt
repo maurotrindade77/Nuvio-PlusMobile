@@ -51,6 +51,7 @@ internal fun initialHttpMode(packageName: String) = when (packageName) {
     "com.nuvio.plus.performance.teste166", "com.nuvio.plus.performance.preview",
     "com.nuvio.plus.performance.beta10", "com.nuvio.plus.performance.beta11",
     "com.nuvio.plus.performance.beta12", "com.nuvio.plus.performance.beta13",
-    "com.nuvio.plus.performance.beta14", "com.nuvio.plus.performance.beta15" -> PlaybackHttpMode.AlwaysAllow
+    "com.nuvio.plus.performance.beta14", "com.nuvio.plus.performance.beta15",
+    "com.nuvio.plus.performance.beta16" -> PlaybackHttpMode.AlwaysAllow
     else -> PlaybackHttpMode.Ask
 }

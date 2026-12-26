@@ -24,3 +24,32 @@ for name in ("initialize", "created", "bound", "load", "loaded"):
     if times:
         print(f"::notice title=MPV {name}::n={len(times)} median={median(times)} max={max(times)} ms")
 print(f"::notice title=Dispatcher::blocked={text.count('dispatcher=blocked')} fallback polls={text.count('compat=true')}")
+
+# Difference within the same successful trial. Never subtract percentiles or
+# pair a missing stage with the next attempt. Old archives lack request/dispatch.
+from math import ceil
+intervals = {}
+for label, sample in zip(trials[1::2], trials[2::2]):
+    if not label.endswith(" PASS"):
+        continue
+    stages = {}
+    for stage, ms in re.findall(r"^stage=([a-z]+) elapsed=(\d+)", sample, re.M):
+        stages.setdefault(stage, []).append(int(ms))
+    def interval(name, start, end):
+        if any(len(stages.get(k, ())) != 1 for k in (*start, end)):
+            return
+        duration = stages[end][0] - max(stages[k][0] for k in start)
+        if duration >= 0:
+            intervals.setdefault(name, []).append(duration)
+
+    interval("create", ("initialize",), "created")
+    interval("attach", ("created",), "bound")
+    interval("bound-load", ("bound",), "load")
+    interval("queue", ("request", "bound"), "dispatch")
+    interval("setup", ("dispatch",), "load")
+    interval("load-loaded", ("load",), "loaded")
+
+if intervals:
+    print("::notice title=MPV intervals::ms per trial (n/median/p95) " + " ".join(
+        f"{key}={len(values)}/{median(values)}/{sorted(values)[ceil(len(values)*.95)-1]}"
+        for key, values in intervals.items()))

@@ -94,8 +94,13 @@ elif sys.argv[2] == "fixtures":
         notice("Media", line)
 elif sys.argv[2] == "intervals":
     for line in read("transfer-samples.txt"):
-        if line.startswith("transfer "):
+        if line.startswith(("transfer ", "window step=")):
             notice("Transfer step", line)
+    # Retain the last audio evidence independently from the final EOF flag.
+    for prefix in ("terminal ", "eof "):
+        readings = [s for s in read("recovery-samples.txt") if s.startswith(prefix)]
+        if readings:
+            notice(prefix.strip(), f"count={len(readings)} last={readings[-1]}")
     for mode in ("None", "Off", "Srt", "Ass"):
         trials = [s for s in read("immediate-results.txt") if f"mpv{mode}" in s]
         for k in ("first", "delta"):

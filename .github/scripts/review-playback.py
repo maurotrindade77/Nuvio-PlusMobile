@@ -4,7 +4,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from startup_evidence import BASE, verified_labels, CONTROL12, TRIAL
+from startup_evidence import BASE, verified_labels, CONTROL12, pair_for_revision
 import proof13
 
 
@@ -150,9 +150,11 @@ def review():
     apk = Path(os.environ.get("RUNNER_TEMP","."))/(os.environ.get("OPTIMIZED_APK","candidate")+".apk")
     import hashlib
     digest = hashlib.sha256(apk.read_bytes()).hexdigest() if apk.is_file() else None
-    failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed(
-        sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"], digest, TRIAL if mode == "arm64" else None
-    )
+    if mode == "mpv":
+        failures = matrix(read("matrix-results").splitlines())
+    else:
+        revision = sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"]
+        failures = signed(revision, digest, pair_for_revision(revision) if mode == "arm64" else None)
     if mode == "arm64":
         Path("acceptance.json").write_text(json.dumps({"failed":failures,
             "state":"failed" if failures else "passed measured cases",

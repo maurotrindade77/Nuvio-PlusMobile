@@ -133,8 +133,8 @@ for key,mutate,label in cases:
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
 
-# The actual ARM64 job uses the published beta.14 as its independent control.
-from startup_evidence import TRIAL
+# The actual ARM64 job uses the published beta.15 as its independent control.
+from startup_evidence import BETA15, TRIAL, pair_for_revision
 
 def trial_bundle():
     result = complete()
@@ -153,6 +153,9 @@ def review_trial(bundle):
     return signed(revision, "d"*64, TRIAL)
 
 
+assert pair_for_revision(TRIAL.revision) == BETA15
+assert pair_for_revision(revision) == TRIAL
+assert (TRIAL.control, TRIAL.candidate) == (15, 16)
 assert not review_trial(trial_bundle())
 for key, wrong, reason in [
     ("startup-samples.txt", TRIAL.package(False), "startup-samples"),
@@ -166,3 +169,44 @@ for key, wrong, reason in [
     assert any(reason in failure for failure in review_trial(example))
 assert review_trial(complete())
 print("Current installation, control and 80 startup identities verified independently of archives")
+
+# The two beta.15 symptoms must still be rejected, including when a summary says PASS.
+for file, prefix, reason in [
+    ("transfer-samples.txt", "transfer roundLive step=2", "transfer-samples roundLive"),
+    ("recovery-samples.txt", "eof ", "recovery-samples tierLocal"),
+]:
+    example = trial_bundle()
+    example[file] = [row for row in example[file] if not row.startswith(prefix)]
+    assert reason in review_trial(example)
+example = trial_bundle()
+samples = example["recovery-samples.txt"]
+index = max(i for i, line in enumerate(samples) if line.startswith("sample tierLocal "))
+samples[index] = samples[index].split(" audio=")[0] + " audio=-1"
+assert "recovery-samples tierLocal" in review_trial(example)
+print("Missing live return, terminal audio and EOF rejected")
+
+# Pair only complete stages from one observation, including old clock archives.
+import contextlib
+import io
+import sys
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    clock = Path(tmp) / "clock.txt"
+    clock.write_text("1 none:true PASS\nstage=bound elapsed=50\nstage=load elapsed=110\n"
+                     "stage=loaded elapsed=122\n2 none:true PASS\nstage=bound elapsed=70\n"
+                     "3 none:false PASS\nstage=load elapsed=96\n4 off:false PASS\n"
+                     "stage=request elapsed=35\nstage=bound elapsed=48\nstage=dispatch elapsed=50\n"
+                     "stage=load elapsed=55\nstage=loaded elapsed=63\n")
+    output = io.StringIO()
+    saved = sys.argv
+    try:
+        sys.argv = ["summarize-mpv-clock.py", str(clock)]
+        with contextlib.redirect_stdout(output):
+            runpy.run_path(str(Path(__file__).with_name("summarize-mpv-clock.py")))
+    finally:
+        sys.argv = saved
+    assert "bound-load=2/33.5/60" in output.getvalue()
+    assert "load-loaded=2/10.0/12" in output.getvalue()
+    assert "queue=1/2/2" in output.getvalue()
+    assert "setup=1/5/5" in output.getvalue()
+print("Per-trial MPV stages and archive coverage verified")

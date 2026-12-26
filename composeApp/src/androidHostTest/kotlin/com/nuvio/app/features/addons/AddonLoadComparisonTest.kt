@@ -1,7 +1,15 @@
 package com.nuvio.app.features.addons
 
 import com.nuvio.app.features.player.PlaybackHttpPolicy
+import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import com.nuvio.app.features.player.PlayerSettingsStorage
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -87,6 +95,66 @@ class AddonLoadComparisonTest {
                     assertEquals("no-cache", independent.takeRequest().getHeader("Cache-Control"))
                 }
             }
+        }
+    }
+
+    @Test fun noHeader503PausesBothPlayerAndLibraryEventsAndApi() = runBlocking {
+        for (eventFirst in listOf(false, true)) {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse().setResponseCode(503))
+                repeat(5) { server.enqueue(MockResponse().setBody("{}")) }
+                suspend fun send(path: String) = sendAddonEvent(server.url(path).toString())
+                assertFails {
+                    if (eventFirst) send("/player/series/a/action=start.json") else read(server, "stream/series/a")
+                }
+                assertFails { send("/player/series/a/action=pause.json") }
+                assertFails { send("/player/series/a/action=stop.json") }
+                assertFails { send("/library/series/a/action=watched.json") }
+                assertFails { read(server, "meta/series/a") }
+                assertFails { read(server, "stream/series/b") }
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    @Test fun cooldownPreservesLocalProgressAndOnlyFreshEventsAreSentAfterIt() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        WatchProgressStorage.initialize(context)
+        PlayerSettingsStorage.initialize(context)
+        val id = "cooldown-movie"
+        val session = WatchProgressPlaybackSession(
+            profileId = ProfileRepository.activeProfileId, contentType = "movie",
+            parentMetaId = id, parentMetaType = "movie", videoId = id, title = "Movie",
+            lastSourceUrl = "https://example.invalid/movie.mkv",
+        )
+        WatchProgressRepository.clearLocalState()
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "1"))
+                repeat(4) { server.enqueue(MockResponse().setBody("{}")) }
+                suspend fun event(action: String) = sendAddonEvent(server.url("/player/movie/$id/action=$action.json").toString())
+                assertFails { event("start") }
+                assertFails { event("pause") }
+                WatchProgressRepository.upsertPlaybackProgress(
+                    session, PlayerPlaybackSnapshot(isLoading = false, durationMs = 3_600_000, positionMs = 247_000),
+                    syncRemote = false,
+                )
+                delay(1400)
+                assertEquals(1, server.requestCount)
+                event("stop")
+                assertEquals("{}", read(server, "meta/movie/$id"))
+                assertEquals(3, server.requestCount)
+                assertEquals(listOf("/player/movie/$id/action=start.json", "/player/movie/$id/action=stop.json",
+                    "/meta/movie/$id.json"), List(3) { server.takeRequest().path })
+                WatchProgressRepository.clearLocalState()
+                assertEquals(247_000L, WatchProgressRepository.progressForVideo(id)?.lastPositionMs)
+            }
+        } finally {
+            WatchProgressRepository.clearLocalState()
+            context.getSharedPreferences("nuvio_watch_progress", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
         }
     }
 }

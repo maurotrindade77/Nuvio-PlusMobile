@@ -433,7 +433,9 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     start = sample
                     return@repeat
                 }
-                val progress = sample.positionMs - before.positionMs
+                // A sliding playlist advances its start while currentPosition stays near
+                // the live edge. Still require real advancement of both native counters.
+                val progress = sample.progressSince(before)
                 val required = when {
                     late && step == 1 -> 247000L
                     late && step == 2 -> 60500L
@@ -443,6 +445,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 if (progress < required) return@repeat
                 if ((sample.audioPtsMs ?: sample.renderedAudio.toLong()) <= (before.audioPtsMs ?: before.renderedAudio.toLong()) ||
                     (sample.estimatedFrame ?: sample.renderedFrames) <= (before.estimatedFrame ?: before.renderedFrames)) return@repeat
+                if (scenario == "roundLive") {
+                    report("window step=$step live=${sample.isLive} from=${before.positionMs} to=${sample.positionMs} " +
+                        "offsetBefore=${before.liveWindowOffsetMs} offsetAfter=${sample.liveWindowOffsetMs}")
+                }
                 report("transfer $scenario step=$step engine=$engine progress=$progress")
                 if (step == 2) return@LaunchedEffect report("PASS $scenario transitions=2 audio=true video=true injected=$incident")
                 if (incident) {
@@ -457,7 +463,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 start = null
                 step++
             }
-            report("FAIL $scenario timeout step=$step position=${screen?.playbackSnapshot?.positionMs}")
+            val end = screen?.playbackSnapshot
+            report("FAIL $scenario timeout step=$step position=${end?.positionMs} engine=${screen?.playerController?.playbackEngine} " +
+                "playing=${end?.isPlaying} loading=${end?.isLoading} live=${end?.isLive} offset=${end?.liveWindowOffsetMs} " +
+                "audio=${end?.renderedAudio} video=${end?.renderedFrames} before=${start?.positionMs}")
         }
     }
 
@@ -577,7 +586,12 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     if (sample.positionMs < 247000) lastBefore = sample.positionMs
                     else if (lastBefore >= 245000 && sample.positionMs < 249000) crossed = true
                 }
-                if (elapsed - lastSample < 3500 && (seek != null || !sample.isPlaying || sample.positionMs < anchor - 2000)) return@repeat
+                // Capture the real checkpoint as soon as playback reaches it. A 3.5 s
+                // wait here can run past audio teardown. EOF is checked separately below.
+                val atFinish = full && sample.positionMs >= finish
+                if (!atFinish && elapsed - lastSample < 3500 &&
+                    (seek != null || !sample.isPlaying || sample.positionMs < anchor - 2000)
+                ) return@repeat
                 lastSample = elapsed
                 val attempts = PlaybackAttemptTrace.recent().filter { it.id !in previous }
                 val error = attempts.firstOrNull { it.engine == "Media3" }?.samples?.firstOrNull { it.event == PlaybackTraceEvent.ERROR }

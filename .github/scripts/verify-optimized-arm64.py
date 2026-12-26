@@ -11,10 +11,11 @@ from zipfile import ZipFile
 
 prefix = "lib/arm64-v8a/"
 inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_text())
-from startup_evidence import TRIAL
+from startup_evidence import BETA15, TRIAL
 
 controls = {
-    "beta14": (TRIAL.package(True), 172, TRIAL.digest),
+    "beta15": (TRIAL.package(True), 173, TRIAL.digest),
+    "beta14": (BETA15.package(True), 172, BETA15.digest),
     "beta13": ("com.nuvio.plus.performance.beta13", 171, "1cb05de3bc19612fe062a3e26f0de2e40a4eee1d9d0a0ed8f474e3ed658923ab"),
     "beta12": ("com.nuvio.plus.performance.beta12", 170, "5c228b7f3a09025e3121587a331f2470c6b8dca2e4a155a5bf57243a4addbe54"),
     "beta11": ("com.nuvio.plus.performance.beta11", 169, "35bc30121a09bbe31ed084e7196a99a9197f22eea5c37633e94666c8a4be74c5"),
@@ -103,6 +104,9 @@ def references(root):
         if folder == "beta12":
             assert apk.stat().st_size == 68364035
             assert cert == "40c80a8f525871bf75a15e547360a1f05e69ab232bf12fae8053933227da7979"
+        if folder == "beta15":
+            assert apk.stat().st_size == 68408479
+            assert cert == "d9a5010b89954978557affa5d8fcd9fb8d566ecc0975419ea00a9d39139cd5e7"
         if folder == "beta14":
             assert apk.stat().st_size == 68395643
             assert cert == "00b6458a30a1b16f863026ad35f71d7f1643409f2794be6b9119461198359c20"

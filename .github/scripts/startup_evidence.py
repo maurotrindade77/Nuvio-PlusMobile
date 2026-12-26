@@ -41,8 +41,17 @@ class Comparison(NamedTuple):
         return f"com.nuvio.plus.performance.beta{self.control if control else self.candidate}"
 
 
-TRIAL = Comparison(14, 15, "e4c62d573262dedc985cb1aed35eaebd6c6ce644",
+BETA15 = Comparison(14, 15, "e4c62d573262dedc985cb1aed35eaebd6c6ce644",
                    "3368bed289cc5a4aa8b1ff25ae29c4f2c714c9f8d6683cf8815499f326d89353")
+
+TRIAL = Comparison(15, 16, "5d007ceb33c510a72ec0641c2c7ee706d7bb8205",
+                   "cb3b0784a65a294f7065f67382f3103d80273e56693b6f33ac2c2fe9aa5448f4")
+
+
+def pair_for_revision(revision):
+    # A replay of the signed beta.15 must retain its original beta.14 control.
+    return BETA15 if revision == TRIAL.revision else TRIAL
+
 
 # Keep BASE tied to the historical archive above.
 CONTROL12 = "35096ac64756263b21c16c4ef226f24cee502905"

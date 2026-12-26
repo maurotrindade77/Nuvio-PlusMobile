@@ -319,6 +319,8 @@ data class PlayerPlaybackSnapshot(
     val supervisingOpening: Boolean = false,
     val openingStalled: Boolean = false,
     val openingFallback: Boolean = false,
+    /** Media3 sliding window offset, for measuring progress only. Never a seek target. */
+    val liveWindowOffsetMs: Long? = null,
 ) {
     internal val sourceInterrupted: Boolean get() = liveInterrupted || vodInterrupted
 }

@@ -2747,8 +2747,10 @@ private class NuvioLibmpvView(
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
         playWhenReady: Boolean,
     ) {
+        stage("request")
         withOutput {
             if (!released.get()) {
+                stage("dispatch")
                 val sameSource =
                     currentSourceUrl == sourceUrl &&
                         currentSourceAudioUrl == sourceAudioUrl &&
@@ -2874,7 +2876,7 @@ private class NuvioLibmpvView(
                         latestSnapshot = sample
                         if (measure && sample.durationMs > 0L && sample.durationMs - sample.positionMs in 0L..3500L) {
                             Log.w("NuvioFixture", "nativeEnd clock=${SystemClock.elapsedRealtime()} position=${sample.positionMs} " +
-                                "audioSec=${mpv.getPropertyDouble("audio-pts")} videoSec=${mpv.getPropertyDouble("video-pts")} " +
+                                "audioSec=${sample.audioPtsMs?.div(1000.0)} videoSec=${mpv.getPropertyDouble("video-pts")} " +
                                 "aid=${mpv.getPropertyInt("aid")} paused=${mpv.getPropertyBoolean("pause")} " +
                                 "outputDrop=${sample.droppedFrames} decoderDrop=${mpv.getPropertyInt("decoder-frame-drop-count")} " +
                                 "eof=${sample.isEnded} buffer=${sample.bufferedPositionMs}")
@@ -2905,11 +2907,14 @@ private class NuvioLibmpvView(
         val seeking = mpv.getPropertyBoolean("seeking") ?: false
         val cacheBufferingState = mpv.getPropertyInt("cache-buffering-state")
         val durationMs = mpv.getPropertyDouble("duration").toMillis()
+        // Take one native audio reading per poll. During EOF teardown a second read
+        // may already be unavailable even when the position was derived from valid PTS.
+        val audioPtsSec = mpv.getPropertyDouble("audio-pts")?.takeIf { it.isFinite() }
         val positionMs = mpv.getPropertyDouble("time-pos")
             ?.let { timePos ->
                 mpvPlaybackPositionSec(
                     timePosSec = timePos,
-                    audioPtsSec = mpv.getPropertyDouble("audio-pts"),
+                    audioPtsSec = audioPtsSec,
                     seeking = seeking,
                     audioDelaySec = mpv.getPropertyDouble("audio-delay") ?: 0.0,
                 )
@@ -2917,7 +2922,7 @@ private class NuvioLibmpvView(
             .toMillis()
         if (android.util.Log.isLoggable("MpvTrial", android.util.Log.DEBUG)) {
             Log.i("MpvTrial", "compat=$compatibilityOutput clock=$positionMs pause=$paused cache=$pausedForCache idle=$idle loaded=$fileLoaded " +
-                "surface=${hasReadySurface()} requested=$requestedPause seeking=$seeking selected=${latestSubtitleTracks.any { it.isSelected }} audio=${mpv.getPropertyDouble("audio-pts")} video=${mpv.getPropertyDouble("video-pts")}")
+                "surface=${hasReadySurface()} requested=$requestedPause seeking=$seeking selected=${latestSubtitleTracks.any { it.isSelected }} audio=$audioPtsSec video=${mpv.getPropertyDouble("video-pts")}")
         }
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
         val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
@@ -2958,7 +2963,7 @@ private class NuvioLibmpvView(
             videoWidth = videoWidth,
             videoHeight = videoHeight,
             droppedFrames = mpv.getPropertyInt("frame-drop-count") ?: -1,
-            audioPtsMs = mpv.getPropertyDouble("audio-pts")?.let { (it * 1000).toLong() },
+            audioPtsMs = audioPtsSec?.let { (it * 1000).toLong() },
             estimatedFrame = estimated,
             softwareVideo = mpv.getPropertyString("hwdec-current") == "no",
         )
@@ -3476,6 +3481,10 @@ private fun ExoPlayer.snapshot(): PlayerPlaybackSnapshot {
         videoWidth = videoWidth,
         videoHeight = videoHeight,
         isLive = isCurrentMediaItemLive,
+        liveWindowOffsetMs = if (isCurrentMediaItemLive && currentTimeline.periodCount == 1) {
+            currentTimeline.getWindow(currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+                .positionInFirstPeriodMs.takeIf { it >= 0 }
+        } else null,
     )
 }
 

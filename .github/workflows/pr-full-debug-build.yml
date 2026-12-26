@@ -280,12 +280,12 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '171'
+      ARM64_VERSION_CODE: '172'
       IMDB_RATINGS_API_BASE_URL: https://seriesgraph.com
       IMDB_TAPFRAME_API_BASE_URL: https://imdb.tapframe.space
-      ARM64_VERSION_NAME: 1.1.0-beta.13
-      TRIAL_PACKAGE: com.nuvio.plus.performance.beta13
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 13
+      ARM64_VERSION_NAME: 1.1.0-beta.14
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta14
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 14
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -352,6 +352,20 @@ jobs:
           run-id: 49201105745
           artifact-ids: 16714738523
           path: ${{ runner.temp }}/beta9
+
+      - name: Retrieve signed beta.13 for coexistence
+        if: env.SIDE_BY_SIDE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16992198290/zip" > beta13.zip; then
+            echo 'bd3f94200fe5c7fea55176fcc0a572f433b206a203f02176a68d16c18980044b  beta13.zip' | sha256sum -c -
+            unzip -q beta13.zip -d beta13
+          else
+            echo "::warning::beta.13 unavailable for coexistence check"
+          fi
 
       - name: Retrieve exact signed beta.12 for comparison
         if: env.SIDE_BY_SIDE == 'true'
@@ -441,6 +455,12 @@ jobs:
             touch local.properties
           fi
 
+      - name: Configure the public IntroDB endpoint for the ARM64 trial
+        if: env.SIDE_BY_SIDE == 'true'
+        run: |
+          sed -i -E '/^[[:space:]]*INTRODB_API_URL[[:space:]]*=/d' local.properties
+          printf '\nINTRODB_API_URL=https://api.introdb.app/\n' >> local.properties
+
       - name: Provision debug authentication
         if: env.RUN_ANDROID_REGRESSION_TESTS == 'true' || env.OPTIMIZED_FULL == 'true'
         run: python3 scripts/prepare-android-debug-auth.py local.properties
@@ -510,6 +530,8 @@ jobs:
           grep -q 'IMDB_RATINGS_API_BASE_URL = "https://test.invalid"' "$config"
           ./gradlew :composeApp:generateRuntimeConfigs "${options[@]}"
           grep -q 'IMDB_RATINGS_API_BASE_URL = "https://seriesgraph.com"' "$config"
+          intro=$(find composeApp/build/generated -name IntroDbConfig.kt)
+          grep -Fq 'const val URL = "https://api.introdb.app/"' "$intro"
           echo "::notice title=IMDb::Incremental inputs and blank property passed"
 
       - name: Check playback reviewer against invalid and historical reports
@@ -759,7 +781,7 @@ jobs:
           architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
           echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
           if [[ "$ARM64_FULL" == true ]]; then
-            [[ "$ARM64_VERSION_CODE" -gt 170 && "$architectures" == arm64-v8a ]]
+            [[ "$ARM64_VERSION_CODE" -gt 171 && "$architectures" == arm64-v8a ]]
             grep -F "versionCode='$ARM64_VERSION_CODE' versionName='$ARM64_VERSION_NAME'" <<< "$badging"
             certificate=$("$tools/apksigner" verify --print-certs "$apk" |
               sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
@@ -943,7 +965,7 @@ jobs:
             if [ "$SIDE_BY_SIDE" = true ]; then VERIFY_REPEAT=true bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side; fi
             if [ "$ARM64_INTERNAL" = true ] || [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-ui.py; fi
-            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.13::Incomplete UI scenarios"; fi
+            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.14::Incomplete UI scenarios"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/prepare-test-emulator-tls.sh; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-live-manifest.py; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/compare-startup.py || echo "::warning title=Comparison::Incomplete performance measurements"; fi

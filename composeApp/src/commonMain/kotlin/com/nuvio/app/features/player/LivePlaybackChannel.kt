@@ -4,6 +4,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 
 /** The identity is local to a screen and survives confirmed source changes for the same channel. */
 internal class LivePlaybackChannel(val profileId: Int, val usage: com.nuvio.app.PlaybackUsage? = null) {
+    val journal = com.nuvio.app.mobilePlayback?.startLog(profileId, usage)
     var capture: (() -> LiveHandoff?)? = null
     var pending: LiveHandoff? = null
     val traceId = kotlin.random.Random.nextLong().toULong().toString(16)
@@ -14,3 +15,11 @@ internal val LocalOpeningAllowed = staticCompositionLocalOf<() -> Boolean> { { f
 internal val LocalLivePlaybackChannel = staticCompositionLocalOf<LivePlaybackChannel?> { null }
 
 internal expect fun finishLivePlaybackChannel(channel: LivePlaybackChannel)
+
+/** Scope one journal to a single viewing, across retries and engine switches. */
+internal interface PlaybackJournal {
+    fun observe(snapshot: PlayerPlaybackSnapshot, generation: Any)
+    fun tracks(audio: Int, selectedAudio: Int, subtitles: Int, selectedSubtitles: Int)
+    suspend fun mark(): Boolean
+    fun close()
+}

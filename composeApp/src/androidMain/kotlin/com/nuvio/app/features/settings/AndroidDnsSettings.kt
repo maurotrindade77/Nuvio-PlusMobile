@@ -28,6 +28,7 @@ import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.DnsDiagnostic
 import com.nuvio.app.features.player.LivePlaybackTrace
 import com.nuvio.app.features.player.PlaybackAttemptTrace
+import com.nuvio.app.features.player.PlaybackLogs
 import com.nuvio.app.features.player.PlaybackTraceEvent
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.Dispatchers
@@ -60,55 +61,59 @@ internal fun AndroidDnsSettings(
         stringResource(Res.string.dns_active_mode, activeMode)
     }
 
-    SettingsGroup(isTablet = isTablet) {
-        SettingsNavigationRow(
-            title = "Consumo de internet",
-            description = "Aplicativo e reproduções deste perfil",
-            isTablet = isTablet,
-            onClick = { showUsage = true },
-        )
-        SettingsGroupDivider(isTablet = isTablet)
-        SettingsSwitchRow(
-            title = stringResource(Res.string.dns_cloudflare),
-            description = modeInfo,
-            checked = requested,
-            enabled = !saving,
-            isTablet = isTablet,
-            onCheckedChange = { enabled ->
-                if (!saving) {
-                    saving = true
-                    scope.launch {
-                        try {
-                            val saved = withContext(Dispatchers.IO) { AppDns.setCloudflarePreference(enabled) }
-                            if (!saved) Toast.makeText(context, saveError, Toast.LENGTH_SHORT).show()
-                        } finally {
-                            saving = false
+    SettingsSection(title = stringResource(Res.string.log_section), isTablet = isTablet) {
+        SettingsGroup(isTablet = isTablet) {
+            SettingsNavigationRow(
+                title = "Consumo de internet",
+                description = "Aplicativo e reproduções deste perfil",
+                isTablet = isTablet,
+                onClick = { showUsage = true },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.dns_cloudflare),
+                description = modeInfo,
+                checked = requested,
+                enabled = !saving,
+                isTablet = isTablet,
+                onCheckedChange = { enabled ->
+                    if (!saving) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                val saved = withContext(Dispatchers.IO) { AppDns.setCloudflarePreference(enabled) }
+                                if (!saved) Toast.makeText(context, saveError, Toast.LENGTH_SHORT).show()
+                            } finally {
+                                saving = false
+                            }
                         }
                     }
-                }
-            },
-        )
-        SettingsGroupDivider(isTablet = isTablet)
-        SettingsNavigationRow(
-            title = stringResource(Res.string.dns_test_title),
-            description = stringResource(Res.string.dns_test_domain, CloudflareDns.PROBE_HOST),
-            isTablet = isTablet,
-            onClick = {
-                showDiagnostic = true
-                runDiagnostic()
-            },
-        )
-        SettingsGroupDivider(isTablet = isTablet)
-        SettingsNavigationRow(
-            title = stringResource(Res.string.playback_trace_title),
-            description = stringResource(Res.string.playback_trace_description),
-            isTablet = isTablet,
-            onClick = { showPlaybackTrace = true },
-        )
-        SettingsGroupDivider(isTablet = isTablet)
-        LivePlaybackTraceSettings(isTablet)
-        SettingsGroupDivider(isTablet = isTablet)
-        ClearPlaybackDiagnostics(isTablet)
+                },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.dns_test_title),
+                description = stringResource(Res.string.dns_test_domain, CloudflareDns.PROBE_HOST),
+                isTablet = isTablet,
+                onClick = {
+                    showDiagnostic = true
+                    runDiagnostic()
+                },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.playback_trace_title),
+                description = stringResource(Res.string.playback_trace_description),
+                isTablet = isTablet,
+                onClick = { showPlaybackTrace = true },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            LivePlaybackTraceSettings(isTablet)
+            SettingsGroupDivider(isTablet = isTablet)
+            PlaybackLogSettings(isTablet)
+            SettingsGroupDivider(isTablet = isTablet)
+            ClearPlaybackDiagnostics(isTablet)
+        }
     }
     if (showPlaybackTrace) {
         val profile by ProfileRepository.state.collectAsStateWithLifecycle()
@@ -270,7 +275,7 @@ private fun DnsQueryResult(type: String, report: CloudflareDns.QueryReport) {
     }
 }
 
-private fun PlaybackTraceEvent.label() = when (this) {
+internal fun PlaybackTraceEvent.label() = when (this) {
     PlaybackTraceEvent.DNS_FAILURE -> Res.string.playback_trace_error
     PlaybackTraceEvent.CONNECTION -> Res.string.playback_trace_connect
     PlaybackTraceEvent.DECODER -> Res.string.playback_trace_ready
@@ -302,10 +307,11 @@ private fun PlaybackTraceEvent.label() = when (this) {
 private fun ClearPlaybackDiagnostics(isTablet: Boolean) {
     val profile by ProfileRepository.state.collectAsStateWithLifecycle()
     val token = remember(profile.activeProfile) { LivePlaybackTrace.profileToken() }
+    val owner = logOwner()
     val scope = rememberCoroutineScope()
-    var confirm by remember(token) { mutableStateOf(false) }
-    var busy by remember(token) { mutableStateOf(false) }
-    var success by remember(token) { mutableStateOf<Boolean?>(null) }
+    var confirm by remember(token, owner) { mutableStateOf(false) }
+    var busy by remember(token, owner) { mutableStateOf(false) }
+    var success by remember(token, owner) { mutableStateOf<Boolean?>(null) }
     SettingsNavigationRow(
         title = stringResource(Res.string.player_clear_diagnostics),
         description = stringResource(when (success) {
@@ -332,7 +338,9 @@ private fun ClearPlaybackDiagnostics(isTablet: Boolean) {
                     scope.launch {
                         try {
                             success = withContext(Dispatchers.IO) {
-                                LivePlaybackTrace.clearFor(token) && PlaybackAttemptTrace.clearFor(token)
+                                val live = LivePlaybackTrace.clearFor(token)
+                                val attempts = PlaybackAttemptTrace.clearFor(token)
+                                PlaybackLogs.clearFor(owner) && live && attempts
                             }
                         } catch (cancel: kotlinx.coroutines.CancellationException) {
                             throw cancel

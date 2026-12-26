@@ -93,11 +93,15 @@ internal object PlaybackAttemptTrace {
     ) {
         private val samples = mutableListOf<Sample>()
         private var finished: Long? = null
+        @Volatile var log: PlaybackLogRecorder.Attempt? = null
 
         @Synchronized
         fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null,
                    detail: String? = null, elapsedMs: Long? = null) {
-            if (finished != null || (event.firstOnly && samples.any { it.event == event })) return
+            if (finished != null) return
+            // The short trace keeps only the first response. Count all responses in the session log.
+            log?.record(event, detail, elapsedMs)
+            if (event.firstOnly && samples.any { it.event == event }) return
             if (samples.size >= MAX_EVENTS) {
                 val priority = setOf(PlaybackTraceEvent.ERROR, PlaybackTraceEvent.RECOVERY, PlaybackTraceEvent.DNS_FAILURE, PlaybackTraceEvent.ENDED)
                 if (event !in priority) return
@@ -149,6 +153,8 @@ internal object PlaybackAttemptTrace {
         fun finish() {
             if (finished == null) {
                 finished = clock()
+                log?.finish()
+                log = null
                 save()
             }
         }
@@ -186,6 +192,7 @@ internal object PlaybackAttemptTrace {
                 ) record(PlaybackTraceEvent.RECOVERY, detail = "DNS recuperado")
             }
             override fun callFailed(call: Call, ioe: java.io.IOException) {
+                log?.failed(call.isCanceled())
                 val start = began ?: return
                 LookupEvidence.end()
                 began = null
@@ -212,7 +219,7 @@ internal object PlaybackAttemptTrace {
     }
 
     @Synchronized
-    fun start(engine: String, session: String, origin: String): Attempt {
+    fun start(engine: String, session: String, origin: String, log: PlaybackLogRecorder.Attempt? = null): Attempt {
         val profile = profileKey()
         attempts.removeAll { it.profile != profile || it.expired(SystemClock.elapsedRealtime()) }
         attempts.lastOrNull()?.finish()
@@ -220,7 +227,10 @@ internal object PlaybackAttemptTrace {
         return Attempt(
             engine, profile, SystemClock.elapsedRealtime(),
             AppDns.activeCloudflare, session = session, origin = origin, clock = SystemClock::elapsedRealtime,
-        ).also(attempts::addLast)
+        ).also {
+            it.log = log
+            attempts.addLast(it)
+        }
     }
 
     @Synchronized
@@ -272,7 +282,8 @@ internal class PlaybackTraceHandle {
             url.startsWith("http:", true) -> "HTTP"
             else -> "outro"
         }
-        active = PlaybackAttemptTrace.start(engine, channel?.traceId ?: UUID.randomUUID().toString(), origin)
+        val log = (channel?.journal as? PlaybackLogRecorder)?.begin(engine, url, origin)
+        active = PlaybackAttemptTrace.start(engine, channel?.traceId ?: UUID.randomUUID().toString(), origin, log)
     }
 
     fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null, detail: String? = null) =

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Toc
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
@@ -120,6 +121,7 @@ internal fun PlayerControlActions(
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
     onStreamInfoClick: () -> Unit,
+    onMarkLogClick: (() -> Unit)?,
     onSubmitIntroClick: (() -> Unit)?,
     onInteraction: () -> Unit,
 ) {
@@ -137,6 +139,7 @@ internal fun PlayerControlActions(
         onVideoSettingsClick = onVideoSettingsClick,
         onOpenInExternalPlayer = onOpenInExternalPlayer,
         onStreamInfoClick = onStreamInfoClick,
+        onMarkLogClick = onMarkLogClick,
         onSubmitIntroClick = onSubmitIntroClick,
     )
     val hasOverflow = actions.size > 5
@@ -238,6 +241,7 @@ internal fun playerControlActions(
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
     onStreamInfoClick: () -> Unit,
+    onMarkLogClick: (() -> Unit)?,
     onSubmitIntroClick: (() -> Unit)?,
 ): List<PlayerControlAction> =
     listOfNotNull(
@@ -295,6 +299,12 @@ internal fun playerControlActions(
             PlayerControlAction(
                 stringResource(Res.string.player_action_video_settings), it,
                 icon = Icons.Rounded.Build,
+            )
+        },
+        onMarkLogClick?.let {
+            PlayerControlAction(
+                stringResource(Res.string.log_mark), it,
+                icon = Icons.Rounded.BookmarkAdd,
             )
         },
         onSubmitIntroClick?.let {

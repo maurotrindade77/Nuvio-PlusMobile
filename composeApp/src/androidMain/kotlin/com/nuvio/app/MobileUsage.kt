@@ -13,6 +13,7 @@ import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import com.nuvio.app.features.player.PlaybackLogs
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
@@ -64,6 +65,7 @@ internal object MobileUsage : MobilePlayback {
 
     fun initialize(app: Context) {
         context = app
+        PlaybackLogs.initialize(app)
         mobilePlayback = this
         worker.execute {
             file = AtomicFile(File(app.noBackupFilesDir, "mobile-usage.json"))
@@ -174,7 +176,17 @@ internal object MobileUsage : MobilePlayback {
         save()
     }
 
+    override fun startLog(profileId: Int, usage: PlaybackUsage?) =
+        (usage as? Session).let { session ->
+            val owner = playbackOwner(profileId)
+            if (owner != playbackOwner() || session != null && session.owner != owner) null
+            else PlaybackLogs.open(owner, session?.item, session?.let { it::received })
+        }
+
+    fun currentTransport() = if (AppDns.networkChanges.value.toLong() == lastNetworkChange) network else 0
+
     override fun delete(owner: String) {
+        PlaybackLogs.delete(owner)
         worker.execute {
             synchronized(visits) { visits.values.filter { it.owner == owner }.forEach { it.reset() } }
             ledger = ledger.copy(profiles = ledger.profiles - owner)
@@ -266,6 +278,7 @@ internal object MobileUsage : MobilePlayback {
         private var counters = Array(6) { AtomicLong() }
         private val requests = AtomicInteger()
         private val accepted = AtomicLong()
+        fun received() = accepted.get()
         private val completed = AtomicLong()
         private val handles = AtomicInteger()
         @Volatile private var phase = Phase.ACTIVE

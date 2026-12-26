@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ import kotlin.math.max
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
 internal enum class GestureFeedbackIcon {
+    Mark,
     Speed,
     Brightness,
     Volume,
@@ -97,6 +99,7 @@ internal fun GestureFeedbackPill(
         Color.White.copy(alpha = 0.15f)
     }
     val icon = when (feedback.icon) {
+        GestureFeedbackIcon.Mark -> Icons.Rounded.BookmarkAdd
         GestureFeedbackIcon.Speed -> Icons.Rounded.Speed
         GestureFeedbackIcon.Brightness -> Icons.Rounded.Brightness6
         GestureFeedbackIcon.Volume -> Icons.AutoMirrored.Rounded.VolumeUp

@@ -249,6 +249,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             switchingChannel = liveChannel
             onDispose {
                 if (switchingChannel === liveChannel) switchingChannel = null
+                liveChannel.journal?.close()
                 liveChannel.usage?.finish()
                 finishLivePlaybackChannel(liveChannel)
             }
@@ -343,6 +344,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                 errorMessage = null
                             }
                             liveChannel.usage?.observe(snapshot, playbackKey)
+                            liveChannel.journal?.observe(snapshot, playbackKey)
                             credentialRenewal.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLoading)
                             if (snapshot.sourceInterrupted) {
                                 val interruptedError = if (snapshot.liveInterrupted) liveInterruptedError else vodInterruptedError
@@ -585,6 +587,21 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                             episodeTitle = activeEpisodeTitle,
                         ),
                     )
+                }
+            },
+            onMarkLogClick = switchingChannel?.journal?.let { journal ->
+                {
+                    controlsActivityTick += 1
+                    scope.launch {
+                        val saved = journal.mark()
+                        if (switchingChannel?.journal === journal) {
+                            showGestureFeedback(GestureFeedbackState(
+                                messageRes = if (saved) Res.string.log_saved else Res.string.log_failed,
+                                icon = GestureFeedbackIcon.Mark,
+                                isDanger = !saved,
+                            ))
+                        }
+                    }
                 }
             },
             onSubmitIntroClick = if (

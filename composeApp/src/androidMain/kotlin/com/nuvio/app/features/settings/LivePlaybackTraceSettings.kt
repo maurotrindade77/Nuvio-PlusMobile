@@ -108,7 +108,7 @@ internal fun LivePlaybackTraceSettings(isTablet: Boolean) {
     }
 }
 
-private fun LiveTraceEvent.label() = when (this) {
+internal fun LiveTraceEvent.label() = when (this) {
     LiveTraceEvent.Attempt -> Res.string.live_trace_attempt
     LiveTraceEvent.Startup -> Res.string.live_trace_startup
     LiveTraceEvent.Playing -> Res.string.playback_trace_resume

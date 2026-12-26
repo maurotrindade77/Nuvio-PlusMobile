@@ -225,6 +225,7 @@ internal object LivePlaybackTrace {
                 session.recoverySamplingUntil = now + 80_000L
             }
             if (kind == LiveTraceEvent.AudioAdvance) session.lastAudioAdvance = now
+            (channel?.journal as? PlaybackLogRecorder)?.live(kind, detail, code, aheadMs)
             session.add(LiveTraceIncident(session.ordinal, kind, now - session.started, detail = detail, code = code,
                 resource = resource, beforeFrame = beforeFrame, aheadMs = aheadMs))
             session.persist()

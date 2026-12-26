@@ -321,7 +321,7 @@ object PlayerStreamsRepository {
             usenetSource = usenetSource,
         )
         val sourceConfiguration = "${searchTargets.sourceConfiguration}|grouped:${pluginUiState.groupStreamsByRepository}"
-        if (!forceRefresh && cachedRequest?.token == requestToken &&
+        if (!forceRefresh && type != "tv" && cachedRequest?.token == requestToken &&
             cachedRequest.sourceConfiguration == sourceConfiguration &&
             (current.groups.isNotEmpty() || current.emptyStateReason != null || current.isAnyLoading)
         ) return

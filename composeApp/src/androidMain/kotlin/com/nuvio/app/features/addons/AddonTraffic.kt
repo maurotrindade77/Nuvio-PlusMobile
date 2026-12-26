@@ -1,0 +1,131 @@
+package com.nuvio.app.features.addons
+
+import com.nuvio.app.features.player.retryAfterDelayMs
+import okhttp3.HttpUrl
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import java.io.InterruptedIOException
+import java.net.ProtocolException
+import java.util.concurrent.TimeUnit
+
+internal class AddonDeferred(val status: Int, val waitMs: Long) :
+    ProtocolException("Add-on HTTP $status. Retry later.")
+
+/** Shared by installed add-on API calls only. The player, DNS, scrapers and images use separate clients. */
+internal val installedAddonTraffic = AddonTraffic()
+
+internal class AddonTraffic(
+    private val now: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    private val wall: () -> Long = System::currentTimeMillis,
+) {
+    private data class Origin(val scheme: String, val host: String, val port: Int)
+    private fun HttpUrl.origin() = Origin(scheme, host, port)
+    private class Ticket(val stream: Boolean, val since: Long)
+    internal data class Counts(val sent: Long, val deferred: Long, val canceled: Long, val peak: Int)
+    private class Window {
+        val starts = ArrayDeque<Long>()
+        val queue = mutableListOf<Ticket>()
+        var active = 0
+        var peak = 0
+        var deadline = Long.MIN_VALUE
+        var status = 429
+        var sent = 0L
+        var deferred = 0L
+        var canceled = 0L
+        fun checkPause(time: Long) {
+            if (deadline > time) {
+                deferred++
+                throw AddonDeferred(status, deadline - time)
+            }
+        }
+    }
+    private val windows = linkedMapOf<Origin, Window>()
+
+    // No request paths, tokens or response contents in diagnostics.
+    fun counts(url: HttpUrl): Counts = synchronized(windows) {
+        val w = windows[url.origin()] ?: return Counts(0, 0, 0, 0)
+        Counts(w.sent, w.deferred, w.canceled, w.peak)
+    }
+
+    fun protect(client: OkHttpClient, stream: Boolean) = client.newBuilder()
+        .addInterceptor { chain ->
+            synchronized(windows) { windows[chain.request().url.origin()]?.checkPause(now()) }
+            chain.proceed(chain.request())
+        }
+        // Count real exchanges only, including cache revalidations and redirected requests.
+        .addNetworkInterceptor { chain -> exchange(chain, stream) }
+        .build()
+
+    private fun exchange(chain: Interceptor.Chain, stream: Boolean): Response {
+        val window = acquire(chain, stream)
+        try {
+            val response = chain.proceed(chain.request())
+            val raw = response.header("Retry-After")
+            val wait = retryAfterDelayMs(raw, wall()) ?: if (response.code == 429) 1000L else 0L
+            val delayedRedirect = response.isRedirect && wait > 0
+            if (wait > 0 && (response.code == 429 || response.code == 503 || delayedRedirect)) {
+                synchronized(windows) {
+                    val start = now()
+                    val end = if (start > Long.MAX_VALUE - wait) Long.MAX_VALUE else start + wait
+                    if (end > window.deadline) {
+                        window.deadline = end
+                        window.status = if (delayedRedirect) 503 else response.code
+                    }
+                }
+            }
+            if (delayedRedirect) {
+                response.close()
+                throw AddonDeferred(503, wait)
+            }
+            // OkHttp parses a numeric 503 Retry-After as Int. Preserve the actual deadline above.
+            if (response.code == 503 && !raw.isNullOrBlank() && raw.all { it.isDigit() } && raw.toIntOrNull() == null) {
+                return response.newBuilder().header("Retry-After", Int.MAX_VALUE.toString()).build()
+            }
+            return response
+        } finally {
+            synchronized(windows) { window.active-- }
+        }
+    }
+
+    private fun acquire(chain: Interceptor.Chain, stream: Boolean): Window {
+        val ticket = Ticket(stream, now())
+        val window = synchronized(windows) {
+            val time = now()
+            if (windows.size >= 128) windows.values.removeAll {
+                it.active == 0 && it.queue.isEmpty() && it.deadline <= time &&
+                    (it.starts.isEmpty() || time - it.starts.first() >= 1000 && time - it.starts.last() >= 1000)
+            }
+            windows.getOrPut(chain.request().url.origin()) { Window() }.also { it.queue.add(ticket) }
+        }
+        try {
+            while (true) {
+                synchronized(windows) {
+                    if (chain.call().isCanceled()) {
+                        window.canceled++
+                        throw InterruptedIOException("Canceled")
+                    }
+                    val time = now()
+                    window.checkPause(time)
+                    while (window.starts.isNotEmpty() && time - window.starts.first() >= 1000) window.starts.removeFirst()
+                    val first = window.queue.first()
+                    val next = if (time - first.since >= 1000) first else window.queue.firstOrNull { it.stream } ?: first
+                    if (ticket === next && window.active < 3 && window.starts.size < 4) {
+                        window.queue.remove(ticket)
+                        window.starts.addLast(time)
+                        window.active++
+                        window.sent++
+                        window.peak = maxOf(window.peak, window.active)
+                        return window
+                    }
+                }
+                Thread.sleep(20)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Interrupted")
+        } finally {
+            synchronized(windows) { window.queue.remove(ticket) }
+        }
+    }
+}

@@ -69,6 +69,7 @@ internal object PlayerPlaybackNetworking {
         eventListenerFactory: okhttp3.EventListener.Factory = okhttp3.EventListener.Factory { okhttp3.EventListener.NONE },
         httpScope: PlaybackHttpScope? = null,
         scopeInitialHeaders: Boolean = true,
+        adaptive: Boolean = false,
     ): DataSource.Factory {
         val requestHeaders = sanitizeHeaders(defaultHeaders)
         val origin = sourceUrl?.toHttpUrlOrNull()
@@ -77,7 +78,7 @@ internal object PlayerPlaybackNetworking {
             .eventListenerFactory(eventListenerFactory)
             .apply { measureRemoteBody(httpScope) }
             .apply {
-                if (origin != null) interceptors().add(0, MediaSourceOrigin(origin, scopeInitialHeaders))
+                if (origin != null) interceptors().add(0, MediaSourceOrigin(origin, scopeInitialHeaders, adaptive))
                 applyPlaybackScope(httpScope)
             }
             .build()
@@ -232,7 +233,9 @@ internal object PlayerPlaybackNetworking {
         headers.mapNotNull { (rawKey, rawValue) ->
             val key = rawKey.trim()
             val value = rawValue.trim()
-            if (key.isBlank() || value.isBlank() || key.lowercase() in controlledHeaders) {
+            if (key.isBlank() || value.isBlank() || key.lowercase() in controlledHeaders ||
+                runCatching { okhttp3.Headers.Builder().add(key, value) }.isFailure
+            ) {
                 null
             } else {
                 key to value
@@ -282,16 +285,46 @@ private fun Request.publicHeadersOnly(): Request = newBuilder().apply {
     }
 }.build()
 
+// If the Android public suffix asset is unavailable, keep cross-origin headers stripped.
+private fun HttpUrl.publicSite(): String? = try {
+    topPrivateDomain()
+} catch (_: IllegalStateException) {
+    null
+}
+
+/** Only an explicit public site root may accompany an adaptive request to a sibling HTTPS host. */
+internal fun Request.adaptiveHeaders(origin: HttpUrl): Request {
+    val stripped = publicHeadersOnly()
+    if (method !in setOf("GET", "HEAD") || !origin.isHttps || !url.isHttps ||
+        origin.port != 443 || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return stripped
+    val site = origin.publicSite() ?: return stripped
+    if (url.publicSite() != site) return stripped
+    return stripped.newBuilder().apply {
+        for (name in listOf("Origin", "Referer")) {
+            val value = this@adaptiveHeaders.headers(name).singleOrNull() ?: continue
+            val root = value.toHttpUrlOrNull() ?: continue
+            if (root.isHttps && root.publicSite() == site &&
+                (value == "https://${root.host}" || value == "https://${root.host}/")
+            ) header(name, value)
+        }
+    }.build()
+}
+
 internal class MediaSourceOrigin(
     private val origin: HttpUrl,
     private val scopeHeaders: Boolean = true,
+    private val adaptive: Boolean = false,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val downgraded = origin.isHttps && !request.url.isHttps
         if (downgraded) request.authorizeDowngrade(MediaTransportFailure.InsecureResource)
         val safe = origin.sameMediaOrigin(request.url) || (!scopeHeaders && !downgraded)
-        return chain.proceed(if (safe) request else request.publicHeadersOnly())
+        return chain.proceed(when {
+            safe -> request
+            adaptive -> request.adaptiveHeaders(origin)
+            else -> request.publicHeadersOnly()
+        })
     }
 }
 

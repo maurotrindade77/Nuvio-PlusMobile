@@ -8,6 +8,7 @@ import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.network.withAppDns
+import com.nuvio.app.features.player.LiveLookupKey
 import com.nuvio.app.features.player.MediaTransportException
 import com.nuvio.app.features.player.PlaybackHttpConfiguration
 import com.nuvio.app.features.player.PlaybackHttpPolicy
@@ -220,6 +221,7 @@ private suspend fun executeTextRequest(
     url: String,
     headers: Map<String, String> = emptyMap(),
     body: String = "",
+    client: OkHttpClient = AddonHttpClientProvider.get(),
 ): String = withContext(Dispatchers.IO) {
     val normalizedMethod = method.uppercase()
     val sanitizedHeaders = headers.withoutAcceptEncoding()
@@ -239,7 +241,7 @@ private suspend fun executeTextRequest(
     }.build()
 
     try {
-        val (code, payload) = AddonHttpClientProvider.get().newCall(request).awaitResponse { response ->
+        val (code, payload) = client.newCall(request).awaitResponse { response ->
             response.code to readResponseBody(response.body)
         }
         if (code !in 200..299) error(getString(Res.string.network_request_failed_http, code))
@@ -249,6 +251,17 @@ private suspend fun executeTextRequest(
         throw error.localizedDnsFailure()
     }
 }
+
+internal actual suspend fun readInstalledAddon(url: String, forceRefresh: Boolean): String =
+    executeTextRequest(
+        method = "GET",
+        url = url,
+        headers = buildMap {
+            put("Accept", "application/json")
+            if (forceRefresh) put("Cache-Control", "no-cache")
+        },
+        client = installedAddonTraffic.protect(AddonHttpClientProvider.get(), stream = false),
+    )
 
 actual suspend fun httpGetText(url: String): String =
     executeTextRequest(
@@ -391,14 +404,27 @@ internal actual suspend fun fetchPlaybackAddonStreamsResponse(
     }
     try {
         scope.ensureCurrent()
+        val preview = coroutineContext[LiveLookupKey] != null
         val request = Request.Builder().url(url).header("Accept", "application/json").apply {
-            if (forceRefresh) header("Cache-Control", "no-cache")
+            if (preview) header("Cache-Control", "no-cache, no-store")
+            else if (forceRefresh) header("Cache-Control", "no-cache")
         }.build()
-        val client = PlayerPlaybackNetworking.addonStreamsClient(scope).newBuilder()
+        val client = installedAddonTraffic.protect(PlayerPlaybackNetworking.addonStreamsClient(scope), stream = true).newBuilder()
             .cache(AddonHttpClientProvider.get().cache)
             .build()
         val (code, payload) = client.newCall(request)
-            .awaitResponse { response -> response.code to readResponseBody(response.body) }
+            .awaitResponse { response ->
+                if (preview && response.code in listOf(429, 503)) {
+                    val pause = com.nuvio.app.features.player.retryAfterDelayMs(
+                        response.header("Retry-After"), System.currentTimeMillis(),
+                    ) ?: if (response.code == 429) 1_000L else 0L
+                    if (pause > 0) throw AddonDeferred(response.code, pause)
+                }
+                if (preview && (response.networkResponse?.code !in 200..299 || response.header("Retry-After") != null)) {
+                    throw IOException("Live renewal requires a fresh response")
+                }
+                response.code to readResponseBody(response.body)
+            }
         scope.ensureCurrent()
         if (code !in 200..299) error(getString(Res.string.network_request_failed_http, code))
         if (payload.isBlank()) error(getString(Res.string.network_empty_response_body))

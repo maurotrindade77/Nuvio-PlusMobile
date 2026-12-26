@@ -2667,6 +2667,16 @@
     <string name="live_event_manifestrenew">Consultando o mesmo canal no add-on</string>
     <string name="live_event_manifestlimit">Limite de recuperação atingido</string>
     <string name="live_event_manifesttimeout">Prazo de recuperação esgotado</string>
+    <string name="live_event_lookupscheduled">Renovação ao vivo agendada</string>
+    <string name="live_event_lookupstarted">Consultando fontes ao vivo</string>
+    <string name="live_event_lookupready">Fontes ao vivo recebidas</string>
+    <string name="live_event_lookupdiscarded">Renovação descartada</string>
+    <string name="live_event_lookupused">Mesma fonte ao vivo reaberta</string>
+    <string name="live_event_livefallback">Fonte ao vivo trocada</string>
+    <string name="live_event_segmentwait">Espera para repetir o segmento</string>
+    <string name="live_event_handoff">Posição ao trocar de fonte</string>
+    <string name="live_event_lookupdeferred">Aguardando o prazo do addon</string>
+    <string name="live_event_stableprogress">Reprodução estável confirmada</string>
     <string name="live_event_manifestready">Transmissão pronta após %1$d ms</string>
     <string name="live_event_manifestunavailable">Sem fonte equivalente disponível</string>
     <string name="live_kind_manifest">Manifesto</string>

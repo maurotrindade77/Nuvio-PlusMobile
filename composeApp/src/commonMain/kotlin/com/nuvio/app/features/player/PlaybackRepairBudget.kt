@@ -56,13 +56,24 @@ internal class PlaybackLinkRenewal(
     private val triedUrls = mutableSetOf<String>()
     private var lastQueryMs: Long? = null
 
-    fun begin(failedUrl: String): Boolean {
-        val identity = failedUrl.substringBefore('#')
+    fun reserveLookup(): Boolean {
         val now = elapsedMs()
         if (lastQueryMs?.let { now - it < 60_000L } == true) return false
-        if (identity in triedUrls || !budget.tryBegin()) return false
-        triedUrls += identity
         lastQueryMs = now
+        return true
+    }
+
+    fun reject(url: String) { triedUrls += url.substringBefore('#') }
+
+    fun begin(failedUrl: String): Boolean {
+        if (!accepts(failedUrl)) return false
+        val previous = lastQueryMs
+        if (!reserveLookup()) return false
+        if (!budget.tryBegin()) {
+            lastQueryMs = previous
+            return false
+        }
+        reject(failedUrl)
         return true
     }
 

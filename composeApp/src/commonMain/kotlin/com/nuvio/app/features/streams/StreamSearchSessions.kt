@@ -84,6 +84,7 @@ internal class StreamSearchTargets(
  */
 internal object StreamSearchSessions {
     private const val COMPLETED_TTL_MS = 15 * 60 * 1_000L
+    private const val LIVE_TTL_MS = 30_000L
     private const val MAX_SESSIONS = 12
 
     private val log = Logger.withTag("StreamSearchSessions")
@@ -152,6 +153,24 @@ internal object StreamSearchSessions {
         )
     }
 
+    /** A rejected URL must not be offered again by the short-lived live result cache. */
+    fun forgetLiveLink(profileId: Int, videoId: String, failed: String) {
+        scope.launch {
+            mutex.withLock {
+                val entries = sessions.entries.iterator()
+                while (entries.hasNext()) {
+                    val (key, session) = entries.next()
+                    if (key.profileId != profileId || key.videoId != videoId || key.type != "tv") continue
+                    if (session.progress.value.completions.any { completion ->
+                        completion is StreamLoadCompletion.Addon && completion.group.streams.any {
+                            it.playableDirectUrl?.substringBefore('#') == failed.substringBefore('#')
+                        }
+                    }) entries.remove()
+                }
+            }
+        }
+    }
+
     /** Drops every held search, for example after the source setup or the profile changed. */
     suspend fun clear() = mutex.withLock {
         sessions.values.forEach { it.cancel() }
@@ -213,9 +232,16 @@ internal object StreamSearchSessions {
         val now = epochMs()
         val iterator = sessions.entries.iterator()
         while (iterator.hasNext()) {
-            val session = iterator.next().value
+            val (iteratorKey, session) = iterator.next()
             val completedAt = session.completedAtMs ?: continue
-            if (now - completedAt >= COMPLETED_TTL_MS) {
+            val live = iteratorKey.type == "tv"
+            val expiredLink = live && session.progress.value.completions.any { result ->
+                result is StreamLoadCompletion.Addon && result.group.streams.any {
+                    it.playableDirectUrl?.hasExpiredPlaybackTimestamp(now) == true
+                }
+            }
+            val ttl = if (live) LIVE_TTL_MS else COMPLETED_TTL_MS
+            if (expiredLink || now - completedAt !in 0L until ttl) {
                 iterator.remove()
                 session.cancel()
             }
@@ -287,7 +313,9 @@ private fun CoroutineScope.launchStreamSearchTasks(
     targets.streamAddons.forEach { addon ->
         launch {
             val group = runCatchingUnlessCancelled {
-                fetchInstalledAddonStreams(addon, targets.type, targets.videoId, forceRefresh, targets.httpConfiguration)
+                fetchInstalledAddonStreams(
+                    addon, targets.type, targets.videoId, forceRefresh || targets.type == "tv", targets.httpConfiguration,
+                )
             }.fold(
                 onSuccess = { streams ->
                     log.d { "Got ${streams.size} streams from ${addon.addonName}" }

@@ -6,6 +6,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
 import com.nuvio.app.core.auth.findCause
 
@@ -52,11 +54,15 @@ internal class Media3LiveRecovery {
 
     fun resetWatchdog() = watchdog.resetTiming()
 
-    fun monitor(player: Player, now: Long, eligible: Boolean): Boolean =
-        watchdog.shouldRecover(
+    fun monitor(player: Player, now: Long, eligible: Boolean): Boolean {
+        val hls = (player as? ExoPlayer)?.takeIf { eligible && it.currentManifest is HlsManifest && !it.isTunnelingEnabled }
+        return watchdog.shouldRecover(
             now, positionOnTimeline(player), player.isPlaying,
             eligible && player.isCurrentMediaItemLive && player.isCurrentMediaItemDynamic,
+            videoFrames = hls?.videoDecoderCounters?.run { ensureUpdated(); renderedOutputBufferCount },
+            audioBuffers = hls?.audioDecoderCounters?.run { ensureUpdated(); renderedOutputBufferCount },
         ) && reopenWindow(player)
+    }
 
     fun positionOnTimeline(player: Player): Long {
         val timeline = player.currentTimeline

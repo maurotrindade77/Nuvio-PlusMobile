@@ -9,12 +9,14 @@ internal class LiveManifestSession(
 ) {
     enum class Step { Reload, Renew, Stop }
 
+    val plan = LiveSourcePlan()
     private val budget = PlaybackRepairBudget(limit = 1)
     private var started: Long? = null
     private var usedRenewal = false
     private var resumed = false
 
-    val active get() = started != null && !resumed
+    val tracking get() = started != null
+    val active get() = tracking && !resumed
     val elapsedMs get() = started?.let { (now() - it).coerceAtLeast(0L) } ?: 0L
     val remainingMs get() = (40_000L - elapsedMs).coerceAtLeast(0L)
 
@@ -37,6 +39,7 @@ internal class LiveManifestSession(
         val recovered = !resumed && (playing || readyPaused)
         if (recovered) resumed = true
         if (budget.observe(position, playing)) {
+            plan.stable()
             started = null
             usedRenewal = false
         }
@@ -52,6 +55,9 @@ internal class LiveManifestSession(
 
 internal class LiveManifestActions(
     val session: LiveManifestSession,
+    val current: () -> Boolean,
+    val prepare: suspend (onLookup: () -> Unit) -> LiveChoices?,
+    val applyChoice: (com.nuvio.app.features.streams.StreamItem) -> Boolean,
     val failure: (renew: Boolean) -> Unit,
 )
 

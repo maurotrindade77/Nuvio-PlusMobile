@@ -245,7 +245,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             LivePlaybackChannel(profileId, com.nuvio.app.mobilePlayback?.start(args.launchId, playbackSession, local))
         }
         DisposableEffect(liveChannel) {
+            switchingChannel = liveChannel
             onDispose {
+                if (switchingChannel === liveChannel) switchingChannel = null
                 liveChannel.usage?.finish()
                 finishLivePlaybackChannel(liveChannel)
             }
@@ -260,7 +262,16 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         if (playerSurfaceSourceUrl != null) {
             val actions = remember(profileId, playbackKey, liveInterruptedError) {
                 val session = renewedManifest?.takeIf { it.first == playbackKey }?.second ?: LiveManifestSession()
-                LiveManifestActions(session) { renew ->
+                val policy = PlaybackHttpPolicy.state.value
+                val current = {
+                    playbackKey == activePlaybackKey && liveChannel.profileId == profileId &&
+                        com.nuvio.app.features.profiles.ProfileRepository.activeProfileId == profileId &&
+                        PlaybackHttpPolicy.state.value == policy
+                }
+                LiveManifestActions(session, current,
+                    prepare = { if (current()) prepareLiveChoices(it) else null },
+                    applyChoice = { current() && applyLiveChoice(it, session) },
+                ) { renew ->
                     if (playbackKey == activePlaybackKey && liveChannel.profileId == profileId) {
                         engineAlternative = null
                         if (!renew || !tryRefreshExpiredLinkAfterError(

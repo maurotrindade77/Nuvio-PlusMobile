@@ -36,6 +36,40 @@ import org.robolectric.annotation.Config
 class HlsParameterSetInitTest {
 
     @Test
+    fun healthyPlaybackNetworkCost() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val ts = segment(withParameterSets = true)
+            val playlist = mediaPlaylist().toByteArray()
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(playlist)))
+            repeat(4) { server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(ts))) }
+            val factory = HlsParameterSetInitDataSource.Factory(
+                androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okhttp3.OkHttpClient()),
+            )
+            fun read(name: String): ByteArray {
+                val stream = factory.createDataSource()
+                val uri = android.net.Uri.parse(server.url("/$name").toString())
+                try {
+                    stream.open(androidx.media3.datasource.DataSpec(uri))
+                    val bytes = ByteArrayOutputStream()
+                    val buffer = ByteArray(512)
+                    while (true) {
+                        val size = stream.read(buffer, 0, buffer.size)
+                        if (size < 0) break
+                        bytes.write(buffer, 0, size)
+                    }
+                    return bytes.toByteArray()
+                } finally { stream.close() }
+            }
+            assertContentEquals(playlist, read("index.m3u8"))
+            for (n in 0..2) assertContentEquals(ts, read("seg_00$n.ts"))
+            val probes = List(server.requestCount) { server.takeRequest().getHeader("Range") }.count { it != null }
+            println("hlsVod requests=${server.requestCount} range=$probes")
+            assertEquals(4, server.requestCount)
+            assertEquals(0, probes)
+        }
+    }
+
+    @Test
     fun segmentOpeningOnAnIdrFrameHasNoParameterSets() {
         val head = assertNotNull(HlsParameterSetInit.scanSegmentHead(segment(withParameterSets = false)))
 
@@ -152,6 +186,25 @@ class HlsParameterSetInitTest {
 
         assertEquals("done", resultWithin(1_000) { "done" })
         assertNull(resultWithin<String>(1_000) { throw IllegalStateException("host gone") })
+    }
+
+    @Test
+    fun inBandInspectionDoesNotProbeASecondTimeAndOffsetsIncludeLocalInitOnlyOnce() {
+        val vod = VodParameterSets()
+        val base = "https://example.test/master.m3u8"
+        assertTrue(vod.register(base, mediaPlaylist()))
+        fun resolve(n: Int) = assertNotNull(vod.resolve(androidx.media3.datasource.DataSpec(
+            android.net.Uri.parse("https://example.test/seg_00$n.ts"))))
+        fun inspect(n: Int, bytes: ByteArray) = resolve(n).inspect(bytes.inputStream()::read) {
+            error("Unnecessary probe")
+        }
+        val first = segment(true)
+        val second = segment(false)
+        assertContentEquals(first, inspect(0, first))
+        val combined = assertNotNull(inspect(1, second))
+        val prefix = assertNotNull(resolve(1).resumePrefix())
+        assertContentEquals(prefix + second, combined)
+        assertNull(resolve(0).resumePrefix())
     }
 
     private fun mediaPlaylist(ended: Boolean = true, extraHeader: String? = null): String = buildString {

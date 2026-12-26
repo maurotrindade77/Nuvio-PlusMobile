@@ -2692,6 +2692,16 @@
     <string name="live_event_manifestrenew">Requesting the same channel from the add-on</string>
     <string name="live_event_manifestlimit">Recovery limit reached</string>
     <string name="live_event_manifesttimeout">Recovery timed out</string>
+    <string name="live_event_lookupscheduled">Live lookup scheduled</string>
+    <string name="live_event_lookupstarted">Requesting live sources</string>
+    <string name="live_event_lookupready">Live sources received</string>
+    <string name="live_event_lookupdiscarded">Live lookup discarded</string>
+    <string name="live_event_lookupused">Reopened the same live source</string>
+    <string name="live_event_livefallback">Switched live source</string>
+    <string name="live_event_segmentwait">Waiting to retry a segment</string>
+    <string name="live_event_handoff">Live position on source change</string>
+    <string name="live_event_lookupdeferred">Waiting for the add-on</string>
+    <string name="live_event_stableprogress">Stable playback confirmed</string>
     <string name="live_event_manifestready">Live ready after %1$d ms</string>
     <string name="live_event_manifestunavailable">No equivalent source available</string>
     <string name="live_kind_manifest">Manifest</string>

@@ -1,21 +1,56 @@
 package com.nuvio.app.features.addons
 
 import com.nuvio.app.features.player.PlaybackHttpConfiguration
+import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-internal suspend fun fetchAddonResponseText(
-    url: String,
-    forceRefresh: Boolean = false,
-): String =
-    if (forceRefresh) {
-        httpGetTextWithHeaders(
-            url = url,
-            headers = mapOf("Cache-Control" to "no-cache"),
-        )
-    } else {
-        httpGetText(url)
+/** Share only outstanding reads. Cancel transport when the last interested screen leaves. */
+internal class AddonReads(private val read: suspend (String, Boolean) -> String) {
+    private data class Key(val profile: Int, val url: String, val refresh: Boolean)
+    private class Entry(val response: Deferred<String>, var readers: Int = 0)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mutex = Mutex()
+    private val pending = mutableMapOf<Key, Entry>()
+
+    suspend fun get(profile: Int, url: String, refresh: Boolean): String {
+        val key = Key(profile, url, refresh)
+        val entry = mutex.withLock {
+            val value = pending[key]?.takeUnless { it.response.isCompleted }
+                ?: Entry(scope.async(start = CoroutineStart.LAZY) { read(url, refresh) }).also { pending[key] = it }
+            value.readers++
+            value
+        }
+        try {
+            return entry.response.await()
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (--entry.readers == 0) {
+                        if (pending[key] === entry) pending.remove(key)
+                        entry.response.cancel()
+                    }
+                }
+            }
+        }
     }
+}
 
-/** The installed add-on's stream resource is the only add-on request using playback HTTP rules. */
+private val installedReads = AddonReads(::readInstalledAddon)
+internal suspend fun fetchAddonResponseText(url: String, forceRefresh: Boolean = false): String =
+    installedReads.get(ProfileRepository.activeProfileId, url, forceRefresh)
+
+internal expect suspend fun readInstalledAddon(url: String, forceRefresh: Boolean): String
+
+/** Only installed stream lookups use playback HTTP rules. */
 internal expect suspend fun fetchPlaybackAddonStreamsResponse(
     url: String,
     forceRefresh: Boolean,

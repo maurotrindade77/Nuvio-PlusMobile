@@ -203,3 +203,6 @@ internal actual suspend fun fetchPlaybackAddonStreamsResponse(
     forceRefresh: Boolean,
     configuration: com.nuvio.app.features.player.PlaybackHttpConfiguration,
 ): String = fetchAddonResponseText(url, forceRefresh)
+
+internal actual suspend fun readInstalledAddon(url: String, forceRefresh: Boolean): String =
+    if (forceRefresh) httpGetTextWithHeaders(url, mapOf("Cache-Control" to "no-cache")) else httpGetText(url)

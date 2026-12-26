@@ -15,6 +15,7 @@ internal object PlatformPlaybackDataSourceFactory {
         eventListenerFactory: okhttp3.EventListener.Factory = okhttp3.EventListener.Factory { okhttp3.EventListener.NONE },
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
         httpScope: PlaybackHttpScope? = null,
+        adaptive: Boolean = false,
     ): DataSource.Factory {
         val httpFactory = PlayerPlaybackNetworking.createHttpDataSourceFactory(
             defaultRequestHeaders,
@@ -22,6 +23,7 @@ internal object PlatformPlaybackDataSourceFactory {
             sourceUrl,
             eventListenerFactory,
             httpScope,
+            adaptive = adaptive,
         )
         val subtitleHeaderFactory = SubtitleRequestHeaderDataSourceFactory(
             upstreamFactory = httpFactory,

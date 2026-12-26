@@ -54,7 +54,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
-private const val SKIP_INTERVAL_RESOLVE_TIMEOUT_MS = 4_000L
+private const val SKIP_INTERVAL_RESOLVE_TIMEOUT_MS = 15_000L
 
 /**
  * Coarse view of the playback snapshot. The engine publishes a snapshot every 250ms, while the
@@ -670,9 +670,12 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
     }
 
+    val skipImdbId = parentMetaId.takeIf { it.matches(Regex("tt[0-9]+")) }
+        ?: (metaUiState.meta ?: playerMeta)?.takeIf { it.id == parentMetaId }?.imdbId
+            ?.takeIf { it.matches(Regex("tt[0-9]+")) }
     LaunchedEffect(
         activeVideoId, parentMetaId, parentMetaType, contentType, activeSeasonNumber, activeEpisodeNumber,
-        playerSettingsUiState.skipIntroEnabled, networkCondition,
+        profileId, skipImdbId, playerSettingsUiState.skipIntroEnabled, networkCondition,
     ) {
         skipIntervals = emptyList()
         apiSkipIntervals = emptyList()
@@ -688,25 +691,29 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         val season = activeSeasonNumber
         val episode = activeEpisodeNumber
         val vid = activeVideoId
-        if (!playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
-        if ((contentType ?: parentMetaType).equals("movie", ignoreCase = true)) {
-            val api = SkipIntroRepository.getMovieSkipIntervals(parentMetaId, vid)
-            apiSkipIntervals = api
+        if (!playerSettingsUiState.skipIntroEnabled || isNetworkOffline()) return@LaunchedEffect
+        val owner = profileId
+        val parent = parentMetaId
+        fun publishMarkers(markers: List<com.nuvio.app.features.player.skip.SkipInterval>) {
+            if (activeVideoId != vid || parentMetaId != parent || activeSeasonNumber != season ||
+                activeEpisodeNumber != episode || ProfileRepository.activeProfileId != owner ||
+                !playerSettingsUiState.skipIntroEnabled) return
+            apiSkipIntervals = markers
             recomputeMergedSkipIntervals()
+        }
+        if ((contentType ?: parentMetaType).equals("movie", ignoreCase = true)) {
+            val api = withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
+                SkipIntroRepository.getMovieSkipIntervals(skipImdbId ?: parent, vid)
+            } ?: return@LaunchedEffect
+            publishMarkers(api)
             return@LaunchedEffect
         }
         if (season == null || episode == null || vid == null) return@LaunchedEffect
-        // Skip intervals come from remote providers: pointless to look them up without a network.
-        if (isNetworkOffline()) return@LaunchedEffect
 
         launch {
             // Bounded so a slow provider never stalls the player.
             val intervals = withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
-                val imdbFromContent = parentMetaId.takeIf { it.startsWith("tt") }
-                    ?: (metaUiState.meta ?: playerMeta)
-                        ?.takeIf { it.id == parentMetaId }
-                        ?.imdbId
-                        ?.takeIf { it.startsWith("tt") }
+                val imdbFromContent = skipImdbId
                 when {
                     vid.startsWith("mal:") -> {
                         val malId = vid.removePrefix("mal:").substringBefore(':')
@@ -717,14 +724,14 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                         SkipIntroRepository.getSkipIntervalsForKitsu(kitsuId = kitsuId, episode = episode, imdbId = imdbFromContent, imdbSeason = season, imdbEpisode = episode)
                     }
                     else -> SkipIntroRepository.getSkipIntervals(
-                        imdbId = vid.substringBefore(':').takeIf { it.startsWith("tt") },
+                        imdbId = vid.substringBefore(':').takeIf { it.matches(Regex("tt[0-9]+")) } ?: skipImdbId,
                         season = season,
                         episode = episode,
+                        onIntroDb = ::publishMarkers,
                     )
                 }
             }
-            apiSkipIntervals = intervals ?: return@launch
-            recomputeMergedSkipIntervals()
+            publishMarkers(intervals ?: return@launch)
         }
     }
 

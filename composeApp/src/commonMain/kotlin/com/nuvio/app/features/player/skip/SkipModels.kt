@@ -41,9 +41,20 @@ data class IntroDbSegmentsResponse(
     @SerialName("post_credits") val postCredits: IntroDbSegment? = null,
 )
 
+internal fun IntroDbSegmentsResponse.episodeIntervals(
+    expectedId: String, expectedSeason: Int, expectedEpisode: Int,
+): List<SkipInterval> {
+    if ((imdbId != null && imdbId != expectedId) || (season != null && season != expectedSeason) ||
+        (episode != null && episode != expectedEpisode)) return emptyList()
+    val beginning = listOfNotNull(intro.intervalOrNull("intro"), recap.intervalOrNull("recap"))
+    return beginning + movieSkipIntervals().map {
+        if (it.type == "movie-credits") it.copy(type = "outro") else it
+    }
+}
+
 internal fun IntroDbSegmentsResponse.movieSkipIntervals(): List<SkipInterval> {
-    val credits = outro.movieIntervalOrNull("movie-credits")
-    val scene = postCredits.movieIntervalOrNull("post-credits")
+    val credits = outro.intervalOrNull("movie-credits")
+    val scene = postCredits.intervalOrNull("post-credits")
     // End-credit skipping must stop before the post-credits scene, even if data overlaps.
     val safeCredits = if (credits != null && scene != null &&
         scene.startTime < credits.endTime && scene.endTime > credits.startTime
@@ -53,7 +64,7 @@ internal fun IntroDbSegmentsResponse.movieSkipIntervals(): List<SkipInterval> {
     return listOfNotNull(safeCredits, scene)
 }
 
-private fun IntroDbSegment?.movieIntervalOrNull(type: String): SkipInterval? {
+private fun IntroDbSegment?.intervalOrNull(type: String): SkipInterval? {
     if (this == null) return null
     val start = startSec ?: startMs?.let { it / 1000.0 } ?: return null
     val end = endSec ?: endMs?.let { it / 1000.0 } ?: return null

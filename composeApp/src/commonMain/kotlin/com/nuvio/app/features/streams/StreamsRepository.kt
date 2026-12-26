@@ -114,7 +114,7 @@ object StreamsRepository {
         val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}::http=${httpConfiguration.revision}"
         val currentState = _uiState.value
         if (
-            origin == null && !forceRefresh &&
+            origin == null && type != "tv" && !forceRefresh &&
             activeRequestKey == requestKey &&
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
@@ -476,7 +476,7 @@ object StreamsRepository {
             StreamSearchSessions.search(
                 profileId = ProfileRepository.activeProfileId,
                 targets = searchTargets,
-                forceRefresh = origin != null || forceRefresh,
+                forceRefresh = forceRefresh,
             ).collect { completion ->
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {

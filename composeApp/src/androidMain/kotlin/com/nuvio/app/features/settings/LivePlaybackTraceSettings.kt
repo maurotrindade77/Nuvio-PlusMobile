@@ -67,10 +67,12 @@ internal fun LivePlaybackTraceSettings(isTablet: Boolean) {
                                 val closedBy = incident.closedBy?.let { stringResource(it.label()) }.orEmpty()
                                 Text(stringResource(Res.string.live_trace_duration, duration, closedBy))
                             }
-                            if (incident.resource != null) {
+                            incident.aheadMs?.let { Text(stringResource(Res.string.live_buffer_left, it)) }
+                            if (incident.kind == LiveTraceEvent.SegmentWait || incident.kind == LiveTraceEvent.LookupScheduled) {
+                                incident.detail?.let { Text("$it ms") }
+                            } else if (incident.resource != null) {
                                 val phase = if (incident.beforeFrame == true) Res.string.live_before_frame else Res.string.live_after_frame
                                 Text(stringResource(incident.resource.label()) + " · " + stringResource(phase))
-                                incident.aheadMs?.let { Text(stringResource(Res.string.live_buffer_left, it)) }
                                 incident.code?.let { Text("HTTP $it") }
                             } else if (incident.kind != LiveTraceEvent.ManifestReady && (incident.detail != null || incident.code != null)) {
                                 val unavailable = stringResource(Res.string.live_trace_unavailable)
@@ -125,10 +127,20 @@ private fun LiveTraceEvent.label() = when (this) {
     LiveTraceEvent.ConfirmSource -> Res.string.playback_trace_source_confirmed
     LiveTraceEvent.Recovery -> Res.string.playback_trace_recovery
     LiveTraceEvent.Closed -> Res.string.live_trace_closed
+    LiveTraceEvent.LookupScheduled -> Res.string.live_event_lookupscheduled
+    LiveTraceEvent.LookupStarted -> Res.string.live_event_lookupstarted
+    LiveTraceEvent.LookupReady -> Res.string.live_event_lookupready
+    LiveTraceEvent.LookupDiscarded -> Res.string.live_event_lookupdiscarded
+    LiveTraceEvent.LookupUsed -> Res.string.live_event_lookupused
+    LiveTraceEvent.LiveFallback -> Res.string.live_event_livefallback
+    LiveTraceEvent.SegmentWait -> Res.string.live_event_segmentwait
+    LiveTraceEvent.Handoff -> Res.string.live_event_handoff
+    LiveTraceEvent.LookupDeferred -> Res.string.live_event_lookupdeferred
     LiveTraceEvent.ManifestReload -> Res.string.live_event_manifestreload
     LiveTraceEvent.ManifestRenew -> Res.string.live_event_manifestrenew
     LiveTraceEvent.ManifestLimit -> Res.string.live_event_manifestlimit
     LiveTraceEvent.ManifestTimeout -> Res.string.live_event_manifesttimeout
+    LiveTraceEvent.StableProgress -> Res.string.live_event_stableprogress
     LiveTraceEvent.ManifestReady -> Res.string.live_event_manifestready
     LiveTraceEvent.ManifestUnavailable -> Res.string.live_event_manifestunavailable
 }

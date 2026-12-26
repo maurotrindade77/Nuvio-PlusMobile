@@ -16,18 +16,16 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-/**
- * Gives HLS media playlists the init segment from [HlsParameterSetInit] when their segments need
- * it. Playlists are read whole and handed on, rewritten or not. Everything else passes straight
- * through, including the `data:` init segment, which [upstream] must therefore be able to open
- * (a DefaultDataSource can).
- */
+/** Inspect normal segment reads for eligible VOD. Keep the bounded legacy check for ambiguous lists. */
 @OptIn(UnstableApi::class)
 internal class HlsParameterSetInitDataSource(
     private val upstream: DataSource,
-    private val createSegmentSource: () -> DataSource
+    private val createSegmentSource: () -> DataSource,
+    private val vod: VodParameterSets = VodParameterSets(),
 ) : DataSource {
 
+    private var segmentHead: ByteArray? = null
+    private var segmentOffset = 0
     private var playlist: ByteArray? = null
     private var playlistReadPosition = 0
 
@@ -38,14 +36,35 @@ internal class HlsParameterSetInitDataSource(
     override fun open(dataSpec: DataSpec): Long {
         playlist = null
         playlistReadPosition = 0
+        segmentHead = null
+        segmentOffset = 0
+        val segment = vod.resolve(dataSpec)
+        if (dataSpec.position != 0L) {
+            val init = segment?.resumePrefix() ?: return upstream.open(dataSpec)
+            val physical = (dataSpec.position - init.size).coerceAtLeast(0)
+            val length = upstream.open(dataSpec.buildUpon().setPosition(physical).build())
+            val extra = (init.size - dataSpec.position).coerceAtLeast(0).toInt()
+            if (extra > 0) {
+                segmentHead = init
+                segmentOffset = init.size - extra
+            }
+            return if (length < 0) length else length + extra
+        }
         val length = upstream.open(dataSpec)
-        if (dataSpec.position != 0L || !isPlaylist(dataSpec.uri, upstream.responseHeaders)) return length
+        if (segment != null) {
+            val bytes = segment.inspect(upstream::read) { first ->
+                resultWithin(CHECK_TIMEOUT_MS) { fetchSegmentHead(first) }
+            }
+            segmentHead = bytes
+            return if (length < 0) length else length + segment.prefixSize
+        }
+        if (!isPlaylist(dataSpec.uri, upstream.responseHeaders)) return length
 
         val body = readAll(upstream)
         val baseUri = (upstream.uri ?: dataSpec.uri).toString()
-        // Healthy streams pay for this check too, so a slow segment host must not hold up the start.
-        val rewritten = resultWithin(CHECK_TIMEOUT_MS) {
-            HlsParameterSetInit.withParameterSetInit(body.toString(Charsets.UTF_8), baseUri, ::fetchSegmentHead)
+        val text = body.toString(Charsets.UTF_8)
+        val rewritten = if (vod.register(baseUri, text)) null else resultWithin(CHECK_TIMEOUT_MS) {
+            HlsParameterSetInit.withParameterSetInit(text, baseUri, ::fetchSegmentHead)
         }
         if (rewritten != null) Log.i(TAG, "Added an SPS/PPS init segment")
         val served = rewritten?.toByteArray(Charsets.UTF_8) ?: body
@@ -54,8 +73,18 @@ internal class HlsParameterSetInitDataSource(
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        val data = playlist ?: return upstream.read(buffer, offset, length)
         if (length == 0) return 0
+        segmentHead?.let { bytes ->
+            val count = minOf(length, bytes.size - segmentOffset)
+            if (count > 0) {
+                bytes.copyInto(buffer, offset, segmentOffset, segmentOffset + count)
+                segmentOffset += count
+                if (segmentOffset == bytes.size) segmentHead = null
+                return count
+            }
+            segmentHead = null
+        }
+        val data = playlist ?: return upstream.read(buffer, offset, length)
         val remaining = data.size - playlistReadPosition
         if (remaining <= 0) return C.RESULT_END_OF_INPUT
         val count = minOf(length, remaining)
@@ -70,6 +99,7 @@ internal class HlsParameterSetInitDataSource(
 
     override fun close() {
         playlist = null
+        segmentHead = null
         upstream.close()
     }
 
@@ -101,8 +131,9 @@ internal class HlsParameterSetInitDataSource(
     }
 
     class Factory(private val upstreamFactory: DataSource.Factory) : DataSource.Factory {
+        private val vod = VodParameterSets()
         override fun createDataSource(): DataSource =
-            HlsParameterSetInitDataSource(upstreamFactory.createDataSource(), upstreamFactory::createDataSource)
+            HlsParameterSetInitDataSource(upstreamFactory.createDataSource(), upstreamFactory::createDataSource, vod)
     }
 
     private companion object {

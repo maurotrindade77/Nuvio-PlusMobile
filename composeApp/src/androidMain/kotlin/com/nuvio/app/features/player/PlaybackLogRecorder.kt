@@ -35,7 +35,8 @@ internal class PlaybackLogRecorder(
     private fun bytes() = received?.invoke()?.minus(baseline)?.coerceAtLeast(0)
     private fun now() = (clock() - origin).coerceAtLeast(0)
     private val totals = LogTotals()
-    private val progress = PlaybackClock()
+    private var progress = PlaybackClock()
+    private var lastOutput: PlayerPlaybackSnapshot? = null
     private val context = PlaybackContext()
     private val attempts = ArrayDeque<LogAttempt>()
     private var active: LogAttempt? = null
@@ -77,6 +78,8 @@ internal class PlaybackLogRecorder(
         }, protocol, at, AppDns.activeCloudflare, MobileUsage.currentTransport())
         if (attempts.size == 12) attempts.removeFirst()
         attempts.addLast(row)
+        progress = PlaybackClock()
+        lastOutput = null
         active = row
         checkpoint(true)
         return Attempt(row)
@@ -182,11 +185,30 @@ internal class PlaybackLogRecorder(
     }
 
     @Synchronized
+    fun switched(handoff: LiveHandoff, basis: SceneBasis, target: Long?, duration: Long?) {
+        val row = active ?: return
+        if (!valid() || row.transfer != null) return
+        val offset = (handoff.capturedAt - origin).coerceAtLeast(0)
+        row.transfer = LogSwitch(basis, offset, (now() - offset).coerceAtLeast(0), handoff.requestedMs,
+            target, if (duration != null && target != null) duration - target else null)
+        checkpoint(true)
+    }
+
+    @Synchronized
     override fun observe(snapshot: PlayerPlaybackSnapshot, generation: Any) {
         if (closed || !valid()) return
         val row = active ?: return
         val at = now()
-        totals.played += progress.advance(snapshot, generation, at)
+        val advanced = progress.advance(snapshot, generation, at)
+        totals.played += advanced
+        val transfer = row.transfer
+        val last = lastOutput
+        if (transfer != null && transfer.jointMs == null && last != null && advanced > 0) {
+            val audio = (last.renderedAudio >= 0 && snapshot.renderedAudio > last.renderedAudio) ||
+                (last.audioPtsMs != null && (snapshot.audioPtsMs ?: -1) > last.audioPtsMs)
+            if (audio) row.transfer = transfer.copy(jointMs = at - transfer.offset)
+        }
+        lastOutput = snapshot
         if (snapshot.isLive) kind = "LIVE"
         if (snapshot.isPlaying && !snapshot.isLoading) endWait(at)
         if (snapshot.videoWidth > 0 && snapshot.videoHeight > 0) {

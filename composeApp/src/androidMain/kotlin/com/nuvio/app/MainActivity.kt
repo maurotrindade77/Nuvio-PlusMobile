@@ -1,6 +1,11 @@
 package com.nuvio.app
 
 import android.content.Intent
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.nuvio.app.features.streams.LocalSourceTouchExploration
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import com.nuvio.app.features.settings.AndroidDnsSettings
@@ -170,9 +175,17 @@ open class MainActivity : AppCompatActivity() {
         handleIncomingAppIntent(intent)
 
         setContent {
-            CompositionLocalProvider(LocalNetworkSettingsContent provides { isTablet ->
-                AndroidDnsSettings(isTablet)
-            }) {
+            val accessibility = remember { getSystemService(AccessibilityManager::class.java) }
+            val exploration = remember { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
+            DisposableEffect(accessibility) {
+                val listener = AccessibilityManager.TouchExplorationStateChangeListener { exploration.value = it }
+                accessibility?.addTouchExplorationStateChangeListener(listener)
+                onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
+            }
+            CompositionLocalProvider(
+                LocalSourceTouchExploration provides exploration.value,
+                LocalNetworkSettingsContent provides { isTablet -> AndroidDnsSettings(isTablet) },
+            ) {
                 App()
             }
         }

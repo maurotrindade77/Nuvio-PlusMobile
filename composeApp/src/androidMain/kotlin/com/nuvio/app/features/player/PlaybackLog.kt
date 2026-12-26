@@ -23,6 +23,12 @@ internal data class LogFact(
 }
 
 @Serializable
+internal data class LogSwitch(
+    val basis: SceneBasis, val offset: Long, val decisionMs: Long, val requested: Long?,
+    val target: Long?, val margin: Long?, val jointMs: Long? = null,
+)
+
+@Serializable
 internal data class LogAttempt(
     val id: Int, val engine: String, val protocol: String, val start: Long,
     val cloudflare: Boolean, val transport: Int,
@@ -34,6 +40,7 @@ internal data class LogAttempt(
     var dropped: Int? = null, var mime: String? = null, var decoder: String? = null,
     var audio: Int? = null, var selectedAudio: Int? = null,
     var subtitles: Int? = null, var selectedSubtitles: Int? = null,
+    var transfer: LogSwitch? = null,
 )
 
 @Serializable

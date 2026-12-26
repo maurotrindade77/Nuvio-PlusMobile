@@ -2744,4 +2744,18 @@
     <string name="log_default">Posição padrão</string>
     <string name="log_rate">Média durante a sessão %1$s</string>
     <string name="log_estimate">Quadro de vídeo estimado</string>
+    <string name="live_scene_uncertain">Não foi possível confirmar a mesma cena.</string>
+    <string name="live_return_previous">Voltar à fonte anterior</string>
+    <string name="scene_segment">Segmento correspondente</string>
+    <string name="scene_ranges">Intervalos de bytes em comum</string>
+    <string name="scene_content">Conteúdo TS confirmado</string>
+    <string name="scene_previous">Par de segmentos anterior</string>
+    <string name="scene_manual">Atraso escolhido</string>
+    <string name="scene_window">Estimativa da janela</string>
+    <string name="scene_default">Sem confirmação · posição padrão</string>
+    <string name="scene_command">Posicionamento interrompido pelo usuário</string>
+    <string name="scene_engine">Motor de destino sem confirmação HLS</string>
+    <string name="scene_reason">Troca · %1$s · Decisão em %2$s</string>
+    <string name="scene_map">Original %1$s · Destino %2$s · Margem na janela %3$s</string>
+    <string name="scene_output">Após escolher · Primeiro quadro %1$s · Avanço de áudio e vídeo %2$s</string>
 </resources>

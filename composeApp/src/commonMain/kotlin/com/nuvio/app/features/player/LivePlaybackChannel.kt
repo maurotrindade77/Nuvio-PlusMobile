@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** The identity is local to a screen and survives confirmed source changes for the same channel. */
@@ -7,6 +10,22 @@ internal class LivePlaybackChannel(val profileId: Int, val usage: com.nuvio.app.
     val journal = com.nuvio.app.mobilePlayback?.startLog(profileId, usage)
     var capture: (() -> LiveHandoff?)? = null
     var pending: LiveHandoff? = null
+    private var option: LiveSourceReturn? = null
+    var notice by mutableStateOf<LiveSourceReturn?>(null)
+
+    fun beginSwitch(transfer: LiveHandoff?, previous: LiveSourceReturn?) {
+        notice = null
+        pending = transfer
+        option = previous
+    }
+
+    fun finishSwitch(transfer: LiveHandoff, verified: Boolean) {
+        if (pending !== transfer) return
+        pending = null
+        if (!verified) notice = option
+        option = null
+    }
+
     val traceId = kotlin.random.Random.nextLong().toULong().toString(16)
 }
 

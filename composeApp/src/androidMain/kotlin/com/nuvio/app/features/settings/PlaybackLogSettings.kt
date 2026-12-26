@@ -247,6 +247,23 @@ private fun LogAttemptDetails(row: LogAttempt) = with(row) {
             }
             Text("#$id · $engine · $protocol · $network", style = MaterialTheme.typography.titleMedium)
             Text("+$start ms · ${ms(elapsed)}")
+            transfer?.let { change ->
+                val reason = stringResource(when (change.basis) {
+                    SceneBasis.SEGMENT -> Res.string.scene_segment
+                    SceneBasis.RANGES -> Res.string.scene_ranges
+                    SceneBasis.CONTENT -> Res.string.scene_content
+                    SceneBasis.PREVIOUS_PAIR -> Res.string.scene_previous
+                    SceneBasis.MANUAL_DELAY -> Res.string.scene_manual
+                    SceneBasis.WINDOW_DELAY -> Res.string.scene_window
+                    SceneBasis.DEFAULT -> Res.string.scene_default
+                    SceneBasis.USER_COMMAND -> Res.string.scene_command
+                    SceneBasis.ENGINE -> Res.string.scene_engine
+                })
+                Text(stringResource(Res.string.scene_reason, reason, ms(change.decisionMs)))
+                Text(stringResource(Res.string.scene_map, ms(change.requested), ms(change.target), ms(change.margin)))
+                val frame = firstFrame?.let { start + it - change.offset }?.takeIf { it >= 0 }
+                Text(stringResource(Res.string.scene_output, ms(frame), ms(change.jointMs)))
+            }
             val dns = if (cloudflare) "Cloudflare" else stringResource(Res.string.dns_mode_system)
             Text(stringResource(Res.string.log_dns, dns, observed ?: "—", ms(lookupMs)))
             Text(stringResource(Res.string.log_frame, ms(firstFrame), seeks, waits))

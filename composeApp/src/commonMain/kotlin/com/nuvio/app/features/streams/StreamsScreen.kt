@@ -705,7 +705,8 @@ internal fun StreamList(
             group.copy(streams = streams.sortedBy { (it.sourceName?.takeIf(String::isNotBlank) ?: it.addonName).lowercase() })
         }
     }
-    val filteredGroups = rememberSourceOrder(listState, uiState.requestToken, uiState.selectedFilter, filter, matching)
+    val navigation = rememberSourceNavigation(uiState.requestToken, uiState.selectedFilter, filter)
+    val filteredGroups = rememberSourceOrder(listState, navigation, matching)
     val hasGroups = filteredGroups.isNotEmpty()
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
     val anyLoading = filteredGroups.any { it.isLoading }
@@ -732,7 +733,7 @@ internal fun StreamList(
     CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(navigation.list),
         contentPadding = PaddingValues(
             horizontal = 12.dp,
             vertical = 12.dp,
@@ -787,6 +788,7 @@ internal fun StreamList(
             else -> {
                 filteredGroups.forEachIndexed { groupIndex, group ->
                     streamSection(
+                        rowModifier = navigation.row,
                         sectionKey = streamSectionRenderKey(groupIndex = groupIndex, group = group),
                         group = group,
                         showHeader = uiState.selectedFilter == null,
@@ -818,6 +820,7 @@ internal fun StreamList(
 }
 
 private fun LazyListScope.streamSection(
+    rowModifier: Modifier,
     sectionKey: String,
     group: AddonStreamGroup,
     showHeader: Boolean,
@@ -876,6 +879,7 @@ private fun LazyListScope.streamSection(
                     !AppFeaturePolicy.p2pEnabled &&
                     !(debridEnabled && stream.isAddonDebridCandidate)
             StreamCard(
+                modifier = rowModifier,
                 stream = stream,
                 enabled = isSelectable || isUnsupportedTorrentStream,
                 appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,

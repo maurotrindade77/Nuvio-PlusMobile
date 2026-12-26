@@ -30,7 +30,7 @@ internal fun HlsMediaPlaylist.continuitySegments(): List<LiveSegment> {
     return result
 }
 
-internal fun ExoPlayer.captureHandoff(manual: Boolean): LiveHandoff? {
+internal fun ExoPlayer.captureHandoff(manual: Boolean, scenes: HlsSceneWindow? = null): LiveHandoff? {
     val playlist = livePlaylist() ?: return null
     val clips = playlist.continuitySegments()
     val pos = currentPosition
@@ -42,5 +42,37 @@ internal fun ExoPlayer.captureHandoff(manual: Boolean): LiveHandoff? {
     val default = timeline.getWindow(index, androidx.media3.common.Timeline.Window()).defaultPositionMs
     val following = default >= 0 && playlist.targetDurationUs > 0 && pos >= default - playlist.targetDurationUs / 1000
     return LiveHandoff(SystemClock.elapsedRealtime(), duration - pos, manual,
-        anchor, pos - (anchor?.start ?: pos), clips, following)
+        anchor, pos - (anchor?.start ?: pos), clips, following, scenes?.capture(playlist, pos))
+}
+
+internal enum class SceneBasis(val verified: Boolean = false) {
+    SEGMENT(true), RANGES(true), CONTENT(true), PREVIOUS_PAIR, MANUAL_DELAY, WINDOW_DELAY,
+    DEFAULT, USER_COMMAND(true), ENGINE,
+}
+
+internal data class SceneDecision(val basis: SceneBasis, val target: Long?)
+
+/** null means to recheck while opening, never to pause or request another load. */
+internal fun decideScene(
+    handoff: LiveHandoff, scenes: HlsSceneWindow, next: HlsMediaPlaylist,
+    defaultMs: Long, now: Long, lastChance: Boolean,
+): SceneDecision? {
+    if (!handoff.fresh(now)) return SceneDecision(SceneBasis.DEFAULT, null)
+    val segments = next.continuitySegments()
+    val duration = next.durationUs / 1000
+    handoff.exactPosition(segments, duration)?.let { return SceneDecision(SceneBasis.SEGMENT, it) }
+    val evidence = handoff.scene as? HlsSceneWindow.Evidence
+    if (evidence != null) {
+        scenes.verified(next)?.let {
+            return SceneDecision(if (evidence.ranges != null) SceneBasis.RANGES else SceneBasis.CONTENT, it)
+        }
+    }
+    val target = handoff.target(now, segments, duration, defaultMs, next.targetDurationUs / 1000)
+    if (target == null && !lastChance && evidence?.groups?.isNotEmpty() == true) return null
+    return SceneDecision(when {
+        target == null -> SceneBasis.DEFAULT
+        handoff.manual -> SceneBasis.MANUAL_DELAY
+        handoff.followingLive -> SceneBasis.PREVIOUS_PAIR
+        else -> SceneBasis.WINDOW_DELAY
+    }, target)
 }

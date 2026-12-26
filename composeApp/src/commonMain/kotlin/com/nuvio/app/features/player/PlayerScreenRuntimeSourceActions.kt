@@ -354,6 +354,7 @@ internal fun validReplacementTarget(url: String): Boolean {
 internal fun PlayerScreenRuntime.switchToSource(
     stream: StreamItem,
     saveForReuse: Boolean = true,
+    returning: Boolean = false,
 ) {
     // An engine link ends with its session, so it is never kept for reuse.
     val shownSources = PlayerStreamsRepository.sourceState.value.allStreams
@@ -400,7 +401,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     }
     val channel = switchingChannel
     val handoff = channel?.capture?.invoke()
-    channel?.pending = handoff
+    channel?.beginSwitch(handoff, if (handoff != null && !returning) returnOption(url) else null)
     val currentPositionMs = if (handoff != null) 0L else playbackSnapshot.positionMs.coerceAtLeast(0L)
     flushWatchProgress()
     stopActiveP2pStream()

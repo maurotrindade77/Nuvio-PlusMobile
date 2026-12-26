@@ -294,7 +294,8 @@ private fun ExoPlayerSurface(
         initialPositionRequestKey.orEmpty(),
     )
     val httpConfiguration = PlaybackHttpPolicy.state.collectAsState().value
-    val meter = LocalLivePlaybackChannel.current?.usage
+    val liveChannel = LocalLivePlaybackChannel.current
+    val meter = liveChannel?.usage
     val httpScope = remember(playerSourceKey, httpConfiguration, meter) {
         PlaybackHttpScope(httpConfiguration).apply { usage = meter }
     }
@@ -408,8 +409,9 @@ private fun ExoPlayerSurface(
             effectiveMimeType !in setOf(MimeTypes.APPLICATION_M3U8, MimeTypes.APPLICATION_MPD, MimeTypes.APPLICATION_SS)
         ) ProgressiveRangeCheck.forSource(sourceUrl) else null
     }
+    val scenes = remember(httpScope, liveChannel) { HlsSceneWindow() }
     val dataSourceFactory = remember(
-        context,
+        context, scenes,
         progressive,
         effectiveMimeType,
         httpScope,
@@ -467,7 +469,7 @@ private fun ExoPlayerSurface(
             )
         }
         SubtitleRoutingDataSourceFactory(
-            media = media,
+            media = if (liveChannel != null && !loopbackSource) scenes.wrap(media) else media,
             subtitles = subtitleDataSourceFactory(context, externalSubtitles, sourceUrl, httpScope),
         )
     }
@@ -635,6 +637,7 @@ private fun ExoPlayerSurface(
                 extractorsFactory = extractorsFactory,
                 renderersFactory = renderersFactory,
                 audioDelayUsProvider = audioDelayUs::get,
+                scenes = scenes,
             ).also { builtPlayer ->
                 builtPlayer.getAssHandlerCompat()?.applyAssFontScaleCompat(
                     playerSettings.assSubtitleStyle.assScale.toFloat(),
@@ -662,7 +665,7 @@ private fun ExoPlayerSurface(
 
             playerBuilder
                 .setRenderersFactory(renderersFactory)
-                .setMediaSourceFactory(AudioDelayMediaSourceFactory(mediaSourceFactory, audioDelayUs::get))
+                .setMediaSourceFactory(AudioDelayMediaSourceFactory(mediaSourceFactory, audioDelayUs::get, scenes))
                 .build()
         }
 
@@ -694,7 +697,6 @@ private fun ExoPlayerSurface(
         )
     }
 
-    val liveChannel = LocalLivePlaybackChannel.current
     val liveTrace = remember(exoPlayer, liveChannel) { LivePlaybackTrace.Handle(liveChannel) }
     val loads = remember(exoPlayer) { LiveLoadTracker() }
     val manifestActions = LocalLiveManifestActions.current
@@ -712,7 +714,7 @@ private fun ExoPlayerSurface(
 
     val handoff = remember(exoPlayer) { liveChannel?.pending }
     DisposableEffect(playlistRecovery) {
-        val capture = playlistRecovery::capture
+        val capture = { exoPlayer.captureHandoff(playlistRecovery.manual, scenes) }
         liveChannel?.capture = capture
         onDispose { if (liveChannel?.capture === capture) liveChannel.capture = null }
     }
@@ -1016,6 +1018,44 @@ private fun ExoPlayerSurface(
             latestOnError.value(runBlocking { getString(message) })
         }
 
+        // Keep an unverified transfer pending only while the first natural TS load is
+        // buffering. Never wait for a probe or jump after showing a frame to the user.
+        scenes.expect(handoff?.scene as? HlsSceneWindow.Evidence)
+        fun finishTransfer(basis: SceneBasis, target: Long? = null, duration: Long? = null) {
+            if (liveChannel == null || handoff == null || liveChannel.pending !== handoff) return
+            scenes.expect(null)
+            (liveChannel.journal as? PlaybackLogRecorder)?.switched(handoff, basis, target, duration)
+            liveChannel.finishSwitch(handoff, basis.verified)
+            liveTrace.event(LiveTraceEvent.Handoff, detail = if (target != null) 1 else 0)
+            if (target != null) {
+                retryAfter.userDelayed = handoff.manual
+                playlistRecovery.restore(target, handoff.manual)
+            }
+        }
+        fun align(lastChance: Boolean) {
+            if (liveChannel == null || handoff == null || liveChannel.pending !== handoff || !currentSession()) return
+            val now = SystemClock.elapsedRealtime()
+            val p = exoPlayer.livePlaylist()
+            if (p == null || !handoff.fresh(now) || loads.firstFrame || playlistRecovery.manual ||
+                exoPlayer.playerError != null || exoPlayer.currentTimeline.isEmpty) {
+                finishTransfer(SceneBasis.DEFAULT)
+                return
+            }
+            val defaultMs = exoPlayer.currentTimeline.getWindow(0, androidx.media3.common.Timeline.Window()).defaultPositionMs
+            val result = decideScene(handoff, scenes, p, defaultMs, now, lastChance) ?: return
+            val target = result.target?.takeIf { it in 0 until exoPlayer.duration }
+            finishTransfer(if (target == null) SceneBasis.DEFAULT else result.basis, target, p.durationUs / 1000)
+        }
+        if (handoff?.scene != null) {
+            val handler = android.os.Handler(exoPlayer.applicationLooper)
+            scenes.onMatch = {
+                handler.post {
+                    if (liveChannel?.capture != null && scenes.onMatch != null &&
+                        exoPlayer.playbackState == Player.STATE_BUFFERING) align(false)
+                }
+            }
+        }
+
         val listener = object : Player.Listener {
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 if (!currentSession() || timeline.isEmpty || reason != Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) return
@@ -1023,19 +1063,11 @@ private fun ExoPlayerSurface(
                 playlistRecovery.timelineChanged(playlist)
                 val defaultMs = timeline.getWindow(0, androidx.media3.common.Timeline.Window()).defaultPositionMs
                 retryAfter.updateWindow(playlist, defaultMs)
-                if (liveChannel == null || handoff == null || liveChannel.pending !== handoff) return
-                liveChannel.pending = null
-                if (playlist == null || loads.firstFrame || playlistRecovery.manual) return
-                val target = handoff.target(SystemClock.elapsedRealtime(), playlist.continuitySegments(),
-                    playlist.durationUs / 1000L, defaultMs, playlist.targetDurationUs / 1000L)
-                liveTrace.event(LiveTraceEvent.Handoff, detail = if (target == null) 0 else 1)
-                if (target != null && target in 0 until exoPlayer.duration) {
-                    retryAfter.userDelayed = handoff.manual
-                    playlistRecovery.restore(target, handoff.manual)
-                }
+                align(false)
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (currentSession()) finishTransfer(SceneBasis.DEFAULT)
                 if (!currentSession() || waitingForRenewal.value || endedRepair.value) return
                 val interval = error.findCause<MediaIntervalFailure>()
                 if (interval != null) {
@@ -1256,6 +1288,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) align(true)
                 val event = when (playbackState) {
                     Player.STATE_BUFFERING -> PlaybackTraceEvent.BUFFERING
                     Player.STATE_READY -> PlaybackTraceEvent.READY
@@ -1294,7 +1327,10 @@ private fun ExoPlayerSurface(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) {
-                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) retryAfter.userDelayed = true
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                        retryAfter.userDelayed = true
+                        finishTransfer(SceneBasis.USER_COMMAND)
+                    }
                     playlistRecovery.interrupt(manualDelay = retryAfter.userDelayed)
                     stallSession.resetStallTimer()
                 }
@@ -1322,6 +1358,7 @@ private fun ExoPlayerSurface(
                 reason: Int,
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    finishTransfer(SceneBasis.USER_COMMAND)
                     playlistRecovery.seek(newPosition.positionMs)
                     retryAfter.userDelayed = playlistRecovery.manual
                     liveRecovery.onSeek()
@@ -1334,6 +1371,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onRenderedFirstFrame() {
+                finishTransfer(SceneBasis.DEFAULT)
                 recordExoEvent(PlaybackTraceEvent.FIRST_FRAME)
                 loads.rendered()
                 liveTrace.event(LiveTraceEvent.FirstFrame)
@@ -1532,6 +1570,7 @@ private fun ExoPlayerSurface(
         onDispose {
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             PlayerPictureInPictureManager.registerTogglePlaybackCallback(null)
+            scenes.expect(null)
             playlistRecovery.discard()
             failureJob?.cancel()
             mimeProbeJob?.cancel()

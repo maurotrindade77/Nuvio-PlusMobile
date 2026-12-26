@@ -36,6 +36,7 @@ internal fun ExoPlayer.Builder.buildWithAssSupportCompat(
     extractorsFactory: ExtractorsFactory = DefaultExtractorsFactory(),
     renderersFactory: RenderersFactory = DefaultRenderersFactory(context),
     audioDelayUsProvider: () -> Long = { 0L },
+    scenes: HlsSceneWindow? = null,
 ): ExoPlayer {
     val assHandler = AssHandler()
     val assSubtitleParserFactory = CompatAssSubtitleParserFactory(assHandler)
@@ -54,7 +55,7 @@ internal fun ExoPlayer.Builder.buildWithAssSupportCompat(
     // NoSampleRenderer-based position fallback for tunneled playback.
     val assRenderersFactory = AssRenderersFactory(assHandler, renderersFactory)
     val player = this
-        .setMediaSourceFactory(AudioDelayMediaSourceFactory(mediaSourceFactory, audioDelayUsProvider))
+        .setMediaSourceFactory(AudioDelayMediaSourceFactory(mediaSourceFactory, audioDelayUsProvider, scenes))
         .setRenderersFactory(assRenderersFactory)
         .build()
 

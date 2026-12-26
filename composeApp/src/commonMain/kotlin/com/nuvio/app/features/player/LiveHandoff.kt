@@ -10,6 +10,8 @@ internal data class LiveSegment(
         (programTimeUs == null || other.programTimeUs == null || programTimeUs == other.programTimeUs)
 }
 
+internal interface LiveSceneEvidence
+
 internal class LiveHandoff(
     val capturedAt: Long,
     val lag: Long,
@@ -17,19 +19,27 @@ internal class LiveHandoff(
     private val anchor: LiveSegment?,
     private val within: Long,
     private val source: List<LiveSegment>,
-    private val followingLive: Boolean,
+    val followingLive: Boolean,
+    val scene: LiveSceneEvidence? = null,
 ) {
+    val requestedMs get() = anchor?.let { it.start + within }
+    fun fresh(now: Long) = now - capturedAt in 0L..12_000L
+    fun exactPosition(segments: List<LiveSegment>, duration: Long): Long? {
+        val old = anchor ?: return null
+        if (!old.whole || source.count { it.id == old.id } != 1) return null
+        val exact = segments.singleOrNull { it.id == old.id } ?: return null
+        if (!exact.whole || !exact.matches(old) || within !in 0 until exact.duration) return null
+        return (exact.start + within).takeIf { it in 0 until duration }
+    }
+
     private fun clear(clips: List<LiveSegment>) = clips.size in 3..256 &&
         clips.all { it.whole && it.duration in 1..60_000 && it.discontinuity == clips.first().discontinuity } &&
         clips.distinctBy { it.id }.size == clips.size &&
         clips.zipWithNext().all { (a, b) -> a.start + a.duration == b.start }
 
     fun target(now: Long, segments: List<LiveSegment>, duration: Long, defaultMs: Long, targetMs: Long): Long? {
-        if (now - capturedAt !in 0L..12_000L || duration < 2_000L) return null
-        val exact = anchor?.let { old -> segments.singleOrNull { it.matches(old) } }
-        if (exact != null && within in 0L until exact.duration) {
-            return (exact.start + within).takeIf { it in 0L until duration }
-        }
+        if (!fresh(now) || duration < 2_000L) return null
+        exactPosition(segments, duration)?.let { return it }
         val delayed = (duration - lag).takeIf { lag > 0 && it in 0L until duration }
         // A deliberate pause or seek wins over any estimate based on a previous pair.
         if (manual) return delayed

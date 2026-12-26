@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.interaction.DragInteraction
+import com.nuvio.app.features.streams.rememberSourceNavigation
 import com.nuvio.app.features.streams.rememberSourceOrder
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -68,9 +68,8 @@ internal fun PlayerStreamList(
     val (filter, setFilter) = rememberLocalStreamFilter(streamsUiState.requestToken)
     val visibleGroups = streamsUiState.filteredGroups
     val listState = rememberLazyListState()
-    val displayGroups = rememberSourceOrder(
-        listState, streamsUiState.requestToken, streamsUiState.selectedFilter, filter, streamsUiState.groups,
-    )
+    val navigation = rememberSourceNavigation(streamsUiState.requestToken, streamsUiState.selectedFilter, filter)
+    val displayGroups = rememberSourceOrder(listState, navigation, streamsUiState.groups)
     val all = remember(displayGroups) {
         displayGroups.flatMap { group -> group.streams.map { group.addonId to it } }
     }
@@ -83,13 +82,7 @@ internal fun PlayerStreamList(
                 filter.matches(stream.filterValues())
         }
     }
-    var userScrolledList by remember(streamsUiState.requestToken) { mutableStateOf(false) }
     var scrolledToCurrent by remember(streamsUiState.requestToken) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) userScrolledList = true
-        }
-    }
     // As on TV, picking another addon filter starts at the top of its results.
     var shownFilter by remember { mutableStateOf(streamsUiState.selectedFilter) }
     LaunchedEffect(streamsUiState.selectedFilter) {
@@ -132,7 +125,7 @@ internal fun PlayerStreamList(
             // The list opens on the stream playing now. Results keep arriving, so it may show up
             // after others; it is scrolled to then, unless the user has scrolled already.
             LaunchedEffect(currentStreamIndex) {
-                if (currentStreamIndex < 0 || scrolledToCurrent || userScrolledList) return@LaunchedEffect
+                if (currentStreamIndex < 0 || scrolledToCurrent || navigation.started) return@LaunchedEffect
                 scrolledToCurrent = true
                 listState.scrollToItem(currentStreamIndex + 1)
             }
@@ -141,7 +134,7 @@ internal fun PlayerStreamList(
             CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
             LazyColumn(
                 state = listState,
-                modifier = modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth().then(navigation.list),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = contentPadding,
             ) {
@@ -160,6 +153,7 @@ internal fun PlayerStreamList(
                 ) { _, index ->
                     val stream = all[index].second
                     StreamCard(
+                        modifier = navigation.row,
                         stream = stream,
                         enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
                         appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks &&

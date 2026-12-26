@@ -28,6 +28,7 @@ import androidx.media3.extractor.text.SubtitleParser
 internal class AudioDelayMediaSourceFactory(
     private val delegate: MediaSource.Factory,
     private val audioDelayUsProvider: () -> Long,
+    private val scenes: HlsSceneWindow? = null,
 ) : MediaSource.Factory {
 
     override fun setCmcdConfigurationFactory(
@@ -49,12 +50,13 @@ internal class AudioDelayMediaSourceFactory(
     override fun getSupportedTypes(): IntArray = delegate.supportedTypes
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource =
-        AudioDelayMediaSource(delegate.createMediaSource(mediaItem), audioDelayUsProvider)
+        AudioDelayMediaSource(delegate.createMediaSource(mediaItem), audioDelayUsProvider, scenes)
 }
 
 internal class AudioDelayMediaSource(
     mediaSource: MediaSource,
     private val audioDelayUsProvider: () -> Long,
+    private val scenes: HlsSceneWindow? = null,
 ) : WrappingMediaSource(mediaSource) {
 
     override fun createPeriod(
@@ -74,6 +76,8 @@ internal class AudioDelayMediaSource(
     }
 
     override fun onChildSourceInfoRefreshed(timeline: Timeline) {
+        // See the same timeline as the loader before the main-thread callback.
+        scenes?.timeline(timeline)
         refreshSourceInfo(timeline)
     }
 }

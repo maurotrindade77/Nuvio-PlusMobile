@@ -442,6 +442,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             modal = !dockPartyPanel,
             panelVisible = showPartyPanel && !isInPip,
         )
+        if (!isInPip) LiveSwitchMessage()
         RenderPlayerModals(displayedPositionMs = displayedPositionMs)
     }
 }

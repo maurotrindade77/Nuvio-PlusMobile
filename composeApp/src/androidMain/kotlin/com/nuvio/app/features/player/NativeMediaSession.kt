@@ -63,7 +63,12 @@ internal fun rememberNativeMediaSession(
     }
     val trace = remember(key) { PlaybackTraceHandle() }
     LaunchedEffect(key) {
+        // A Media3 playlist position is never valid as a seek in MPV.
         trace.start("libmpv", channel, url)
+        channel?.pending?.let {
+            (channel.journal as? PlaybackLogRecorder)?.switched(it, SceneBasis.ENGINE, null, null)
+            channel.finishSwitch(it, verified = false)
+        }
         val scope = PlaybackHttpScope(policy).apply { usage = channel?.usage }
         var bridge: MpvSessionTransport? = null
         var descriptor: android.os.ParcelFileDescriptor? = null

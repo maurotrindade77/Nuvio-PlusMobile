@@ -2769,4 +2769,18 @@
     <string name="log_default">Default position</string>
     <string name="log_rate">Average during session %1$s</string>
     <string name="log_estimate">Estimated video frame</string>
+    <string name="live_scene_uncertain">Could not confirm the same scene.</string>
+    <string name="live_return_previous">Previous source</string>
+    <string name="scene_segment">Matching segment</string>
+    <string name="scene_ranges">Common byte ranges</string>
+    <string name="scene_content">Matching TS content</string>
+    <string name="scene_previous">Previous segment pair</string>
+    <string name="scene_manual">Chosen delay</string>
+    <string name="scene_window">Window estimate</string>
+    <string name="scene_default">No confirmation · default position</string>
+    <string name="scene_command">User action interrupted the switch</string>
+    <string name="scene_engine">Destination engine without HLS confirmation</string>
+    <string name="scene_reason">Switch · %1$s · Decision in %2$s</string>
+    <string name="scene_map">Original %1$s · Target %2$s · Remaining window %3$s</string>
+    <string name="scene_output">After selection · First frame %1$s · Audio and video advancing %2$s</string>
 </resources>

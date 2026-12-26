@@ -698,11 +698,14 @@ internal fun StreamList(
     modifier: Modifier = Modifier,
 ) {
     val (filter, setFilter) = rememberLocalStreamFilter(uiState.requestToken)
-    val filteredGroups = remember(uiState.filteredGroups, filter) {
+    val listState = rememberLazyListState()
+    val matching = remember(uiState.filteredGroups, filter) {
         uiState.filteredGroups.map { group ->
-            group.copy(streams = group.streams.filter { filter.matches(it.filterValues()) })
+            val streams = group.streams.filter { filter.matches(it.filterValues()) }
+            group.copy(streams = streams.sortedBy { (it.sourceName?.takeIf(String::isNotBlank) ?: it.addonName).lowercase() })
         }
     }
+    val filteredGroups = rememberSourceOrder(listState, uiState.requestToken, uiState.selectedFilter, filter, matching)
     val hasGroups = filteredGroups.isNotEmpty()
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
     val anyLoading = filteredGroups.any { it.isLoading }
@@ -717,7 +720,6 @@ internal fun StreamList(
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
 
-    val listState = rememberLazyListState()
     // As on TV, picking another addon filter starts at the top of its results. Only a change of
     // filter does it, so the position kept when coming back from the player stays.
     var shownFilter by remember { mutableStateOf(uiState.selectedFilter) }
@@ -846,7 +848,7 @@ private fun LazyListScope.streamSection(
     val streamsBySource = group.streams.groupBy { stream ->
         stream.sourceName?.takeIf { it.isNotBlank() } ?: stream.addonName
     }
-    val sortedSources = streamsBySource.keys.sortedBy { it.lowercase() }
+    val sortedSources = streamsBySource.keys
     val showSourceHeaders = sortedSources.size > 1
 
     sortedSources.forEachIndexed { sourceIndex, sourceName ->

@@ -32,6 +32,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val FOREGROUND_PULL_DELAY_MS = 2500L
+private const val HOME_WATCH_DELAY_MS = 250L
+private const val WATCH_PULL_MIN_INTERVAL_MS = 10_000L
 private const val FOREGROUND_ACTIVITY_PULL_MIN_INTERVAL_MS = 2 * 60_000L
 private const val FULL_PULL_MIN_INTERVAL_MS = 10_000L
 private const val PERIODIC_NUVIO_SYNC_PULL_INTERVAL_MS = 15 * 60_000L
@@ -78,6 +80,12 @@ internal data class ProfilePullFreshness(
 ) {
     fun isRecent(profileId: Int, nowEpochMs: Long, minIntervalMs: Long): Boolean =
         this.profileId == profileId && nowEpochMs - completedAtEpochMs < minIntervalMs
+
+    fun watchWaitMs(profileId: Int, now: Long): Long {
+        val age = now - completedAtEpochMs
+        return if (this.profileId == profileId && age in 0 until WATCH_PULL_MIN_INTERVAL_MS)
+            WATCH_PULL_MIN_INTERVAL_MS - age else 0L
+    }
 
     fun recordIfSuccessful(
         profileId: Int,
@@ -279,6 +287,7 @@ object SyncManager {
     private var periodicNuvioSyncPullJob: Job? = null
     private var periodicNuvioSyncProfileId: Int? = null
     private var activityPullFreshness = ProfilePullFreshness()
+    private var watchPullFreshness = ProfilePullFreshness()
     private var fullPullFreshness = ProfilePullFreshness()
 
     private val profileSyncOperations = ProfileSyncOperations(
@@ -327,6 +336,7 @@ object SyncManager {
                 foregroundPullJob = null
                 foregroundPullProfileId = null
                 activityPullFreshness = ProfilePullFreshness()
+                watchPullFreshness = ProfilePullFreshness()
                 fullPullFreshness = ProfilePullFreshness()
             }
         }
@@ -381,6 +391,27 @@ object SyncManager {
         requestJob.start()
     }
 
+    // Owned by the visible Home screen. Never refresh add-ons or the library on this timer.
+    suspend fun refreshHomeProgress(profileId: Int, account: AuthState.Authenticated) {
+        if (account.isAnonymous) return
+        delay(HOME_WATCH_DELAY_MS)
+        fun waitMs() = synchronized(pullStateLock) {
+            watchPullFreshness.watchWaitMs(profileId, EpisodeReleaseDatePlatform.nowEpochMs())
+        }
+        delay(waitMs())
+        if (waitMs() != 0L || AuthRepository.state.value != account ||
+            ProfileRepository.activeProfileId != profileId) return
+        TrackingProviderRegistry.ensureLoaded()
+        TrackingSettingsRepository.ensureLoaded()
+        val source = effectiveWatchProgressSource(
+            requestedSource = TrackingSettingsRepository.uiState.value.watchProgressSource,
+            isProviderAuthenticated = TrackingProviderRegistry::isAuthenticated,
+        )
+        if (source == WatchProgressSource.NUVIO_SYNC) {
+            startActivityProfilePull(profileId, reason = "home", pullLibrary = false)
+        }
+    }
+
     private fun hasRecentActivityPull(profileId: Int): Boolean =
         synchronized(pullStateLock) {
             activityPullFreshness.isRecent(
@@ -427,6 +458,9 @@ object SyncManager {
                     profileId = profileId,
                     completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
                     result = syncResult,
+                )
+                watchPullFreshness = watchPullFreshness.recordIfSuccessful(
+                    profileId, EpisodeReleaseDatePlatform.nowEpochMs(), syncResult,
                 )
                 fullPullFreshness = fullPullFreshness.recordIfSuccessful(
                     profileId = profileId,
@@ -482,18 +516,30 @@ object SyncManager {
             if (currentAuthState !is AuthState.Authenticated || currentAuthState.isAnonymous) return@launch
             if (ProfileRepository.activeProfileId != profileId) return@launch
 
+            // Reserve before dispatch so a slow or failed response cannot create a retry burst.
+            val includeWatch = pullWatchActivity && synchronized(pullStateLock) {
+                val now = EpisodeReleaseDatePlatform.nowEpochMs()
+                if (watchPullFreshness.watchWaitMs(profileId, now) > 0L) false else {
+                    watchPullFreshness = ProfilePullFreshness(profileId, now)
+                    true
+                }
+            }
+            if (!includeWatch && !pullLibrary) return@launch
             log.i { "Activity sync started profile=$profileId reason=$reason" }
             val syncResult = runActivityProfileSync(
                 profileId = profileId,
                 pullLibrary = pullLibrary,
-                pullWatchActivity = pullWatchActivity,
+                pullWatchActivity = includeWatch,
                 operations = profileActivitySyncOperations,
                 onFailure = { step, error ->
                     log.e(error) { "Activity sync step failed profile=$profileId step=$step" }
                 },
             )
             synchronized(pullStateLock) {
-                activityPullFreshness = activityPullFreshness.recordIfSuccessful(
+                if (includeWatch) watchPullFreshness = watchPullFreshness.recordIfSuccessful(
+                    profileId, EpisodeReleaseDatePlatform.nowEpochMs(), syncResult,
+                )
+                if (pullLibrary) activityPullFreshness = activityPullFreshness.recordIfSuccessful(
                     profileId = profileId,
                     completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
                     result = syncResult,

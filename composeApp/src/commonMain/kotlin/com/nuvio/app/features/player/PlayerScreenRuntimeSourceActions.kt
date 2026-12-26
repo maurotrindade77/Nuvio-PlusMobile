@@ -651,6 +651,25 @@ internal fun PlayerScreenRuntime.openSourcesPanel() {
     controlsVisible = false
 }
 
+internal fun PlayerScreenRuntime.chooseNextEpisodeSources(videoId: String) {
+    val next = nextEpisodeInfo?.takeIf { it.hasAired && it.videoId == videoId } ?: return
+    if (partyBlocksControl() || videoId == activeVideoId) return
+    val episode = playerMetaVideos.singleOrNull {
+        it.id == videoId && it.season == next.season && it.episode == next.episode
+    } ?: return
+    manualNextEpisodeId = videoId
+    nextEpisodeCardDismissed = true
+    showNextEpisodeCard = false
+    cancelNextEpisodeAutoPlay()
+    cancelNextEpisodePreload()
+    openEpisodesPanel()
+    PlayerStreamsRepository.loadEpisodeStreams(
+        type = contentType ?: parentMetaType, parentMetaId = parentMetaId, videoId = episode.id,
+        season = episode.season, episode = episode.episode,
+    )
+    episodeStreamsPanelState = EpisodeStreamsPanelState(showStreams = true, selectedEpisode = episode)
+}
+
 internal fun PlayerScreenRuntime.openEpisodesPanel() {
     if (playerMetaVideos.isEmpty()) {
         scope.launch {

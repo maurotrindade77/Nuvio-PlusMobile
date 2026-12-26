@@ -58,6 +58,7 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_episode_title_format
 import nuvio.composeapp.generated.resources.detail_btn_play
+import nuvio.composeapp.generated.resources.compose_player_panel_sources
 import nuvio.composeapp.generated.resources.player_next_episode
 import nuvio.composeapp.generated.resources.player_next_episode_finding_source
 import nuvio.composeapp.generated.resources.player_next_episode_playing_via_countdown
@@ -76,6 +77,7 @@ fun NextEpisodeCard(
     onPlayNext: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onChooseSources: ((String) -> Unit)? = null,
 ) {
     if (nextEpisode == null) return
 
@@ -224,8 +226,21 @@ fun NextEpisodeCard(
                 }
             }
 
-            // Play badge
-            Row(
+            // The card retains its normal play action. The inner button only opens the picker.
+            if (isPlayable && onChooseSources != null) {
+                Text(
+                    text = stringResource(Res.string.compose_player_panel_sources),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .clip(shape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable(enabled = visible) { onChooseSources(nextEpisode.videoId) }
+                        .padding(horizontal = 9.dp, vertical = 14.dp),
+                )
+            } else Row(
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .clip(CircleShape)

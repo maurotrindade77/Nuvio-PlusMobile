@@ -1500,7 +1500,7 @@
     <string name="custom_theme_preview_accent">Your accent</string>
     <string name="player_next_episode">Next Episode</string>
     <string name="player_next_episode_finding_source">Finding source…</string>
-    <string name="player_next_episode_playing_via_countdown">Playing via %1$s in %2$ds…</string>
+    <string name="player_next_episode_playing_via_countdown">Source selected • %1$s in %2$ds…</string>
     <string name="player_next_episode_thumbnail">Next episode thumbnail</string>
     <string name="player_next_episode_unaired">Unaired</string>
     <string name="player_skip">Skip</string>
@@ -2715,4 +2715,9 @@
     <string name="live_after_frame">During playback</string>
     <string name="live_buffer_left">Buffer %1$d ms</string>
     <string name="live_audio_buffers">Rendered audio buffers · %1$d</string>
+    <string name="player_opening_stalled">Playback has not started. You can wait, retry or choose a source.</string>
+    <string name="player_clear_diagnostics">Clear diagnostics</string>
+    <string name="player_clear_scope">Remove live playback logs and recent attempts for this profile? Watch progress, settings and data usage are kept.</string>
+    <string name="player_clear_done">Diagnostics cleared for this profile.</string>
+    <string name="player_clear_failed">Could not complete the cleanup. Check the profile and try again.</string>
 </resources>

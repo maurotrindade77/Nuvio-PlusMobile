@@ -352,6 +352,10 @@ private fun ExoPlayerSurface(
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
     var playbackResumeGeneration by remember(playerSourceKey) { mutableStateOf(0) }
+    val openingAllowed = rememberUpdatedState(LocalOpeningAllowed.current)
+    val opening = remember(playerSourceKey, httpConfiguration.revision) {
+        OpeningMonitor(playerSettings.streamAutoPlayFallbackStartupTimeoutSeconds)
+    }
     val stallSession = remember(playerSourceKey) { PlaybackReopenSession(initialPositionMs) }
     val liveRecovery = remember(playerSourceKey) { Media3LiveRecovery() }
     val vodContinuity = remember(playerSourceKey) { VodPlaybackContinuity() }
@@ -397,8 +401,16 @@ private fun ExoPlayerSurface(
             }
     }
     val effectiveMimeType = resolvedMediaItem.localConfiguration?.mimeType
+    // Independent progressive reads only. Never reuse an old validator after changing items.
+    val progressive = remember(playerSourceKey, httpScope, effectiveMimeType, playerSettings.vodCacheEnabled) {
+        if (!playerSettings.vodCacheEnabled && !useYoutubeChunkedPlayback && sourceAudioUrl.isNullOrBlank() &&
+            !isLanPlaybackSource(sourceUrl) && !isLoopbackPlaybackSource(sourceUrl) &&
+            effectiveMimeType !in setOf(MimeTypes.APPLICATION_M3U8, MimeTypes.APPLICATION_MPD, MimeTypes.APPLICATION_SS)
+        ) ProgressiveRangeCheck.forSource(sourceUrl) else null
+    }
     val dataSourceFactory = remember(
         context,
+        progressive,
         effectiveMimeType,
         httpScope,
         sourceUrl,
@@ -419,6 +431,7 @@ private fun ExoPlayerSurface(
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = loopbackSource,
             adaptive = effectiveMimeType == MimeTypes.APPLICATION_M3U8 || effectiveMimeType == MimeTypes.APPLICATION_MPD,
+            progressive = progressive,
             sourceUrl = sourceUrl,
             eventListenerFactory = okhttp3.EventListener.Factory { playbackDiagnostics.trace.listener() },
             externalSubtitles = externalSubtitles,
@@ -714,9 +727,22 @@ private fun ExoPlayerSurface(
 
     DisposableEffect(liveTrace) { onDispose { liveTrace.detach() } }
 
+    fun supervisedVod() = liveChannel != null && (sourceUrl.startsWith("https://") || sourceUrl.startsWith("http://")) &&
+        !isLoopbackPlaybackSource(sourceUrl) && !isLanPlaybackSource(sourceUrl) && !useYoutubeChunkedPlayback &&
+        !exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
+        (exoPlayer.playbackState == Player.STATE_BUFFERING ||
+            exoPlayer.playbackState == Player.STATE_READY && exoPlayer.videoFormat != null)
+
     fun dispatchExoPlayerSnapshot() {
         if (!currentSession()) return
-        val snapshot = liveRecovery.snapshot(exoPlayer, exoPlayer.snapshot(), vodContinuity)
+        val raw = liveRecovery.snapshot(exoPlayer, exoPlayer.snapshot(), vodContinuity)
+        val snapshot = if (supervisedVod() && opening.action != OpeningMonitor.Action.Confirmed) {
+            raw.copy(
+                supervisingOpening = true,
+                openingStalled = opening.action == OpeningMonitor.Action.Ask || opening.action == OpeningMonitor.Action.Fallback,
+                openingFallback = opening.action == OpeningMonitor.Action.Fallback,
+            )
+        } else raw
         httpResume.configuration = httpConfiguration
         httpResume.positionMs = snapshot.positionMs
         httpResume.live = snapshot.isLive
@@ -765,6 +791,7 @@ private fun ExoPlayerSurface(
 
     LaunchedEffect(exoPlayer, resolvedMediaItem, initialPositionRequestKey, playbackResumeGeneration) {
         stallSession.resetStallTimer()
+        opening.interrupt()
         val mediaItem = attachedAddonSubtitleConfig?.let { config ->
             resolvedMediaItem.buildUpon().setSubtitleConfigurations(listOf(config)).build()
         } ?: resolvedMediaItem
@@ -994,12 +1021,13 @@ private fun ExoPlayerSurface(
                 if (!currentSession() || timeline.isEmpty || reason != Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) return
                 val playlist = exoPlayer.livePlaylist()
                 playlistRecovery.timelineChanged(playlist)
-                retryAfter.updateWindow(playlist, timeline.getWindow(0, androidx.media3.common.Timeline.Window()).defaultPositionMs)
+                val defaultMs = timeline.getWindow(0, androidx.media3.common.Timeline.Window()).defaultPositionMs
+                retryAfter.updateWindow(playlist, defaultMs)
                 if (liveChannel == null || handoff == null || liveChannel.pending !== handoff) return
                 liveChannel.pending = null
                 if (playlist == null || loads.firstFrame || playlistRecovery.manual) return
                 val target = handoff.target(SystemClock.elapsedRealtime(), playlist.continuitySegments(),
-                    playlist.durationUs / 1000L)
+                    playlist.durationUs / 1000L, defaultMs, playlist.targetDurationUs / 1000L)
                 liveTrace.event(LiveTraceEvent.Handoff, detail = if (target == null) 0 else 1)
                 if (target != null && target in 0 until exoPlayer.duration) {
                     retryAfter.userDelayed = handoff.manual
@@ -1009,6 +1037,21 @@ private fun ExoPlayerSurface(
 
             override fun onPlayerError(error: PlaybackException) {
                 if (!currentSession() || waitingForRenewal.value || endedRepair.value) return
+                val interval = error.findCause<MediaIntervalFailure>()
+                if (interval != null) {
+                    val position = exoPlayer.currentPosition
+                    if (loads.firstFrame && !exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
+                        exoPlayer.isCurrentMediaItemSeekable && position in 0 until exoPlayer.duration &&
+                        retryAfter.remainingMs() == 0L && AppDns.internetValidated.value &&
+                        exoPlayer.playWhenReady && openingAllowed.value() &&
+                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                        progressive?.restartAfterChange(interval.reason) == true
+                    ) {
+                        fallbackStartPositionMs = position
+                        reopenStalledSource("progressive representation changed")
+                    } else showTransportFailure(Res.string.player_error_media_resource)
+                    return
+                }
                 val http = error.findInvalidResponseCodeException()
                 if (http != null && (http.responseCode == 404 || http.responseCode == 410)) {
                     // Analytics may be delivered just after onPlayerError. Let the player finish
@@ -1284,6 +1327,7 @@ private fun ExoPlayerSurface(
                     liveRecovery.onSeek()
                     manifest.resetProgress()
                     vodContinuity.onSeek()
+                    opening.interrupt()
                     stallSession.onSeek()
                     recordExoEvent(PlaybackTraceEvent.SEEK)
                 }
@@ -1875,6 +1919,7 @@ private fun ExoPlayerSurface(
                 networkGeneration = currentNetwork
                 networkAvailable = available
                 stallSession.resetStallTimer()
+                opening.interrupt()
                 liveRecovery.resetWatchdog()
             }
             if (manifest.active && manifest.remainingMs == 0L && currentSession() &&
@@ -1889,6 +1934,25 @@ private fun ExoPlayerSurface(
                 exoPlayer.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
                 (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING) &&
                 retryAfter.remainingMs() == 0L
+            val monitorOpening = supervisedVod() && opening.action != OpeningMonitor.Action.Confirmed
+            if (monitorOpening && recoveryAllowed && networkAvailable && currentSession() && openingAllowed.value() &&
+                latestPlayWhenReady.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
+                val action = opening.sample(
+                    SystemClock.elapsedRealtime(), exoPlayer.playbackState == Player.STATE_READY,
+                    loads.firstFrame, exoPlayer.currentPosition, exoPlayer.bufferedPosition,
+                    exoPlayer.audioDecoderCounters?.renderedOutputBufferCount ?: 0,
+                    exoPlayer.videoDecoderCounters?.renderedOutputBufferCount ?: 0,
+                )
+                if (action == OpeningMonitor.Action.Reopen) {
+                    fallbackStartPositionMs = exoPlayer.currentPosition.takeIf { it > 0 } ?: initialPositionMs
+                    reopenStalledSource("remote video opening")
+                    delay(500L)
+                    continue
+                }
+            } else {
+                opening.interrupt()
+            }
             val stalledMpd = if (recoveryAllowed && effectiveMimeType == MimeTypes.APPLICATION_MPD &&
                 exoPlayer.playbackState == Player.STATE_BUFFERING && sourceAudioUrl.isNullOrBlank()
             ) loads.stalledMpd(SystemClock.elapsedRealtime(), exoPlayer.totalBufferedDuration) else null
@@ -1901,7 +1965,7 @@ private fun ExoPlayerSurface(
                 recordExoEvent(PlaybackTraceEvent.RECOVERY)
                 liveTrace.event(LiveTraceEvent.Recovery)
             }
-            if (monitorRemoteVod && !exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
+            if (!monitorOpening && monitorRemoteVod && !exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
                 stallSession.onProgressSample(
                     nowMs = SystemClock.elapsedRealtime(),
                     positionMs = exoPlayer.currentPosition,

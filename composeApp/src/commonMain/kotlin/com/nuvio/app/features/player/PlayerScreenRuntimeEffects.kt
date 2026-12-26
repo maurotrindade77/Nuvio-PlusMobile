@@ -173,7 +173,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         // falling back to the next source. It has an effect only where that fallback applies.
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
         delay(startupTimeoutSeconds * 1_000L)
-        if (!initialLoadCompleted && errorMessage == null && renewedManifest?.second?.active != true) {
+        if (!initialLoadCompleted && errorMessage == null && renewedManifest?.second?.active != true &&
+            !(playbackSnapshotKey == activePlaybackKey && playbackSnapshot.supervisingOpening)
+        ) {
             tryFallbackToNextSourceAfterError(
                 getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
             )
@@ -867,8 +869,11 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         } else null
     }
 
+    LaunchedEffect(activeVideoId, profileId) { manualNextEpisodeId = null }
+
     LaunchedEffect(playbackSnapshot.isEnded) {
         if (playbackSnapshot.isEnded && nextEpisodeCardDismissed &&
+            manualNextEpisodeId != nextEpisodeInfo?.videoId &&
             playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
             nextEpisodeInfo?.hasAired == true
         ) {
@@ -891,7 +896,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
         nextEpisodeCardDismissed,
     ) {
-        val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
+        val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed &&
+            manualNextEpisodeId != nextEpisodeInfo?.videoId && isAtNextEpisodeThreshold()
         if (nextEpisodeAutoPlayAutomatic &&
             (!shouldShow || !playerSettingsUiState.streamAutoPlayNextEpisodeEnabled)
         ) {

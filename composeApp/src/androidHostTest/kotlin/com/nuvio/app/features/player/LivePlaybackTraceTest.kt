@@ -78,4 +78,24 @@ class LivePlaybackTraceTest {
             LivePlaybackTrace.finish(channel)
         }
     }
+
+    @Test fun clearInvalidatesOldHandlesAndKeepsOtherKeys() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        LivePlaybackTrace.initialize(context)
+        val prefs = context.getSharedPreferences("live_playback_diagnostics", 0)
+        prefs.edit().putString("other", "retained").commit()
+        val channel = LivePlaybackChannel(ProfileRepository.activeProfileId)
+        val stale = LivePlaybackTrace.Handle(channel)
+        stale.snapshot(true, 1000, 3000, true, true, false, false, 10)
+        assertTrue(!LivePlaybackTrace.clearFor("wrong-profile"))
+        assertNotNull(LivePlaybackTrace.latest())
+        assertTrue(LivePlaybackTrace.clearFor(LivePlaybackTrace.profileToken()))
+        stale.snapshot(true, 2000, 3000, true, true, false, false, 20)
+        kotlin.test.assertNull(LivePlaybackTrace.latest())
+        assertEquals("retained", prefs.getString("other", null))
+        val fresh = LivePlaybackTrace.Handle(channel)
+        fresh.snapshot(true, 3000, 3000, true, true, false, false, 30)
+        assertNotNull(LivePlaybackTrace.latest())
+        LivePlaybackTrace.finish(channel)
+    }
 }

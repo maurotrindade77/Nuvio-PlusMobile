@@ -9,6 +9,8 @@ internal class LivePlaybackChannel(val profileId: Int, val usage: com.nuvio.app.
     val traceId = kotlin.random.Random.nextLong().toULong().toString(16)
 }
 
+internal val LocalOpeningAllowed = staticCompositionLocalOf<() -> Boolean> { { false } }
+
 internal val LocalLivePlaybackChannel = staticCompositionLocalOf<LivePlaybackChannel?> { null }
 
 internal expect fun finishLivePlaybackChannel(channel: LivePlaybackChannel)

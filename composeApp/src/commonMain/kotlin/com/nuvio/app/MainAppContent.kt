@@ -650,6 +650,22 @@ internal fun MainAppContent(
         }
     }
 
+    val watchHome = ownsAppRuntime && !isIos && selectedTab == AppScreenTab.Home &&
+        currentRoute is TabsRoute && networkCondition == NetworkCondition.Online
+    LaunchedEffect(watchHome, activeProfileIndex, authState) {
+        val account = authState as? AuthState.Authenticated ?: return@LaunchedEffect
+        val profile = activeProfileIndex ?: return@LaunchedEffect
+        if (!watchHome || account.isAnonymous) return@LaunchedEffect
+        AppForegroundMonitor.events().collectLatest { visibility ->
+            if (visibility == AppVisibility.Foreground) {
+                while (true) {
+                    SyncManager.refreshHomeProgress(profile, account)
+                    kotlinx.coroutines.delay(60_000L)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(authState, activeProfileIndex) {
         if (!ownsAppRuntime) return@LaunchedEffect
         val authenticatedState = authState as? AuthState.Authenticated

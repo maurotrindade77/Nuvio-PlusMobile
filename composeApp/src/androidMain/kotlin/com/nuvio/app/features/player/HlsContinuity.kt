@@ -23,7 +23,9 @@ internal fun HlsMediaPlaylist.continuitySegments(): List<LiveSegment> {
         val uri = UriUtil.resolve(baseUri, segment.url)
         val key = "$uri|${segment.byteRangeOffset}|${segment.byteRangeLength}"
         result += LiveSegment(key.encodeUtf8().sha256().hex(), segment.relativeStartTimeUs / 1000,
-            segment.durationUs / 1000, discontinuitySequence + segment.relativeDiscontinuitySequence)
+            segment.durationUs / 1000, discontinuitySequence + segment.relativeDiscontinuitySequence,
+            whole = segment.byteRangeLength == -1L && segment.parts.isEmpty() && segment.relativeDiscontinuitySequence == 0,
+            programTimeUs = if (hasProgramDateTime) startTimeUs + segment.relativeStartTimeUs else null)
     }
     return result
 }
@@ -34,8 +36,11 @@ internal fun ExoPlayer.captureHandoff(manual: Boolean): LiveHandoff? {
     val pos = currentPosition
     val i = clips.indexOfFirst { pos in it.start until it.start + it.duration }
     val anchor = clips.getOrNull(i)
-    val before = if (i >= 2 && clips[i-2].discontinuity == anchor?.discontinuity)
-        listOf(clips[i-2], clips[i-1]) else emptyList()
+    val timeline = currentTimeline
+    val index = currentMediaItemIndex
+    if (index !in 0 until timeline.windowCount || pos !in 0 until duration) return null
+    val default = timeline.getWindow(index, androidx.media3.common.Timeline.Window()).defaultPositionMs
+    val following = default >= 0 && playlist.targetDurationUs > 0 && pos >= default - playlist.targetDurationUs / 1000
     return LiveHandoff(SystemClock.elapsedRealtime(), duration - pos, manual,
-        anchor, pos - (anchor?.start ?: pos), before)
+        anchor, pos - (anchor?.start ?: pos), clips, following)
 }

@@ -26,4 +26,19 @@ class EpisodeMarkersTest {
         val invalid = reply.copy(intro = IntroDbSegment(startSec = -1.0, endSec = 0.1))
         assertTrue(invalid.episodeIntervals("tt123", 1, 2).none { it.type == "intro" })
     }
+
+    @Test fun unusableCreditsFallBackToUserThreshold() {
+        fun visible(start: Double, position: Long) = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
+            position, 2_400_000, listOf(SkipInterval(start, 2500.0, "outro", "fixture")),
+            NextEpisodeThresholdMode.PERCENTAGE, 98f, 1f,
+        )
+        for (start in listOf(2400.0, 2460.0, Double.NaN)) {
+            assertFalse(visible(start, 2_351_000))
+            assertTrue(visible(start, 2_352_000))
+        }
+        assertFalse(visible(2390.0, 2_352_000))
+        assertTrue(visible(2390.0, 2_390_000))
+        assertFalse(reply.matchesEpisode("tt123", 1, 3))
+        assertTrue(reply.matchesEpisode("tt123", 1, 2))
+    }
 }

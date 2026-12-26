@@ -34,7 +34,10 @@ object PlayerNextEpisodeRules {
         thresholdMinutesBeforeEnd: Float,
     ): Boolean {
         if (isShortPlaceholderDuration(durationMs)) return false
-        val outroSegments = skipIntervals.filter { it.type in OUTRO_SEGMENT_TYPES }
+        val outroSegments = skipIntervals.filter {
+            it.type in OUTRO_SEGMENT_TYPES && it.startTime.isFinite() && it.startTime >= 0 &&
+                (durationMs <= 0 || it.startTime * 1000.0 < durationMs)
+        }
 
         if (outroSegments.isNotEmpty()) {
             if (durationMs <= 0L) return false

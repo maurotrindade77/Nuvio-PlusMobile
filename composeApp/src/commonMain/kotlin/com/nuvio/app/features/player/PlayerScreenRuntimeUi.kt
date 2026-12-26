@@ -157,6 +157,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val liveWindowError = stringResource(Res.string.player_error_live_window)
     val liveInterruptedError = stringResource(Res.string.player_error_live_interrupted)
     val vodInterruptedError = stringResource(Res.string.player_error_vod_interrupted)
+    val openingError = stringResource(Res.string.player_opening_stalled)
     val retryAfterError = stringResource(Res.string.player_error_retry_after)
     val drmError = stringResource(Res.string.player_error_drm_terminal)
     val mediaResourceError = stringResource(Res.string.player_error_media_resource)
@@ -288,6 +289,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             }
             CompositionLocalProvider(
                 LocalLivePlaybackChannel provides liveChannel, LocalLiveManifestActions provides actions,
+                LocalOpeningAllowed provides {
+                    playbackKey == activePlaybackKey && !isScrubbingTimeline &&
+                        scrubbingPositionMs == null && PartyRepository.state.value.party == null &&
+                        activeTorrentInfoHash == null && !isPartyControlLocked
+                },
                 LocalSoftwareRecovery provides engineFailoverTriggered, LocalOwnedTorrent provides ownsTorrentRoute(),
             ) {
                 key(profileId, playbackKey) {
@@ -325,8 +331,17 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             }
                         },
                         onSnapshot = { snapshot ->
+                            val wasStalled = playbackSnapshotKey == playbackKey && playbackSnapshot.openingStalled
                             val wasInterrupted = playbackSnapshot.sourceInterrupted
                             if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
+                            if (snapshot.openingStalled && !wasStalled && errorMessage == null) {
+                                if (!snapshot.openingFallback || !tryFallbackToNextSourceAfterError(openingError)) {
+                                    errorMessage = openingError
+                                    controlsVisible = !playerControlsLocked
+                                }
+                            } else if (wasStalled && !snapshot.openingStalled && errorMessage == openingError) {
+                                errorMessage = null
+                            }
                             liveChannel.usage?.observe(snapshot, playbackKey)
                             credentialRenewal.observe(snapshot.positionMs, snapshot.isPlaying && !snapshot.isLoading)
                             if (snapshot.sourceInterrupted) {
@@ -704,6 +719,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         onPlayNextEpisode = {
             if (!partyBlocksControl()) playNextEpisode()
         },
+        onChooseNextSources = if (PartyRepository.state.value.party != null) null else { id -> chooseNextEpisodeSources(id) },
         onDismissNextEpisode = {
             cancelNextEpisodeAutoPlay()
             nextEpisodeCardDismissed = true
@@ -716,7 +732,7 @@ private fun BoxScope.RenderPlaybackOverlays(
                 engineAlternative = null
                 switchPlaybackEngine()
             },
-            onRetryLive = if (manifestErrorKey == activePlaybackKey || playerController?.failedOnMediaFormat == true) ({
+            onRetryLive = if (playbackSnapshot.openingStalled || manifestErrorKey == activePlaybackKey || playerController?.failedOnMediaFormat == true) ({
                 errorMessage = null
                 if (manifestErrorKey == activePlaybackKey) {
                     manifestErrorKey = null
@@ -729,7 +745,7 @@ private fun BoxScope.RenderPlaybackOverlays(
                 }
                 sourceRevision++
             }) else null,
-            onChangeLiveSource = if ((manifestErrorKey == activePlaybackKey || playerController?.failedOnMediaFormat == true) && activeVideoId != null) ({
+            onChangeLiveSource = if ((playbackSnapshot.openingStalled || manifestErrorKey == activePlaybackKey || playerController?.failedOnMediaFormat == true) && activeVideoId != null) ({
                 openSourcesPanel()
             }) else null,
             onDismissError = {

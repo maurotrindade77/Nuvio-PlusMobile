@@ -1,33 +1,54 @@
 package com.nuvio.app.features.player
 
-/** One-shot position evidence, never an absolute offset carried across unrelated playlists. */
-internal data class LiveSegment(val id: String, val start: Long, val duration: Long, val discontinuity: Int)
+/** Only local evidence from loaded playlists. Never carry the old window clock across providers. */
+internal data class LiveSegment(
+    val id: String, val start: Long, val duration: Long, val discontinuity: Int,
+    val whole: Boolean = true, val programTimeUs: Long? = null,
+) {
+    fun matches(other: LiveSegment) = id == other.id && duration == other.duration &&
+        discontinuity == other.discontinuity &&
+        (programTimeUs == null || other.programTimeUs == null || programTimeUs == other.programTimeUs)
+}
 
 internal class LiveHandoff(
     val capturedAt: Long,
     val lag: Long,
     val manual: Boolean,
-    val anchor: LiveSegment?,
-    val within: Long,
-    val previous: List<LiveSegment>,
+    private val anchor: LiveSegment?,
+    private val within: Long,
+    private val source: List<LiveSegment>,
+    private val followingLive: Boolean,
 ) {
-    fun target(now: Long, segments: List<LiveSegment>, duration: Long): Long? {
+    private fun clear(clips: List<LiveSegment>) = clips.size in 3..256 &&
+        clips.all { it.whole && it.duration in 1..60_000 && it.discontinuity == clips.first().discontinuity } &&
+        clips.distinctBy { it.id }.size == clips.size &&
+        clips.zipWithNext().all { (a, b) -> a.start + a.duration == b.start }
+
+    fun target(now: Long, segments: List<LiveSegment>, duration: Long, defaultMs: Long, targetMs: Long): Long? {
         if (now - capturedAt !in 0L..12_000L || duration < 2_000L) return null
-        fun LiveSegment.matches(other: LiveSegment) =
-            id == other.id && this.duration == other.duration && discontinuity == other.discontinuity
-        val exact = anchor?.let { source -> segments.singleOrNull { it.matches(source) } }
+        val exact = anchor?.let { old -> segments.singleOrNull { it.matches(old) } }
         if (exact != null && within in 0L until exact.duration) {
             return (exact.start + within).takeIf { it in 0L until duration }
         }
-        // A pair of preceding segments can identify a boundary across different cuts.
-        if (previous.size == 2 && anchor != null && segments.none { it.id == anchor.id }) {
-            val i = (2 until segments.size).singleOrNull { i ->
-                segments[i-2].matches(previous[0]) && segments[i-1].matches(previous[1]) &&
-                    segments[i].discontinuity == anchor.discontinuity &&
-                    segments[i-1].start + segments[i-1].duration == segments[i].start
-            }
-            if (i != null) return segments[i].start
+        val delayed = (duration - lag).takeIf { lag > 0 && it in 0L until duration }
+        // A deliberate pause or seek wins over any estimate based on a previous pair.
+        if (manual) return delayed
+        if (targetMs !in 1..60_000 || defaultMs !in 0 until duration || !clear(source) || !clear(segments)) return null
+        fun safe(start: Long) = duration - start >= 2 * targetMs + 1_500L
+        if (!followingLive) return delayed?.takeIf { it < defaultMs && safe(it) }
+        val index = source.indexOf(anchor ?: return null)
+        if (index < 2 || segments.any { it.id == anchor.id }) return null
+        val previous = source[index - 1]
+        val positions = segments.withIndex().associate { it.value.id to it.index }
+        val j = positions[previous.id] ?: return null
+        if (j < 1 || segments[j - 1].id != source[index - 2].id) return null
+        val boundary = segments[j].start
+        if (within + previous.duration > 9_000 || boundary <= defaultMs || !safe(boundary)) return null
+        for (old in source) {
+            val next = segments[positions[old.id] ?: continue]
+            if (!old.matches(next) || old.start - previous.start != next.start - boundary) return null
         }
-        return (duration - lag).takeIf { manual && lag > 0 && it in 0L until duration }
+        // The cut after this segment is unknown. Resume at the last proven start.
+        return boundary
     }
 }

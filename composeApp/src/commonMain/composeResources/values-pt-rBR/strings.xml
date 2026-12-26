@@ -1483,7 +1483,7 @@
     <string name="custom_theme_preview_accent">Seu destaque</string>
     <string name="player_next_episode">Próximo episódio</string>
     <string name="player_next_episode_finding_source">Buscando fonte…</string>
-    <string name="player_next_episode_playing_via_countdown">Reproduzindo via %1$s em %2$ds…</string>
+    <string name="player_next_episode_playing_via_countdown">Fonte selecionada • %1$s em %2$ds…</string>
     <string name="player_next_episode_thumbnail">Miniatura do próximo episódio</string>
     <string name="player_next_episode_unaired">Não exibido</string>
     <string name="player_skip">Pular</string>
@@ -2690,4 +2690,9 @@
     <string name="live_after_frame">Durante a transmissão</string>
     <string name="live_buffer_left">Buffer de %1$d ms</string>
     <string name="live_audio_buffers">Buffers de áudio reproduzidos · %1$d</string>
+    <string name="player_opening_stalled">A reprodução ainda não começou. Você pode aguardar, tentar novamente ou escolher uma fonte.</string>
+    <string name="player_clear_diagnostics">Limpar diagnósticos</string>
+    <string name="player_clear_scope">Apagar registros ao vivo e tentativas de reprodução deste perfil? O progresso, as configurações e o consumo de dados serão preservados.</string>
+    <string name="player_clear_done">Diagnósticos deste perfil apagados.</string>
+    <string name="player_clear_failed">Limpeza incompleta. Confira o perfil e tente novamente.</string>
 </resources>

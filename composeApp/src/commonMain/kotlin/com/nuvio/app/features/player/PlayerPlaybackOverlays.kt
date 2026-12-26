@@ -65,6 +65,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onChangeLiveSource: (() -> Unit)? = null,
     switchTarget: AndroidPlaybackEngine? = null,
     onSwitchEngine: () -> Unit = {},
+    onChooseNextSources: ((String) -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = playerControlsLocked && lockedOverlayVisible,
@@ -142,6 +143,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             autoPlayCountdownSec = nextEpisodeAutoPlayCountdown,
             blurred = blurUnwatchedEpisodes && nextEpisodeInfo?.isWatched == false,
             onPlayNext = onPlayNextEpisode,
+            onChooseSources = onChooseNextSources,
             onDismiss = onDismissNextEpisode,
             modifier = Modifier
                 .align(Alignment.BottomEnd)

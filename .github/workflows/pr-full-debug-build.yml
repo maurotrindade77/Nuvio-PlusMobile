@@ -280,12 +280,12 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '172'
+      ARM64_VERSION_CODE: '173'
       IMDB_RATINGS_API_BASE_URL: https://seriesgraph.com
       IMDB_TAPFRAME_API_BASE_URL: https://imdb.tapframe.space
-      ARM64_VERSION_NAME: 1.1.0-beta.14
-      TRIAL_PACKAGE: com.nuvio.plus.performance.beta14
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 14
+      ARM64_VERSION_NAME: 1.1.0-beta.15
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta15
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 15
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -352,6 +352,24 @@ jobs:
           run-id: 49201105745
           artifact-ids: 16714738523
           path: ${{ runner.temp }}/beta9
+
+      - name: Retrieve signed beta.14 for installation and playback comparison
+        if: env.SIDE_BY_SIDE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17891642222/zip" > beta14.zip; then
+              break
+            fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 5
+          done
+          echo '5cb578693d9cb6d443478cbcebcdf667627066ef6aa2330494ae8cd96eda0975  beta14.zip' | sha256sum -c -
+          unzip -q beta14.zip -d beta14
+          test -s beta14/nuvio-mobile-full-optimized-arm64-teste.apk
 
       - name: Retrieve signed beta.13 for coexistence
         if: env.SIDE_BY_SIDE == 'true'
@@ -781,7 +799,7 @@ jobs:
           architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
           echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
           if [[ "$ARM64_FULL" == true ]]; then
-            [[ "$ARM64_VERSION_CODE" -gt 171 && "$architectures" == arm64-v8a ]]
+            [[ "$ARM64_VERSION_CODE" -gt 172 && "$architectures" == arm64-v8a ]]
             grep -F "versionCode='$ARM64_VERSION_CODE' versionName='$ARM64_VERSION_NAME'" <<< "$badging"
             certificate=$("$tools/apksigner" verify --print-certs "$apk" |
               sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
@@ -965,7 +983,7 @@ jobs:
             if [ "$SIDE_BY_SIDE" = true ]; then VERIFY_REPEAT=true bash .github/scripts/verify-optimized-arm64-install.sh "$RUNNER_TEMP/$OPTIMIZED_APK.apk" "$RUNNER_TEMP/installed-reference/nuvio-mobile-full-optimized-arm64.apk" side; fi
             if [ "$ARM64_INTERNAL" = true ] || [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-playback-http-settings.py "$RUNNER_TEMP/arm64-http-settings"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-ui.py; fi
-            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.14::Incomplete UI scenarios"; fi
+            if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/beta12-scenarios.py || echo "::warning title=Beta.15::Incomplete UI scenarios"; fi
             if [ "$SIDE_BY_SIDE" = true ]; then bash .github/scripts/prepare-test-emulator-tls.sh; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/verify-live-manifest.py; fi
             if [ "$SIDE_BY_SIDE" = true ]; then python3 .github/scripts/compare-startup.py || echo "::warning title=Comparison::Incomplete performance measurements"; fi
@@ -1077,6 +1095,8 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
               print("Functional review", status, file=f)
           if status["failed"]:
+              for failure in status["failed"][:20]:
+                  print(f'::error title=ARM64 functional review::{failure}')
               raise SystemExit("Incomplete or failed checks in acceptance.json")
           PY
 

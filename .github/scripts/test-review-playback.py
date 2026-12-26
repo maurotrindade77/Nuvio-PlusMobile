@@ -132,3 +132,37 @@ for key,mutate,label in cases:
     assert any(label in name for name in failures), (label,failures[:4])
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
+
+# The actual ARM64 job uses the published beta.14 as its independent control.
+from startup_evidence import TRIAL
+
+def trial_bundle():
+    result = complete()
+    for key, lines in result.items():
+        result[key] = [line.replace(CONTROL12, TRIAL.revision)
+                       .replace(CONTROL_DIGEST, TRIAL.digest)
+                       .replace("com.nuvio.plus.performance.beta12", TRIAL.package(True))
+                       .replace("com.nuvio.plus.performance.beta13", TRIAL.package(False))
+                       .replace("Original beta.12", f"Original beta.{TRIAL.control}") for line in lines]
+    return result
+
+
+def review_trial(bundle):
+    signed = tools["signed"]
+    signed.__globals__["read"] = lambda key: "\n".join(bundle.get(key, []))
+    return signed(revision, "d"*64, TRIAL)
+
+
+assert not review_trial(trial_bundle())
+for key, wrong, reason in [
+    ("startup-samples.txt", TRIAL.package(False), "startup-samples"),
+    ("package-samples.txt", TRIAL.package(False), "package-samples"),
+    ("package-samples.txt", TRIAL.digest, "package-samples"),
+    ("package-samples.txt", revision, "package-samples"),
+    ("startup.jsonl", TRIAL.revision, "startup missing"),
+]:
+    example = trial_bundle()
+    example[key] = [line.replace(wrong, "invalid") for line in example[key]]
+    assert any(reason in failure for failure in review_trial(example))
+assert review_trial(complete())
+print("Current installation, control and 80 startup identities verified independently of archives")

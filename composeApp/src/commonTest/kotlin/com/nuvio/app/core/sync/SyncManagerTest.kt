@@ -9,6 +9,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SyncManagerTest {
+    @Test fun homeProgressWaitUsesOnlyCurrentProfileAndSurvivesClockChanges() {
+        val recent = ProfilePullFreshness(2, 60_000L)
+        assertEquals(9_750L, recent.watchWaitMs(2, 60_250L))
+        assertEquals(0L, recent.watchWaitMs(2, 70_000L))
+        assertEquals(0L, recent.watchWaitMs(3, 60_250L))
+        assertEquals(0L, recent.watchWaitMs(2, 59_000L))
+    }
+
 
     @Test
     fun `source prerequisites finish before source dependent pulls`() = runBlocking {

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.core.network.CloudflareDns
 import com.nuvio.app.core.network.DnsDiagnostic
+import com.nuvio.app.features.player.LivePlaybackTrace
 import com.nuvio.app.features.player.PlaybackAttemptTrace
 import com.nuvio.app.features.player.PlaybackTraceEvent
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -106,10 +107,12 @@ internal fun AndroidDnsSettings(
         )
         SettingsGroupDivider(isTablet = isTablet)
         LivePlaybackTraceSettings(isTablet)
+        SettingsGroupDivider(isTablet = isTablet)
+        ClearPlaybackDiagnostics(isTablet)
     }
     if (showPlaybackTrace) {
         val profile by ProfileRepository.state.collectAsStateWithLifecycle()
-        var recent by remember(profile.activeProfile) { mutableStateOf(PlaybackAttemptTrace.recent()) }
+        val recent by remember(profile.activeProfile) { mutableStateOf(PlaybackAttemptTrace.recent()) }
         val context = LocalContext.current
         AlertDialog(
             onDismissRequest = { showPlaybackTrace = false },
@@ -168,10 +171,7 @@ internal fun AndroidDnsSettings(
                         context.getSystemService(android.content.ClipboardManager::class.java)
                             .setPrimaryClip(android.content.ClipData.newPlainText("Nuvio", text))
                     }) { Text("Copiar detalhes") }
-                    TextButton(enabled = recent.isNotEmpty(), onClick = {
-                        PlaybackAttemptTrace.clear()
-                        recent = emptyList()
-                    }) { Text("Limpar histórico") }
+
                 }
             },
             confirmButton = {
@@ -296,4 +296,54 @@ private fun PlaybackTraceEvent.label() = when (this) {
     PlaybackTraceEvent.POSITION_ADVANCES -> Res.string.playback_trace_position_advances
     PlaybackTraceEvent.ERROR -> Res.string.playback_trace_error
     PlaybackTraceEvent.ENDED -> Res.string.playback_trace_ended
+}
+
+@Composable
+private fun ClearPlaybackDiagnostics(isTablet: Boolean) {
+    val profile by ProfileRepository.state.collectAsStateWithLifecycle()
+    val token = remember(profile.activeProfile) { LivePlaybackTrace.profileToken() }
+    val scope = rememberCoroutineScope()
+    var confirm by remember(token) { mutableStateOf(false) }
+    var busy by remember(token) { mutableStateOf(false) }
+    var success by remember(token) { mutableStateOf<Boolean?>(null) }
+    SettingsNavigationRow(
+        title = stringResource(Res.string.player_clear_diagnostics),
+        description = stringResource(when (success) {
+            true -> Res.string.player_clear_done
+            false -> Res.string.player_clear_failed
+            null -> Res.string.player_clear_scope
+        }),
+        isTablet = isTablet,
+        onClick = { if (!busy) confirm = true },
+    )
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(stringResource(Res.string.player_clear_diagnostics)) },
+        text = { Text(stringResource(Res.string.player_clear_scope)) },
+        dismissButton = {
+            TextButton(onClick = { confirm = false }) { Text(stringResource(Res.string.action_close)) }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                if (!busy) {
+                    confirm = false
+                    busy = true
+                    success = null
+                    scope.launch {
+                        try {
+                            success = withContext(Dispatchers.IO) {
+                                LivePlaybackTrace.clearFor(token) && PlaybackAttemptTrace.clearFor(token)
+                            }
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            success = false
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            }) { Text(stringResource(Res.string.player_clear_diagnostics)) }
+        },
+    )
 }

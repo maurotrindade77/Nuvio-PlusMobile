@@ -138,10 +138,7 @@ object AddonEventDispatcher {
     private suspend fun send(delivery: AddonDelivery) {
         try {
             withTimeout(EVENT_TIMEOUT_MS) {
-                httpGetTextWithHeaders(
-                    url = delivery.url,
-                    headers = mapOf("Cache-Control" to "no-cache"),
-                )
+                sendAddonEvent(delivery.url)
             }
         } catch (error: TimeoutCancellationException) {
             log.w(error) { "${delivery.addonId} ${delivery.resource} event timed out" }
@@ -151,6 +148,12 @@ object AddonEventDispatcher {
             log.w(error) { "${delivery.addonId} ${delivery.resource} event failed" }
         }
     }
+}
+
+// Events are ordered side effects. Respect origin cooldowns without joining identical reads
+// or replaying a stale action when a cooldown expires.
+internal suspend fun sendAddonEvent(url: String) {
+    readInstalledAddon(url, forceRefresh = true)
 }
 
 internal fun libraryVideoIdChunks(videoIds: Collection<String>): List<List<String>> =

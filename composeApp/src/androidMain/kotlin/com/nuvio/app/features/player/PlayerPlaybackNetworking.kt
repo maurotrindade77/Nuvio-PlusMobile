@@ -70,6 +70,7 @@ internal object PlayerPlaybackNetworking {
         httpScope: PlaybackHttpScope? = null,
         scopeInitialHeaders: Boolean = true,
         adaptive: Boolean = false,
+        progressive: ProgressiveRangeCheck? = null,
     ): DataSource.Factory {
         val requestHeaders = sanitizeHeaders(defaultHeaders)
         val origin = sourceUrl?.toHttpUrlOrNull()
@@ -78,6 +79,7 @@ internal object PlayerPlaybackNetworking {
             .eventListenerFactory(eventListenerFactory)
             .apply { measureRemoteBody(httpScope) }
             .apply {
+                progressive?.let { interceptors().add(0, it) }
                 if (origin != null) interceptors().add(0, MediaSourceOrigin(origin, scopeInitialHeaders, adaptive))
                 applyPlaybackScope(httpScope)
             }

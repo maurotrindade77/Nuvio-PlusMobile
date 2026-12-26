@@ -64,4 +64,29 @@ class AddonLoadComparisonTest {
 
     @Test fun streamLimitsAllApiResources() = compare(429, "stream/tv/one")
     @Test fun catalogLimitsStreamsToo() = compare(503, "catalog/tv/news")
+
+    @Test fun eventAndApiShareCooldownInBothDirections() = runBlocking {
+        for (code in listOf(429, 503)) {
+            MockWebServer().use { shared ->
+                MockWebServer().use { independent ->
+                    shared.start()
+                    independent.start()
+                    shared.enqueue(MockResponse().setResponseCode(code).setHeader("Retry-After", "60"))
+                    repeat(3) { shared.enqueue(MockResponse().setBody("{}")) }
+                    fun event(server: MockWebServer) = server.url("/player/tv/a.json").toString()
+                    if (code == 429) assertFails { read(shared, "stream/tv/a") }
+                    else assertFails { sendAddonEvent(event(shared)) }
+                    assertFails { sendAddonEvent(event(shared)) }
+                    assertFails { read(shared, "meta/tv/a") }
+                    assertEquals(1, shared.requestCount)
+                    repeat(2) {
+                        independent.enqueue(MockResponse().setBody("{}"))
+                        sendAddonEvent(event(independent))
+                    }
+                    assertEquals(2, independent.requestCount)
+                    assertEquals("no-cache", independent.takeRequest().getHeader("Cache-Control"))
+                }
+            }
+        }
+    }
 }

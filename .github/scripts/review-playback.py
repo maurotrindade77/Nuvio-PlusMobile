@@ -4,7 +4,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from startup_evidence import BASE, verified_labels, CONTROL12
+from startup_evidence import BASE, verified_labels, CONTROL12, TRIAL
 import proof13
 
 
@@ -19,8 +19,9 @@ RECOVERY = {"screenLocal","screenRemote","screenRedirect","screenTorrent",
             "tierLocal","tierRemote","tierRedirect","tierTorrent","tierSaved","tierEac3"}
 
 
-def startup(rows, revision):
+def startup(rows, revision, pair=None):
     base = CONTROL12 if revision != CONTROL12 and any(row.get("revision")==CONTROL12 for row in rows) else BASE
+    if pair: base = pair.revision
     expected = {(sha, mode, n) for sha in (base, revision) for mode in ("cold", "warm") for n in range(1,21)}
     failed = []
     for row in rows:
@@ -68,13 +69,13 @@ def matrix(lines):
     return failed
 
 
-def signed(revision, digest=None):
+def signed(revision, digest=None, pair=None):
     failures = []
     raw = read("startup.jsonl")
     try:
         rows = verified_labels([json.loads(line) for line in raw.splitlines()], read("startup-samples.txt").splitlines())
-        failures.extend(startup(rows, revision))
-        failures.extend(proof13.trace(rows,read("startup-samples.txt").splitlines(),revision))
+        failures.extend(startup(rows, revision, pair))
+        failures.extend(proof13.trace(rows,read("startup-samples.txt").splitlines(),revision,pair))
     except (ValueError, TypeError, AttributeError, KeyError):
         failures.append("invalid startup report")
     codecs = read("codec-results.txt").splitlines()
@@ -124,7 +125,12 @@ def signed(revision, digest=None):
         failures.append("functional failure")
     try:
         current = revision != CONTROL12 and any(CONTROL12 in line for line in raw.splitlines())
-        if current: failures.extend(proof13.installed(read,revision,digest))
+        if pair is not None:
+            current = True
+            if not digest: failures.append("missing candidate APK")
+            failures.extend(proof13.installed(read, revision, digest, pair))
+        elif current:
+            failures.extend(proof13.installed(read,revision,digest))
         failures.extend(proof13.validate(read,RECOVERY,current))
     except (ValueError, IndexError, KeyError, TypeError):
         failures.append("malformed raw evidence")
@@ -145,7 +151,7 @@ def review():
     import hashlib
     digest = hashlib.sha256(apk.read_bytes()).hexdigest() if apk.is_file() else None
     failures = matrix(read("matrix-results").splitlines()) if mode == "mpv" else signed(
-        sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"], digest
+        sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"], digest, TRIAL if mode == "arm64" else None
     )
     if mode == "arm64":
         Path("acceptance.json").write_text(json.dumps({"failed":failures,

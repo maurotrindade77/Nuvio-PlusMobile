@@ -1,7 +1,7 @@
 """Cross-check the raw files in an ARM64 measurement bundle. No trusted PASS prefix."""
 import re
 import math
-from startup_evidence import BASE, CONTROL12
+from startup_evidence import BASE, CONTROL12, Comparison
 
 TRANSFERS = ("roundHls","roundDash","roundLive","roundProgressive","roundIncident","roundLate")
 
@@ -19,10 +19,10 @@ def numeric(row, key, minimum=0):
         return False
 
 
-def trace(rows, raw, revision):
+def trace(rows, raw, revision, pair=None):
     failed = []
     current = any(row.get("revision") == CONTROL12 for row in rows) and revision != CONTROL12
-    reference = CONTROL12 if current else BASE
+    reference = pair.revision if pair else CONTROL12 if current else BASE
     lower = 12 if current else 11
     if len(rows) != 80 or len(raw) != 80:
         failed.append("startup-samples count")
@@ -41,7 +41,7 @@ def trace(rows, raw, revision):
         if index >= len(raw):
             continue
         data = raw[index].split()
-        expected = [f"com.nuvio.plus.performance.beta{lower if control else lower+1}",
+        expected = [pair.package(control) if pair else f"com.nuvio.plus.performance.beta{lower if control else lower+1}",
                     str(cycle),str(mode=="cold"),str(row.get("ms")),str(row.get("cpu"))]
         if len(data) != 8 or data[:5] != expected or not all(v.isdecimal() and int(v)>0 for v in data[5:]):
             failed.append("startup-samples " + name)
@@ -153,19 +153,19 @@ def validate(read, recovery, require_ass):
 CONTROL_DIGEST = "5c228b7f3a09025e3121587a331f2470c6b8dca2e4a155a5bf57243a4addbe54"
 
 
-def installed(read, revision, expected_digest=None):
+def installed(read, revision, expected_digest=None, pair=Comparison(12, 13, CONTROL12, CONTROL_DIGEST)):
     failures=[]
     identities = [row.split() for row in read("package-samples.txt").splitlines()]
-    if (len(identities)!=2 or identities[0]!=["com.nuvio.plus.performance.beta12",CONTROL_DIGEST,CONTROL12]
-            or len(identities[1])!=3 or identities[1][0]!="com.nuvio.plus.performance.beta13"
-            or not re.fullmatch("[0-9a-f]{64}",identities[1][1]) or identities[1][1]==CONTROL_DIGEST
+    if (len(identities)!=2 or identities[0]!=[pair.package(True),pair.digest,pair.revision]
+            or len(identities[1])!=3 or identities[1][0]!=pair.package(False)
+            or not re.fullmatch("[0-9a-f]{64}",identities[1][1]) or identities[1][1]==pair.digest
             or expected_digest and identities[1][1]!=expected_digest or identities[1][2]!=revision):
         failures.append("package-samples identity")
     historical = read("codec-reference-results.txt").splitlines()
     for route in ("file-main10","range-main10"):
-        group = [line for line in historical if f"Original beta.12 {route}::" in line]
+        group = [line for line in historical if f"Original beta.{pair.control} {route}::" in line]
         if len(group)!=1 or not re.fullmatch(
             rf"(FAIL {route} error at \d+ Media3 400[1345] .*H150.*|PASS {route} seek=\d+ end=\d+ frames=[1-9]\d* audio=[1-9]\d* .*)",
             group[0].rsplit("::",1)[-1]):
-            failures.append("control beta.12 "+route)
+            failures.append(f"control beta.{pair.control} "+route)
     return failures

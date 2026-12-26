@@ -17,6 +17,7 @@ internal object PlatformPlaybackDataSourceFactory {
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
         httpScope: PlaybackHttpScope? = null,
         adaptive: Boolean = false,
+        progressive: ProgressiveRangeCheck? = null,
     ): DataSource.Factory {
         val networkFactory: DataSource.Factory = if (useYoutubeChunkedPlayback) {
             YoutubeChunkedDataSourceFactory(
@@ -33,6 +34,7 @@ internal object PlatformPlaybackDataSourceFactory {
                 eventListenerFactory,
                 httpScope,
                 adaptive = adaptive,
+                progressive = progressive,
             )
         }
         val subtitleHeaderFactory = SubtitleRequestHeaderDataSourceFactory(

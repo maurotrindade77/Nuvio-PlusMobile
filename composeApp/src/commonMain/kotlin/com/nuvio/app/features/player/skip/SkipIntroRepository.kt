@@ -50,7 +50,7 @@ object SkipIntroRepository {
         cache[cacheKey]?.let { return@coroutineScope it }
 
         val introDbDeferred = async {
-            if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode).also {
+            if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode)?.also {
                 if (it.isNotEmpty()) onIntroDb(it)
             } else emptyList()
         }
@@ -75,11 +75,12 @@ object SkipIntroRepository {
             if (anilistId != null) fetchFromAnimeSkip(anilistId, animeEpisode, season = null) else emptyList()
         }
 
+        val introDb = introDbDeferred.await()
         return@coroutineScope mergeByPriority(
-            introDbDeferred.await(),
+            introDb.orEmpty(),
             aniSkipDeferred.await(),
             animeSkipDeferred.await(),
-        ).also { cache[cacheKey] = it }
+        ).also { if (introDb != null) cache[cacheKey] = it }
     }
 
     suspend fun getSkipIntervalsForMal(
@@ -114,7 +115,7 @@ object SkipIntroRepository {
             if (anilistId != null) fetchFromAnimeSkip(anilistId, episode, season = null) else emptyList()
         }
 
-        var introDb = emptyList<SkipInterval>()
+        var introDb: List<SkipInterval>? = emptyList()
         if (resolvedImdbId != null && introDbConfigured) {
             val tvdb = tvdbDeferred.await()
             val introDbSeason = imdbSeason ?: tvdb?.first
@@ -124,8 +125,8 @@ object SkipIntroRepository {
             }
         }
 
-        return@coroutineScope mergeByPriority(introDb, aniSkipDeferred.await(), animeSkipDeferred.await())
-            .also { cache[cacheKey] = it }
+        return@coroutineScope mergeByPriority(introDb.orEmpty(), aniSkipDeferred.await(), animeSkipDeferred.await())
+            .also { if (introDb != null) cache[cacheKey] = it }
     }
 
     suspend fun getSkipIntervalsForKitsu(
@@ -163,7 +164,7 @@ object SkipIntroRepository {
             if (anilistId != null) fetchFromAnimeSkip(anilistId, episode, season = null) else emptyList()
         }
 
-        var introDb = emptyList<SkipInterval>()
+        var introDb: List<SkipInterval>? = emptyList()
         if (resolvedImdbId != null && introDbConfigured) {
             val tvdb = tvdbDeferred.await()
             val introDbSeason = imdbSeason ?: tvdb?.first
@@ -173,8 +174,8 @@ object SkipIntroRepository {
             }
         }
 
-        return@coroutineScope mergeByPriority(introDb, aniSkipDeferred.await(), animeSkipDeferred.await())
-            .also { cache[cacheKey] = it }
+        return@coroutineScope mergeByPriority(introDb.orEmpty(), aniSkipDeferred.await(), animeSkipDeferred.await())
+            .also { if (introDb != null) cache[cacheKey] = it }
     }
 
     private fun mergeByPriority(vararg providerResults: List<SkipInterval>): List<SkipInterval> {
@@ -188,11 +189,13 @@ object SkipIntroRepository {
         return chosen.values.toList()
     }
 
-    private suspend fun fetchFromIntroDb(imdbId: String, season: Int, episode: Int): List<SkipInterval> {
+    // null means inconclusive. Only a successful, matching answer may cache missing markers.
+    private suspend fun fetchFromIntroDb(imdbId: String, season: Int, episode: Int): List<SkipInterval>? {
         if (!imdbId.matches(Regex("tt[0-9]+"))) return emptyList()
         val data = withTimeoutOrNull(8_000L) {
             SkipIntroApi.getIntroDbSegments(imdbId, season, episode)
-        } ?: return emptyList()
+        } ?: return null
+        if (!data.matchesEpisode(imdbId, season, episode)) return null
         return data.episodeIntervals(imdbId, season, episode)
     }
 

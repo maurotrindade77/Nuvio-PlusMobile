@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.interaction.DragInteraction
+import com.nuvio.app.features.streams.rememberSourceOrder
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,8 +67,12 @@ internal fun PlayerStreamList(
     }.collectAsStateWithLifecycle()
     val (filter, setFilter) = rememberLocalStreamFilter(streamsUiState.requestToken)
     val visibleGroups = streamsUiState.filteredGroups
-    val all = remember(streamsUiState.groups) {
-        streamsUiState.groups.flatMap { group -> group.streams.map { group.addonId to it } }
+    val listState = rememberLazyListState()
+    val displayGroups = rememberSourceOrder(
+        listState, streamsUiState.requestToken, streamsUiState.selectedFilter, filter, streamsUiState.groups,
+    )
+    val all = remember(displayGroups) {
+        displayGroups.flatMap { group -> group.streams.map { group.addonId to it } }
     }
     val stableKeys = remember(all) { all.map { it.second }.stablePlayerKeys() }
     val activeIndex = remember(all, currentStream) { all.map { it.second }.currentPlayerStreamIndex(currentStream) }
@@ -78,7 +83,6 @@ internal fun PlayerStreamList(
                 filter.matches(stream.filterValues())
         }
     }
-    val listState = rememberLazyListState()
     var userScrolledList by remember(streamsUiState.requestToken) { mutableStateOf(false) }
     var scrolledToCurrent by remember(streamsUiState.requestToken) { mutableStateOf(false) }
     LaunchedEffect(listState) {

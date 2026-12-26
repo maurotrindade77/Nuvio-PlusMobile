@@ -52,14 +52,19 @@ internal object PlaybackAttemptTrace {
         editor.commit()
     }
 
+    fun clear() { queueClear(profileKey()) }
+
+    // Serialize removal behind final snapshots of closed attempts. Do not wait under the lock.
     @Synchronized
-    fun clear() {
-        val profile = profileKey()
+    private fun queueClear(profile: String): java.util.concurrent.Future<Boolean>? {
+        if (profileKey() != profile) return null
         attempts.filter { it.profile == profile }.forEach { it.finish() }
         attempts.removeAll { it.profile == profile }
         storage?.edit()?.remove(profile)?.apply()
-        writer.execute { persist(profile, emptyList()) }
+        return writer.submit<Boolean> { storage?.edit()?.remove(profile)?.commit() == true }
     }
+
+    fun clearFor(profile: String): Boolean = queueClear(profile)?.get() == true
 
     @Serializable
     data class Sample(

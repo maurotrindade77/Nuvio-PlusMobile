@@ -27,5 +27,22 @@ def verified_labels(rows, samples):
     print("b5e24957: verified all 80 raw package observations. Control is beta.11 (e587f98c), mislabeled f6314335 in JSONL.")
     return result
 
+# Each pair pins the control independently of the names supplied by the recording.
+from typing import NamedTuple
+
+
+class Comparison(NamedTuple):
+    control: int
+    candidate: int
+    revision: str
+    digest: str
+
+    def package(self, control):
+        return f"com.nuvio.plus.performance.beta{self.control if control else self.candidate}"
+
+
+TRIAL = Comparison(14, 15, "e4c62d573262dedc985cb1aed35eaebd6c6ce644",
+                   "3368bed289cc5a4aa8b1ff25ae29c4f2c714c9f8d6683cf8815499f326d89353")
+
 # Keep BASE tied to the historical archive above.
 CONTROL12 = "35096ac64756263b21c16c4ef226f24cee502905"

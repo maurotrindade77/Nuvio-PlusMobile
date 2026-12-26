@@ -74,18 +74,27 @@ class LiveSourcePlanTest {
         assertTrue(monitor.shouldRecover(64000, 0, true, true, 1320, 2112))
     }
 
-    @Test fun switchMatchesExactBytesOrPriorPairWithoutCopyingRelativePosition() {
-        val clips = List(5) { LiveSegment("id$it", it * 3000L, 3000, 0) }
-        val mark = LiveHandoff(1000, 8000, false, clips[3], 400, clips.subList(1,3))
+    @Test fun handoffUsesOnlyAProvenBoundaryAndRespectsUserDelay() {
+        val clips = List(7) { LiveSegment("id$it", it * 3000L, 3000, 0) }
+        val mark = LiveHandoff(1000, 8000, false, clips[3], 400, clips, true)
         val shifted = clips.drop(1).map { it.copy(start = it.start-3000) }
-        assertEquals(6400L, mark.target(1200, shifted, 12000))
-        val cuts = shifted.toMutableList()
-        cuts[2] = cuts[2].copy(id = "new")
-        assertEquals(6000L, mark.target(1200, cuts, 12000))
-        cuts[2] = cuts[2].copy(discontinuity = 1)
-        assertNull(mark.target(1200, cuts, 12000))
-        assertNull(mark.target(14000, clips, 15000))
-        assertNull(mark.target(1200, emptyList(), 15000))
-        assertEquals(7000L, LiveHandoff(1000, 8000, true, null, 0, emptyList()).target(1200, emptyList(), 15000))
+        assertEquals(6400L, mark.target(1200, shifted, 18000, 0, 3000))
+        val cuts = shifted.take(2) + shifted.drop(2).map { it.copy(id = "new" + it.id) }
+        fun choose(next: List<LiveSegment>, default: Long = 0) =
+            mark.target(1200, next, next.size * 3000L, default, 3000)
+        assertEquals(3000L, choose(cuts))
+        assertNull(choose(cuts.take(3)))
+        assertNull(choose(cuts, 3000))
+        assertNull(choose(cuts + cuts.first()))
+        assertNull(choose(cuts.mapIndexed { i, s -> if (i == 2) s.copy(discontinuity = 1) else s }))
+        assertNull(choose(cuts.map { it.copy(whole = false) }))
+        assertNull(mark.target(14000, clips, 21000, 0, 3000))
+        val manual = LiveHandoff(0, 12000, true, clips[2], 500, clips, false)
+        val changed = clips.take(2) + clips.drop(2).map { it.copy(id = "other" + it.id) }
+        assertEquals(9000L, manual.target(1000, changed, 21000, 0, 3000))
+        assertEquals(9000L, manual.target(1000, emptyList(), 21000, 0, 3000))
+        val behind = LiveHandoff(0, 12000, false, clips[2], 500, clips, false)
+        assertEquals(9000L, behind.target(1000, changed, 21000, 12000, 3000))
+        assertNull(behind.target(1000, changed, 21000, 6000, 3000))
     }
 }

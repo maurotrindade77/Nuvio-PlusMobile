@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
@@ -45,11 +46,11 @@ class PlayerNextEpisodeTransitionTest {
             searching.value = false
             countdown.value = 3
         }
-        compose.onNodeWithText("Playing via Source in 3s…").assertIsDisplayed()
+        compose.onNodeWithText("Source selected • Source in 3s…").assertIsDisplayed()
         compose.runOnIdle { countdown.value = 2 }
-        compose.onNodeWithText("Playing via Source in 2s…").assertIsDisplayed()
+        compose.onNodeWithText("Source selected • Source in 2s…").assertIsDisplayed()
         compose.runOnIdle { countdown.value = 1 }
-        compose.onNodeWithText("Playing via Source in 1s…").assertIsDisplayed()
+        compose.onNodeWithText("Source selected • Source in 1s…").assertIsDisplayed()
 
         compose.runOnIdle { countdown.value = null }
         compose.onNodeWithText("Next Episode").assertDoesNotExist()
@@ -66,7 +67,21 @@ class PlayerNextEpisodeTransitionTest {
         compose.runOnIdle { assertEquals(1, dismissals) }
     }
 
-    private fun showOverlays() {
+    @Test
+    fun sourcesButtonTargetsTheSuccessorWithoutPlayingItDuringCountdown() {
+        var selected: String? = null
+        countdown.value = 3
+        showOverlays { selected = it }
+        compose.onNodeWithText("Sources").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals("series:1:2", selected)
+            assertEquals(0, playRequests)
+        }
+    }
+
+    private var playRequests = 0
+
+    private fun showOverlays(choose: ((String) -> Unit)? = null) {
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.size(640.dp, 360.dp)) {
@@ -112,7 +127,8 @@ class PlayerNextEpisodeTransitionTest {
                         nextEpisodeAutoPlaySourceName = "Source",
                         nextEpisodeAutoPlayCountdown = countdown.value,
                         blurUnwatchedEpisodes = false,
-                        onPlayNextEpisode = {},
+                        onPlayNextEpisode = { playRequests++ },
+                        onChooseNextSources = choose,
                         onDismissNextEpisode = {
                             dismissals++
                             searching.value = false

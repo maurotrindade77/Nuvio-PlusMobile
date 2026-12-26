@@ -41,11 +41,14 @@ data class IntroDbSegmentsResponse(
     @SerialName("post_credits") val postCredits: IntroDbSegment? = null,
 )
 
+internal fun IntroDbSegmentsResponse.matchesEpisode(id: String, season: Int, episode: Int) =
+    (imdbId == null || imdbId == id) && (this.season == null || this.season == season) &&
+        (this.episode == null || this.episode == episode)
+
 internal fun IntroDbSegmentsResponse.episodeIntervals(
     expectedId: String, expectedSeason: Int, expectedEpisode: Int,
 ): List<SkipInterval> {
-    if ((imdbId != null && imdbId != expectedId) || (season != null && season != expectedSeason) ||
-        (episode != null && episode != expectedEpisode)) return emptyList()
+    if (!matchesEpisode(expectedId, expectedSeason, expectedEpisode)) return emptyList()
     val beginning = listOfNotNull(intro.intervalOrNull("intro"), recap.intervalOrNull("recap"))
     return beginning + movieSkipIntervals().map {
         if (it.type == "movie-credits") it.copy(type = "outro") else it

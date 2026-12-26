@@ -63,15 +63,20 @@ internal object LivePlaybackTrace {
     private const val MAX_SAMPLES = 96
     private const val SAMPLE_INTERVAL_MS = 30_000L
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val pending = Channel<Pair<String, LiveTraceReport>>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private data class Write(val key: String, val generation: Long, val report: LiveTraceReport)
+    private val generations = mutableMapOf<String, Long>()
+    private val pending = Channel<Write>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     @Volatile private var preferences: SharedPreferences? = null
     private var current: Session? = null
     private val latestInMemory = LinkedHashMap<String, LiveTraceReport>()
 
     init {
         writer.launch {
-            for ((key, report) in pending) {
-                preferences?.edit()?.putString(key, Json.encodeToString(LiveTraceReport.serializer(), report))?.apply()
+            for ((key, generation, report) in pending) {
+                val encoded = Json.encodeToString(LiveTraceReport.serializer(), report)
+                synchronized(this@LivePlaybackTrace) {
+                    if (generation == (generations[key] ?: 0L)) preferences?.edit()?.putString(key, encoded)?.apply()
+                }
             }
         }
     }
@@ -116,12 +121,14 @@ internal object LivePlaybackTrace {
             val report = LiveTraceReport(id, ordinal, incidents.toList(), samples.toList())
             latestInMemory[profile] = report
             if (latestInMemory.size > 8) latestInMemory.remove(latestInMemory.keys.first())
-            pending.trySend(storedProfile to report)
+            pending.trySend(Write(storedProfile, generations[storedProfile] ?: 0L, report))
         }
     }
 
     class Handle(private val channel: LivePlaybackChannel?) {
         private val profile = profileKey()
+        private val key = storageKey(profile)
+        private val created = synchronized(LivePlaybackTrace) { generations[key] ?: 0L }
         private var disposed = false
 
         internal fun retire() {
@@ -130,6 +137,7 @@ internal object LivePlaybackTrace {
 
         fun prepare() = synchronized(LivePlaybackTrace) {
             val session = current
+            if (created != (generations[key] ?: 0L)) return@synchronized
             if (!disposed && session != null && session.channel === channel && session.profile == profile) {
                 attach(session, SystemClock.elapsedRealtime())
             }
@@ -165,6 +173,7 @@ internal object LivePlaybackTrace {
             val channel = channel ?: return@synchronized
             // A stale callback may arrive after a profile change or disposal.
             if (disposed || channel.profileId != ProfileRepository.activeProfileId || profile != profileKey()) return@synchronized
+            if (created != (generations[key] ?: 0L)) return@synchronized
             val now = SystemClock.elapsedRealtime()
             val existing = current
             val session = if (existing?.channel !== channel || existing.profile != profile) {
@@ -246,6 +255,22 @@ internal object LivePlaybackTrace {
         session.record(LiveTraceEvent.Closed, SystemClock.elapsedRealtime())
         session.persist()
         current = null
+    }
+
+    fun profileToken(): String = storageKey(profileKey())
+
+    /** Called off the UI thread after confirmation. Invalidate queued samples before removal. */
+    @Synchronized
+    fun clearFor(token: String): Boolean {
+        val profile = profileKey()
+        if (storageKey(profile) != token) return false
+        generations[token] = (generations[token] ?: 0L) + 1
+        if (current?.profile == profile) {
+            current?.owner?.retire()
+            current = null
+        }
+        latestInMemory.remove(profile)
+        return preferences?.edit()?.remove(token)?.commit() == true
     }
 
     fun latest(): LiveTraceReport? {

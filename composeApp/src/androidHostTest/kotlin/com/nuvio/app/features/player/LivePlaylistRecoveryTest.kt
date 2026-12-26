@@ -12,13 +12,17 @@ import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
+import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.addons.AddonDeferred
 import com.nuvio.app.features.streams.StreamItem
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlin.test.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -37,6 +41,18 @@ class LivePlaylistRecoveryTest {
     private val applied = mutableListOf<StreamItem>()
     private val http = InvalidResponseCodeException(404, null, null, emptyMap(), DataSpec(Uri.parse(child)), ByteArray(0))
     private val policy = MediaRetryAfter({ 100L }, { 0L })
+    // A previous test can leave Robolectric's process-wide network unvalidated.
+    private val available = MutableStateFlow(true)
+    private val generation = MutableStateFlow(1L)
+
+    @BeforeTest fun installNetwork() {
+        mockkObject(AppDns)
+        every { AppDns.internetValidated } returns available
+        every { AppDns.networkChanges } returns generation
+    }
+
+    @AfterTest fun restoreNetwork() = unmockkObject(AppDns)
+
     private var queries = 0
     private var current = true
     private var ahead = 38_207L
@@ -125,6 +141,22 @@ class LivePlaylistRecoveryTest {
         control.schedule(this, http, child, 5_000)
         advanceTimeBy(3_000)
         assertEquals(30_000L, policy.remainingMs())
+        failed = true
+        assertFalse(control.recover(http, LiveResource.Manifest, entry))
+        assertTrue(applied.isEmpty())
+    }
+
+    @Test fun noRequestWithoutValidatedNetworkAndNoSwitchAfterNetworkChange() = runTest {
+        val control = controller()
+        available.value = false
+        control.schedule(this, http, child, 5_000)
+        advanceTimeBy(3_000)
+        assertEquals(0, queries)
+        available.value = true
+        control.schedule(this, http, child, 5_000)
+        advanceTimeBy(3_000)
+        assertEquals(1, queries)
+        generation.value++
         failed = true
         assertFalse(control.recover(http, LiveResource.Manifest, entry))
         assertTrue(applied.isEmpty())

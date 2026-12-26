@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 apk=$1
 reference=$2
@@ -12,12 +12,30 @@ fail() {
     exit 1
 }
 
+trap 'fail "Installation check failed at line $LINENO for $package (exit $?)."' ERR
+
+# A restarting adbd can close the connection before acknowledging "adb root".
+# Retry only the emulator setup. Never replay an install or a launch.
+wait_for_root() {
+    local attempt
+    for attempt in 1 2 3 4; do
+        if timeout 30 adb wait-for-device; then
+            if [[ "$(timeout 10 adb shell id -u | tr -d '\r')" == 0 ]]; then
+                return 0
+            fi
+            if (( attempt < 4 )); then
+                timeout 20 adb root || echo "Checking adbd after reconnect (attempt $attempt)"
+            fi
+        fi
+        sleep 2
+    done
+    fail 'The emulator cannot write a private app-data fixture.'
+}
+
 [[ -f "$apk" && ( $test_mode == side || -f "$reference" ) ]] || fail 'The candidate or installed reference APK is missing.'
 abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
 [[ ",$abis," == *,arm64-v8a,* ]] || fail 'The emulator cannot install an ARM64 APK.'
-adb root
-adb wait-for-device
-[[ "$(adb shell id -u | tr -d '\r')" == 0 ]] || fail 'The emulator cannot write a private app-data fixture.'
+wait_for_root
 
 launch() {
     local result

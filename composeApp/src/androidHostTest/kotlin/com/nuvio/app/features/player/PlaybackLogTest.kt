@@ -33,6 +33,28 @@ class PlaybackLogTest {
         return writes.last()
     }
 
+    @Test fun hevcFailureRemainsOnItsAttemptAfterTransferAndReload() {
+        val journal = recorder()
+        val row = PlaybackAttemptTrace.Attempt("Media3", "local", 0, false) { time }
+        row.log = journal.begin("Media3", "https://site.invalid/secret", "HTTPS")
+        val initial = HevcReport(2,150,"H","c2.android.hevc.decoder",1920,1080,24,
+            false,1,0,null,null,null,HevcAction.PLAYING)
+        val failed = initial.copy(error = 4003, support = 3, action = HevcAction.EXHAUSTED)
+        row.hevc(initial)
+        row.hevc(failed)
+        row.hevc(initial)
+        row.finish()
+        journal.begin("libmpv", "https://site.invalid/secret", "HTTPS")
+        row.hevc(initial)
+        assertEquals(failed, row.summary().hevc)
+        val result = finalRecord(journal)
+        val persisted = assertNotNull(PlaybackLogHistory.updated(emptyList(),result,result.started))
+        assertFalse(persisted.decodeToString().contains("secret"))
+        val loaded = PlaybackLogHistory.read(persisted,result.started).single()
+        assertEquals(failed, loaded.attempts.first().hevc)
+        assertNull(loaded.attempts.last().hevc)
+    }
+
     @Test fun shortTraceDeduplicationDoesNotConcealHttpBurstsOrLeakDetails() = runBlocking {
         val log = recorder()
         val secret = "https://private.example/key.m3u8?token=private"

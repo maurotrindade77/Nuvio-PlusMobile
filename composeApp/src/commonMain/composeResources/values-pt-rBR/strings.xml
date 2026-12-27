@@ -2758,4 +2758,9 @@
     <string name="scene_reason">Troca · %1$s · Decisão em %2$s</string>
     <string name="scene_map">Original %1$s · Destino %2$s · Margem na janela %3$s</string>
     <string name="scene_output">Após escolher · Primeiro quadro %1$s · Avanço de áudio e vídeo %2$s</string>
+    <string name="hevc_capabilities">Decodificadores compatíveis com a faixa · %1$s de %2$s</string>
+    <string name="hevc_retry_platform">Falha de vídeo. Tentando outro decodificador de hardware compatível.</string>
+    <string name="hevc_exhausted">Sem outra tentativa útil no Media3. Verificando as opções de recuperação.</string>
+    <string name="hevc_standard">Falha de vídeo. Mantida a política padrão de recuperação.</string>
+    <string name="hevc_failure">Media3 %1$d · Suporte %2$s · MediaCodec %3$s</string>
 </resources>

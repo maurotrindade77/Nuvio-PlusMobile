@@ -284,7 +284,7 @@ def exercise(scenario):
         page = ui["wait_for"]("HTTP consent", lambda nodes: ui["has"](nodes, once))
         assert not any(name.startswith("http:") for name in counts), "HTTP before consent"
         ui["tap"](page, once if scenario == "accept" else "Cancel")
-    screen = scenario.startswith("tier") or scenario in ("avcLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
+    screen = scenario.startswith("tier") or scenario in ("avcLocal", "screenDirectLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent")
     deadline = time.monotonic() + (1850 if scenario in ("tierLocal","avcLocal") else 460 if scenario == "roundLate" else 110 if scenario.startswith(("mpv","round")) else 460 if screen else 130 if "-" in scenario else 87 if scenario == "live" else 68)
     next_capture = time.monotonic() + (5 if scenario=="tierRemote" else 12)
     milestones = set()
@@ -400,7 +400,7 @@ if __name__ == "__main__":
                     result = f"FAIL {route}{base} {type(failure).__name__}"
                 with (fixture.parent / "codec-results.txt").open("a") as out:
                     print(result, file=out)
-            if base != "main10":
+            if base not in ("main10", "hevc"):
                 adb("shell", "rm", dest)
     failures = []
     leak = False
@@ -440,7 +440,7 @@ if __name__ == "__main__":
         subprocess.run(["python3", ".github/scripts/prepare-private-torrent.py", fixture], check=True)
         adb("push", str(fixture / "episodes.torrent"), downloads + "/episodes.torrent")
         adb("shell", f"chown {uid}:{uid} {downloads}/episodes.torrent && restorecon {downloads}/episodes.torrent")
-        for case in ("roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "roundLate", "captionPaused", "captionImmediate", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
+        for case in ("roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "roundLate", "captionPaused", "captionImmediate", "screenDirectLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent"):
             try:
                 result = exercise(case)
             except Exception as failure:
@@ -467,7 +467,7 @@ if __name__ == "__main__":
             dest = downloads + "/" + clip
             subprocess.run(["adb","push",str(fixture/clip),dest],check=True,timeout=180)
             adb("shell", f"chown {uid}:{uid} {dest} && restorecon {dest}")
-        for case in ("tierRemote","tierSaved","tierTorrent","tierRedirect","tierEac3","tierLocal"):
+        for case in ("tierRemote","tierSaved","tierTorrent","tierRedirect","tierEac3","tierForcedLocal","tierLocal"):
             try:
                 result = exercise(case)
             except Exception as failure:

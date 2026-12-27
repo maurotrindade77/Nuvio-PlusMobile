@@ -270,6 +270,28 @@ private fun LogAttemptDetails(row: LogAttempt) = with(row) {
             val size = if (width != null && height != null) "$width × $height" else null
             val video = listOfNotNull(size, mime, decoder, software?.let { if (it) "SW" else "HW" }).joinToString(" · ")
             Text(stringResource(Res.string.log_video, video.ifBlank { "—" }, dropped?.toString() ?: "—"))
+            hevc?.let { item ->
+                val profile = when (item.profile) {
+                    1 -> "Main"
+                    2 -> "Main 10"
+                    else -> item.profile?.toString() ?: "—"
+                }
+                val level = item.level?.let { "${it / 30}.${it % 30 / 3}" } ?: "—"
+                val tier = when (item.tier) { "H" -> "High"; "L" -> "Main"; else -> "—" }
+                val mode = item.hardware?.let { if (it) "HW" else "SW" } ?: "—"
+                Text("HEVC $profile · $level ($tier) · ${item.width ?: "—"}×${item.height ?: "—"} · ${item.fps ?: "—"} fps")
+                Text("${item.component ?: "—"} · $mode")
+                Text(stringResource(Res.string.hevc_capabilities, item.compatible?.toString() ?: "—", item.available?.toString() ?: "—"))
+                item.error?.let { code ->
+                    val reason = when (item.action) {
+                        HevcAction.PLATFORM -> Res.string.hevc_retry_platform
+                        HevcAction.EXHAUSTED -> Res.string.hevc_exhausted
+                        else -> Res.string.hevc_standard
+                    }
+                    Text(stringResource(reason))
+                    Text(stringResource(Res.string.hevc_failure, code, item.support?.toString() ?: "—", item.platformError?.toString() ?: "—"))
+                }
+            }
             if (audio != null && subtitles != null) {
                 Text(stringResource(Res.string.log_tracks) + " · $selectedAudio/$audio · $selectedSubtitles/$subtitles")
             }

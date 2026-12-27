@@ -92,6 +92,12 @@ internal class PlaybackLogRecorder(
             if (active === row) finishAttempt(now())
         }
 
+        fun hevc(report: HevcReport) = synchronized(this@PlaybackLogRecorder) {
+            if (active !== row || !valid() || row.hevc?.error != null || row.hevc == report) return@synchronized
+            row.hevc = report
+            checkpoint(report.error != null)
+        }
+
         fun failed(cancelled: Boolean) = synchronized(this@PlaybackLogRecorder) {
             if (active !== row || !valid()) return@synchronized
             if (cancelled) {

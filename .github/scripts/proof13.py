@@ -65,10 +65,68 @@ def live_valid(line, case):
                 for i,(attempt,ms,video,audio) in enumerate(periods,2)))
 
 
+def check_codecs(read, routes):
+    """A real direct control and a fault-injected recovery are independently mandatory."""
+    raw = read("recovery-samples.txt").splitlines()
+    results = read("integrated-results.txt").splitlines()
+    failures = []
+    for name in sorted(routes):
+        forced = name == "tierForcedLocal"
+        injected = [s for s in raw if s.startswith(f"injected {name} ")]
+        if bool(injected) != forced or any(s != f"injected {name} unavailable-hevc" for s in injected):
+            failures.append("injection "+name)
+        reports = [fields(s) for s in raw if s.startswith(f"codec {name} ")]
+        if len(reports) != 1:
+            failures.append("codec count "+name)
+            continue
+        info = reports[0]
+        control = name == "screenDirectLocal"
+        direct = any(s.startswith(f"DIRECT {name} ") for s in results)
+        if (info.get("profile") != ("1" if control else "2") or info.get("level") != "150"
+                or info.get("tier") != ("L" if name.startswith("tier") else "H")):
+            failures.append("profile "+name)
+        if direct:
+            if info.get("error") != "null" or info.get("action") != "PLAYING":
+                failures.append("direct codec "+name)
+        elif forced:
+            if info.get("error") not in ("4001","4003","4004","4005") or info.get("action") != "EXHAUSTED":
+                failures.append("forced recovery "+name)
+        elif info.get("support") == "3" and info.get("action") != "EXHAUSTED":
+            failures.append("redundant fallback "+name)
+    return failures
+
+
+def direct_valid(name, samples, result, rows):
+    if any(s.startswith((f"origin {name} ", f"linked {name} ")) for s in samples):
+        return False
+    if samples.count(result) != 1 or any(r.get("engine") != "ExoPlayer" for r in rows):
+        return False
+    evidence = fields(result)
+    if name!="tierSaved" and evidence.get("target")!=("0" if name=="tierLocal" else "247000"):
+        return False
+    # Buffering before the initial seek is not proof of output. Require advancing
+    # decoder counters, a seek match and an exact, ordered terminal observation.
+    start = next((i for i,r in enumerate(rows) if r.get("position")==evidence.get("seek") and
+                  numeric(r,"audio") and numeric(r,"video")),None)
+    if start is None or len(rows)-start < 2:
+        return False
+    active = rows[start:]
+    if any(not all(numeric(r,k) for k in ("t","position","audio","video")) for r in active):
+        return False
+    for a,b in zip(active,active[1:]):
+        if not 0 < int(b["t"])-int(a["t"]) <= 10000 or any(int(b[k])<=int(a[k]) for k in ("audio","video","position")):
+            return False
+    return (active[-1]["position"]==evidence.get("position") and active[-1]["t"]==evidence.get("tookMs")
+            and samples.index(result)>max(i for i,s in enumerate(samples) if s.startswith(f"sample {name} "))
+            and (name!="tierLocal" or any(s.startswith("eof ") and "ended=true" in s for s in samples)))
+
+
 def recovery_valid(name, samples, result):
     rows = [fields(line) for line in samples if line.startswith(f"sample {name} ")]
     if not rows or rows[0].get("engine") not in ("ExoPlayer","Libmpv"):
         return False
+    if result.startswith("DIRECT "):
+        return direct_valid(name, samples, result, rows)
     origins = [line for line in samples if line.startswith(f"origin {name} ")]
     links = [line for line in samples if line.startswith(f"linked {name} t=")]
     tier = "L150" if name.startswith("tier") else "H150"

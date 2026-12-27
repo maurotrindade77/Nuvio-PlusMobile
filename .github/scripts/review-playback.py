@@ -38,19 +38,31 @@ def startup(rows, revision, pair=None):
     return failed + [f"startup missing {sha[:8]} {mode} {attempt}" for sha,mode,attempt in sorted(expected)]
 
 
-def recover(line):
+DIRECT_CONTROL = "screenDirectLocal"
+FORCED_CONTROL = "tierForcedLocal"
+
+
+def recover(line, separate=False):
     row = dict(re.findall(r"(\w+)=([^ ]+)",line))
     try:
         name = line.split()[1]
         target = int(row["target"])
         finish = {"tierRemote":251000, "tierLocal":1433000, "tierSaved":target+62000,
                   "tierEac3":309000}.get(name,547000)
-        return (name in RECOVERY and line.startswith("PASS ") and row["engine"] == "Libmpv" and
-                row["linked"] == "true" and re.search(r" reason=Media3 400[1345] ",line) is not None and
-                abs(int(row["seek"])-target) <= 2000 and int(row["position"]) >= finish and
-                row["missing"] == row["stalls"] == "0" and int(row["errorMs"]) >= 0 and
-                int(row["tookMs"]) >= int(row["avMs"]) > int(row["switchMs"]) >= 0 and
-                (name != "tierLocal" or row["crossed"] == "true"))
+        if separate and name in (DIRECT_CONTROL, FORCED_CONTROL):
+            finish = 309000
+        if not (abs(int(row["seek"])-target) <= 2000 and int(row["position"]) >= finish and
+                row["missing"] == row["stalls"] == "0" and int(row["tookMs"]) >= int(row["avMs"]) > 0 and
+                (name != "tierLocal" or row["crossed"] == "true")):
+            return False
+        if separate and line.startswith("DIRECT "):
+            return (name in RECOVERY | {DIRECT_CONTROL} and row["engine"] == "ExoPlayer" and
+                    row["linked"] == "false" and row["reason"] == "none" and
+                    row["errorMs"] == row["switchMs"] == "-1")
+        return ((name in RECOVERY or (separate and name == FORCED_CONTROL)) and
+                line.startswith("PASS ") and row["engine"] == "Libmpv" and row["linked"] == "true" and
+                re.search(r" reason=Media3 400[1345] ",line) is not None and int(row["errorMs"]) >= 0 and
+                int(row["avMs"]) > int(row["switchMs"]) >= 0)
     except (ValueError,KeyError,IndexError):
         return False
 
@@ -103,9 +115,11 @@ def signed(revision, digest=None, pair=None):
     if len(immediate)!=40:
         failures.append("signed count")
     lines = read("integrated-results.txt").splitlines()
-    for name in sorted(RECOVERY):
+    separate = pair is not None and pair.candidate >= 18
+    routes = RECOVERY | {DIRECT_CONTROL, FORCED_CONTROL} if separate else RECOVERY
+    for name in sorted(routes):
         cells = [line for line in lines if line.split()[1:2] == [name]]
-        if len(cells)!=1 or not recover(cells[0]):
+        if len(cells)!=1 or not recover(cells[0], separate):
             failures.append(name + (" direct only" if any(c.startswith("DIRECT ") for c in cells) else ""))
     for name in ("roundHls","roundDash","roundLive","roundProgressive","roundIncident","roundLate"):
         if sum(line == f"PASS {name} transitions=2 audio=true video=true injected={str(name in ('roundIncident','roundLate')).lower()}" for line in lines)!=1:
@@ -131,7 +145,13 @@ def signed(revision, digest=None, pair=None):
             failures.extend(proof13.installed(read, revision, digest, pair))
         elif current:
             failures.extend(proof13.installed(read,revision,digest))
-        failures.extend(proof13.validate(read,RECOVERY,current))
+        failures.extend(proof13.validate(read,routes,current))
+        if separate:
+            failures.extend(proof13.check_codecs(read,routes))
+            direct = sum(1 for line in lines if line.startswith("DIRECT ") and line.split()[1] in RECOVERY)
+            recovered = sum(1 for line in lines if line.startswith("PASS ") and line.split()[1] in RECOVERY)
+            print(f"::notice title=HEVC routes::Natural paths: {direct} direct, {recovered} recovered. "
+                  "Direct Main and forced Main 10 controls checked separately.")
     except (ValueError, IndexError, KeyError, TypeError):
         failures.append("malformed raw evidence")
     return failures

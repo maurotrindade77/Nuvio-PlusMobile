@@ -2783,4 +2783,9 @@
     <string name="scene_reason">Switch · %1$s · Decision in %2$s</string>
     <string name="scene_map">Original %1$s · Target %2$s · Remaining window %3$s</string>
     <string name="scene_output">After selection · First frame %1$s · Audio and video advancing %2$s</string>
+    <string name="hevc_capabilities">Decoders supporting this track · %1$s of %2$s</string>
+    <string name="hevc_retry_platform">Video failure. Trying another compatible hardware decoder.</string>
+    <string name="hevc_exhausted">No useful Media3 retry. Checking recovery options.</string>
+    <string name="hevc_standard">Video failure. Standard recovery policy retained.</string>
+    <string name="hevc_failure">Media3 %1$d · Support %2$s · MediaCodec %3$s</string>
 </resources>

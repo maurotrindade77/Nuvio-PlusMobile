@@ -41,6 +41,7 @@ internal data class LogAttempt(
     var audio: Int? = null, var selectedAudio: Int? = null,
     var subtitles: Int? = null, var selectedSubtitles: Int? = null,
     var transfer: LogSwitch? = null,
+    var hevc: HevcReport? = null,
 )
 
 @Serializable

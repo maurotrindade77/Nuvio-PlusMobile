@@ -505,7 +505,12 @@ private fun ExoPlayerSurface(
     var dashGeneration by remember(playerSourceKey) { mutableStateOf(0) }
     var dashPlayIntent by remember(playerSourceKey) { mutableStateOf<Boolean?>(null) }
     val generation = dashGeneration
+    var alternateHevc by remember(playerSourceKey) { mutableStateOf<String?>(null) }
+    val codecSelector = LocalVideoCodecs.current
+    val hevc = remember(playerSourceKey, httpScope, generation, alternateHevc, effectiveDecoderPriority,
+        videoEffectsNeeded, codecSelector) { HevcRecovery(codecSelector, alternateHevc) }
     val exoPlayer = remember(
+        hevc,
         generation,
         effectiveMimeType,
         httpScope,
@@ -568,6 +573,7 @@ private fun ExoPlayerSurface(
                 playerViewRef?.videoBoundsFraction(latestVideoAspectRatio.value)
             },
         )
+            .setMediaCodecSelector(hevc)
             .setExtensionRendererMode(effectiveDecoderPriority)
             .setEnableDecoderFallback(true)
             .setMapDV7ToHevc(playerSettings.mapDV7ToHevc)
@@ -992,10 +998,25 @@ private fun ExoPlayerSurface(
             val renderer = error as? androidx.media3.exoplayer.ExoPlaybackException
             val format = renderer?.rendererFormat
             val codec = format?.codecs?.takeIf { it.matches(Regex("(hvc1|hev1|avc1|av01|vp09)[.][A-Za-z0-9.]{1,42}")) }
+            val plan = if (renderer != null && format != null && error.isDecoderFailure())
+                hevc.failure(format, error, renderer.rendererFormatSupport, playerSettings.tunnelingEnabled)
+            else null
+            plan?.let { playbackDiagnostics.trace.hevc(it.report) }
             playbackDiagnostics.trace.detail(PlaybackTraceEvent.ERROR,
                 "Media3 ${error.errorCode} • ${format?.sampleMimeType ?: "?"} ${codec ?: ""} " +
                     "${format?.width ?: 0}×${format?.height ?: 0} • suporte ${renderer?.rendererFormatSupport ?: -1}")
+            // Keep the first unrendered resume target. The normal error callback below
+            // owns the manual/auto setting, track transfer, route guards and incident limit.
+            if (plan?.alternate != null && alternateHevc == null) {
+                fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L).let { position ->
+                    if (!loads.firstFrame && position == 0L) initialPositionMs ?: position else position
+                }
+                alternateHevc = plan.alternate
+                latestOnError.value(null)
+                return
+            }
             if (
+                (plan == null || plan.report.action == HevcAction.STANDARD) &&
                 playerSettings.decoderPriority == DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON &&
                 effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER &&
                 error.isDecoderFailure()
@@ -1552,13 +1573,24 @@ private fun ExoPlayerSurface(
                 liveTrace.event(LiveTraceEvent.AudioUnderrun, detail = elapsedSinceLastFeedMs.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
             }
 
+            override fun onVideoInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: Format,
+                decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+            ) {
+                if (currentSession()) hevc.playing(format)?.let(playbackDiagnostics.trace::hevc)
+            }
+
             override fun onVideoDecoderInitialized(
                 eventTime: AnalyticsListener.EventTime,
                 decoderName: String,
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                if (!currentSession()) return
                 val format = exoPlayer.videoFormat
+                hevc.initialized = decoderName
+                hevc.playing(format)?.let(playbackDiagnostics.trace::hevc)
                 val name = decoderName.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,96}")) } ?: "vídeo"
                 playbackDiagnostics.trace.detail(PlaybackTraceEvent.DECODER,
                     "$name • ${format?.sampleMimeType} • ${format?.width}×${format?.height}")

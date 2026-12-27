@@ -27,6 +27,9 @@ import com.nuvio.app.features.streams.StreamList
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.profiles.ProfileRepository
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import kotlinx.coroutines.delay
 
 /** Private CI entry point. Disabled in the separate trial, absent in the original edition. */
@@ -48,7 +51,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
-            "avcLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
+            "avcLocal", "screenDirectLocal", "tierForcedLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3", "screenManual", "screenFixed", "native", "rtsp", "formats", "chain", "routes", "filters", "live", "history", "coil", "always", "late", "revoke" -> PlaybackHttpMode.AlwaysAllow
             "block" -> PlaybackHttpMode.Block
             "accept", "cancel" -> PlaybackHttpMode.Ask
             else -> return finish()
@@ -88,7 +91,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 CodecFixture(scenario)
                 return@setContent
             }
-            if (scenario in listOf("avcLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3")) {
+            if (scenario in listOf("avcLocal", "screenDirectLocal", "tierForcedLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3")) {
                 Main10Fixture(requireNotNull(scenario))
                 return@setContent
             }
@@ -476,7 +479,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         var id by remember { mutableStateOf<String?>(null) }
         val tier = scenario.startsWith("tier")
         val torrent = scenario.endsWith("Torrent")
-        val movie = if (scenario == "avcLocal") "long-avc.mkv" else if (scenario == "tierEac3") "low-eac3.mkv" else if (tier) "low.mkv" else "main10.mkv"
+        val movie = if (scenario == "screenDirectLocal") "hevc.mkv" else if (scenario == "avcLocal") "long-avc.mkv" else if (scenario == "tierEac3") "low-eac3.mkv" else if (tier) "low.mkv" else "main10.mkv"
         val key = if (scenario == "tierSaved") "tierRemote" else scenario
         val resume = remember {
             if (scenario == "tierSaved") com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -523,7 +526,20 @@ class PlaybackFixtureActivity : ComponentActivity() {
             }
         }
         var runtime by remember { mutableStateOf<PlayerScreenRuntime?>(null) }
-        CompositionLocalProvider(LocalPlaybackProbe provides observe, LocalRuntimeProbe provides { runtime = it }) {
+        // Exercise the real Media3 init error and the production transfer path even if
+        // the emulator gains Main 10 support. Never inject into the natural controls.
+        val selector = remember(scenario) {
+            if (scenario != "tierForcedLocal") MediaCodecSelector.DEFAULT
+            else MediaCodecSelector { mime, secure, tunnel ->
+                if (mime == MimeTypes.VIDEO_H265 && !secure && !tunnel) {
+                    report("injected $scenario unavailable-hevc")
+                    listOf(MediaCodecInfo.newInstance("c2.nuvio.unavailable.hevc", mime, mime, null,
+                        false, true, false, true, false))
+                } else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunnel)
+            }
+        }
+        CompositionLocalProvider(LocalVideoCodecs provides selector,
+            LocalPlaybackProbe provides observe, LocalRuntimeProbe provides { runtime = it }) {
             NuvioTheme { PlayerScreenContent(args) }
         }
         LaunchedEffect(Unit) {
@@ -541,6 +557,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
             var first = -1L
             var transition = -1L
             var original = -1L
+            var recordedCodec = false
             if (scenario == "tierSaved" && resume !in 245000..258000)
                 return@LaunchedEffect report("FAIL tierSaved missing stored progress=$resume")
             var sought = false
@@ -550,7 +567,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 "avcLocal" -> 1399000L
                 "tierLocal" -> 1433000L
                 "tierRemote" -> 251000L
-                "tierSaved", "tierEac3" -> target + 62000L
+                "tierSaved", "tierEac3", "screenDirectLocal", "tierForcedLocal" -> target + 62000L
                 else -> 547000L
             }
             val full = scenario == "tierLocal" || scenario == "avcLocal"
@@ -594,7 +611,16 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 ) return@repeat
                 lastSample = elapsed
                 val attempts = PlaybackAttemptTrace.recent().filter { it.id !in previous }
-                val error = attempts.firstOrNull { it.engine == "Media3" }?.samples?.firstOrNull { it.event == PlaybackTraceEvent.ERROR }
+                val media3 = attempts.filter { it.engine == "Media3" }
+                val error = media3.firstNotNullOfOrNull { row -> row.samples.firstOrNull { it.event == PlaybackTraceEvent.ERROR } }
+                val hevc = media3.firstNotNullOfOrNull { it.hevc }
+                if (!recordedCodec && hevc != null && (hevc.error != null || sample.isPlaying)) {
+                    recordedCodec = true
+                    report("codec $scenario profile=${hevc.profile} tier=${hevc.tier} level=${hevc.level} " +
+                        "component=${hevc.component} hardware=${hevc.hardware} candidates=${hevc.available} " +
+                        "compatible=${hevc.compatible} support=${hevc.support} error=${hevc.error} " +
+                        "platform=${hevc.platformError} action=${hevc.action}")
+                }
                 if (error != null && original < 0) {
                     report("origin $scenario ${error.detail}")
                     original = error.ms

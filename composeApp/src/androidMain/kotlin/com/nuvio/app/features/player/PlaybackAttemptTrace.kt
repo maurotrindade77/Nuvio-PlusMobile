@@ -79,6 +79,7 @@ internal object PlaybackAttemptTrace {
     data class Summary(
         val engine: String, val cloudflare: Boolean, val duration: Long, val samples: List<Sample>,
         val id: String, val session: String, val origin: String, val saved: Long,
+        val hevc: HevcReport? = null,
     )
 
     internal class Attempt(
@@ -94,6 +95,15 @@ internal object PlaybackAttemptTrace {
         private val samples = mutableListOf<Sample>()
         private var finished: Long? = null
         @Volatile var log: PlaybackLogRecorder.Attempt? = null
+        private var hevc: HevcReport? = null
+
+        @Synchronized
+        fun hevc(report: HevcReport) {
+            if (finished != null || hevc?.error != null || hevc == report) return
+            hevc = report
+            log?.hevc(report)
+            save()
+        }
 
         @Synchronized
         fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null,
@@ -163,7 +173,7 @@ internal object PlaybackAttemptTrace {
         fun expired(now: Long): Boolean = finished?.let { now - it > RETENTION_MS } ?: false
 
         @Synchronized
-        fun summary(): Summary = Summary(engine, cloudflare, (finished ?: clock()) - started, samples.toList(), id, session, origin, System.currentTimeMillis())
+        fun summary(): Summary = Summary(engine, cloudflare, (finished ?: clock()) - started, samples.toList(), id, session, origin, System.currentTimeMillis(), hevc)
 
         fun listener() = object : EventListener() {
             private var began: Long? = null
@@ -288,6 +298,7 @@ internal class PlaybackTraceHandle {
 
     fun record(event: PlaybackTraceEvent, positionMs: Long? = null, bufferedAheadMs: Long? = null, detail: String? = null) =
         active?.record(event, positionMs, bufferedAheadMs, detail) ?: Unit
+    fun hevc(report: HevcReport) = active?.hevc(report) ?: Unit
     fun detail(event: PlaybackTraceEvent, detail: String) = active?.record(event, detail = detail) ?: Unit
     fun finish() = active?.finish() ?: Unit
     fun listener() = active?.listener() ?: EventListener.NONE

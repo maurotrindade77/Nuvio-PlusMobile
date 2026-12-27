@@ -133,8 +133,8 @@ for key,mutate,label in cases:
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
 
-# The actual ARM64 job uses the published beta.16 as its independent control.
-from startup_evidence import BETA15, BETA16, TRIAL, pair_for_revision
+# The actual ARM64 job uses the published beta.17 as its independent control.
+from startup_evidence import BETA15, BETA16, BETA17, TRIAL, pair_for_revision
 
 def trial_bundle():
     result = complete()
@@ -144,6 +144,25 @@ def trial_bundle():
                        .replace("com.nuvio.plus.performance.beta12", TRIAL.package(True))
                        .replace("com.nuvio.plus.performance.beta13", TRIAL.package(False))
                        .replace("Original beta.12", f"Original beta.{TRIAL.control}") for line in lines]
+    raw = result["recovery-samples.txt"]
+    for name in tools["RECOVERY"]:
+        tier = "L" if name.startswith("tier") else "H"
+        raw.append(f"codec {name} profile=2 tier={tier} level=150 error=4003 support=3 action=EXHAUSTED")
+    for name, direct in (("screenDirectLocal", True), ("tierForcedLocal", False)):
+        engine = "ExoPlayer" if direct else "Libmpv"
+        if direct:
+            raw.append(f"codec {name} profile=1 tier=H level=150 error=null action=PLAYING")
+        else:
+            raw.extend([f"injected {name} unavailable-hevc", f"codec {name} profile=2 tier=L level=150 error=4001 support=3 action=EXHAUSTED",
+                        f"origin {name} Media3 4001 L150",f"linked {name} t=1050"])
+        kind = "DIRECT" if direct else "PASS"
+        detail = "none errorMs=-1 switchMs=-1" if direct else "Media3 4001 errorMs=500 switchMs=990"
+        line = (f"{kind} {name} engine={engine} linked={str(not direct).lower()} seek=247000 position=311000 "
+                f"missing=0 stalls=0 crossed=false target=247000 reason={detail} avMs=6000 tookMs=66000")
+        raw.extend(f"sample {name} t={n+2000} engine={engine} position={247000+n} audio={n+1} video={n+1}" for n in range(0,64001,4000))
+        raw.append(line)
+        result["integrated-results.txt"].append(line)
+        result["display-samples.txt"].extend([f"{name} 12000 {'c'*64} 0 255",f"{name} 42000 {'e'*64} 0 255"])
     return result
 
 
@@ -154,10 +173,28 @@ def review_trial(bundle):
 
 
 assert pair_for_revision(BETA16.revision) == BETA15
-assert pair_for_revision(TRIAL.revision) == BETA16
+assert pair_for_revision(BETA17.revision) == BETA16
+assert pair_for_revision(TRIAL.revision) == BETA17
 assert pair_for_revision(revision) == TRIAL
-assert (TRIAL.control, TRIAL.candidate) == (16, 17)
+assert (TRIAL.control, TRIAL.candidate) == (17, 18)
 assert not review_trial(trial_bundle())
+for name, replacement, reason in [
+    ("injected tierForcedLocal", "", "injection tierForcedLocal"),
+    ("codec tierForcedLocal", "", "codec count tierForcedLocal"),
+    ("sample screenDirectLocal", "", "recovery-samples screenDirectLocal"),
+    ("sample tierForcedLocal", "", "recovery-samples tierForcedLocal"),
+    ("codec screenRemote", "codec screenRemote profile=2 level=150 tier=H support=3 action=STANDARD", "redundant fallback screenRemote"),
+    ("linked tierForcedLocal", "", "recovery-samples tierForcedLocal"),
+    ("sample screenDirectLocal t=6000 ", "sample screenDirectLocal t=6000 engine=ExoPlayer audio=1 video=1 position=251000", "recovery-samples screenDirectLocal"),
+]:
+    changed = trial_bundle()
+    changed["recovery-samples.txt"] = [replacement if x.startswith(name) else x for x in changed["recovery-samples.txt"]]
+    assert reason in review_trial(changed),reason
+for key in ["screenDirectLocal","tierForcedLocal"]:
+    changed = trial_bundle()
+    changed["integrated-results.txt"] = [x for x in changed["integrated-results.txt"] if key not in x]
+    assert key in review_trial(changed)
+print("Separate direct playback and forced HEVC recovery verified")
 for key, wrong, reason in [
     ("startup-samples.txt", TRIAL.package(False), "startup-samples"),
     ("package-samples.txt", TRIAL.package(False), "package-samples"),

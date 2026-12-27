@@ -2763,6 +2763,9 @@
     <string name="hevc_exhausted">Sem outra tentativa útil no Media3. Verificando as opções de recuperação.</string>
     <string name="hevc_standard">Falha de vídeo. Mantida a política padrão de recuperação.</string>
     <string name="hevc_failure">Media3 %1$d · Suporte %2$s · MediaCodec %3$s</string>
+    <string name="content_log_panel">Painel web</string>
+    <string name="content_log_wait_scope">Picos de espera na fila do Início e no limitador de rede. Os números dos servidores são temporários.</string>
+    <string name="content_log_wait">Servidor %1$d · Início %2$d ms · rede %3$d ms · %4$d medições de rede</string>
     <string name="content_log_title">Logs de sincronização</string>
     <string name="content_log_about">Tempos de carregamento do Início e de atualização do perfil</string>
     <string name="content_log_scope">Até 20 medições, da mais recente à mais antiga. São apagadas ao trocar de perfil ou encerrar o processo.</string>

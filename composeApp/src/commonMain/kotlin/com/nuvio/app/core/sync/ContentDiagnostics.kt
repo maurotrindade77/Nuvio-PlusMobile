@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-internal enum class ContentOperation { Home, Profile, Activity, Watch, Library }
+internal enum class ContentOperation { Home, Profile, Activity, Watch, Library, Panel }
 
 internal data class ContentTiming(
     val operation: ContentOperation,
@@ -16,6 +16,13 @@ internal data class ContentTiming(
     val firstRowMs: Long? = null,
     val reads: Int = 0,
     val reused: Int = 0,
+)
+
+internal data class ServerWait(
+    val number: Int,
+    val homePeakMs: Long = 0,
+    val networkPeakMs: Long = 0,
+    val networkSamples: Int = 0,
 )
 
 /** Numeric, in-memory samples only. Reset invalidates timers owned by the previous session. */
@@ -29,11 +36,31 @@ internal object ContentDiagnostics {
     private val history = MutableStateFlow<List<ContentTiming>>(emptyList())
     val recent = history.asStateFlow()
 
+    // Only this bounded map knows the origin. Expose an ordinal to the UI.
+    private val servers = linkedMapOf<String, ServerWait>()
+    private val waits = MutableStateFlow<List<ServerWait>>(emptyList())
+    val serverWaits = waits.asStateFlow()
+    private var nextServer = 1
+
+    fun queue(timer: Timer, origin: String, waitMs: Long, transport: Boolean) = synchronized(lock) {
+        if (timer.generation != generation) return@synchronized
+        val previous = servers.remove(origin) ?: ServerWait(nextServer++)
+        servers[origin] = if (transport) previous.copy(
+            networkPeakMs = maxOf(previous.networkPeakMs, waitMs),
+            networkSamples = previous.networkSamples + 1,
+        ) else previous.copy(homePeakMs = maxOf(previous.homePeakMs, waitMs))
+        if (servers.size > 20) servers.remove(servers.keys.first())
+        waits.value = servers.values.toList().asReversed()
+    }
+
     fun start() = synchronized(lock) { Timer(generation, TimeSource.Monotonic.markNow()) }
 
     fun clear() = synchronized(lock) {
         generation++
         history.value = emptyList()
+        servers.clear()
+        nextServer = 1
+        waits.value = emptyList()
     }
 
     fun sync(timer: Timer, operation: ContentOperation, failures: Int) =

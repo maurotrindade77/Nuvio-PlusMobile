@@ -2788,6 +2788,9 @@
     <string name="hevc_exhausted">No useful Media3 retry. Checking recovery options.</string>
     <string name="hevc_standard">Video failure. Standard recovery policy retained.</string>
     <string name="hevc_failure">Media3 %1$d · Support %2$s · MediaCodec %3$s</string>
+    <string name="content_log_panel">Web panel</string>
+    <string name="content_log_wait_scope">Peak waits in the Home queue and the network limiter. Server numbers are temporary.</string>
+    <string name="content_log_wait">Server %1$d · Home %2$d ms · network %3$d ms · %4$d network samples</string>
     <string name="content_log_title">Content sync logs</string>
     <string name="content_log_about">Home loading times and profile updates</string>
     <string name="content_log_scope">Up to 20 recent samples, newest first. Cleared when switching profiles or closing the process.</string>

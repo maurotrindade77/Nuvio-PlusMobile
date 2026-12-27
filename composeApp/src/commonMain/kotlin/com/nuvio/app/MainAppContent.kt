@@ -67,6 +67,7 @@ import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.ProfileSettingsSync
+import com.nuvio.app.core.sync.NavigationReturn
 import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.ui.DisintegrationRequestController
 import com.nuvio.app.core.ui.NativeTabBridge
@@ -650,6 +651,17 @@ internal fun MainAppContent(
         }
     }
 
+    val navigationReturn = remember(activeProfileIndex, authState) { NavigationReturn() }
+    val onHome = currentRoute is TabsRoute && selectedTab == AppScreenTab.Home
+    LaunchedEffect(navigationReturn, currentRoute, onHome) {
+        if (!ownsAppRuntime || isIos || currentRoute == null) return@LaunchedEffect
+        val profile = activeProfileIndex ?: return@LaunchedEffect
+        val returned = navigationReturn.update(currentRoute is PlayerRoute, onHome)
+        if (returned && networkCondition == NetworkCondition.Online) {
+            SyncManager.requestForegroundPull(profile, navigation = true)
+        }
+    }
+
     val watchHome = ownsAppRuntime && !isIos && selectedTab == AppScreenTab.Home &&
         currentRoute is TabsRoute && networkCondition == NetworkCondition.Online
     LaunchedEffect(watchHome, activeProfileIndex, authState) {
@@ -662,6 +674,18 @@ internal fun MainAppContent(
                     SyncManager.refreshHomeProgress(profile, account)
                     kotlinx.coroutines.delay(60_000L)
                 }
+            }
+        }
+    }
+
+    // Leave the existing library/watch budget independent of panel freshness.
+    LaunchedEffect(ownsAppRuntime, authState, activeProfileIndex) {
+        val account = authState as? AuthState.Authenticated ?: return@LaunchedEffect
+        val profile = activeProfileIndex ?: return@LaunchedEffect
+        if (isIos || !ownsAppRuntime || account.isAnonymous) return@LaunchedEffect
+        AppForegroundMonitor.events().collectLatest { visibility ->
+            if (visibility == AppVisibility.Foreground) {
+                SyncManager.refreshForegroundPanel(profile, account)
             }
         }
     }

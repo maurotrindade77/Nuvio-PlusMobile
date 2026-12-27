@@ -315,15 +315,24 @@ internal fun ContentLogSettings(isTablet: Boolean) {
     )
     if (!open) return
     val samples by ContentDiagnostics.recent.collectAsStateWithLifecycle()
+    val waits by ContentDiagnostics.serverWaits.collectAsStateWithLifecycle()
     AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(stringResource(Res.string.content_log_title)) },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text(stringResource(Res.string.content_log_scope)) }
+                if (waits.isNotEmpty()) {
+                    item { Text(stringResource(Res.string.content_log_wait_scope)) }
+                    items(waits) { wait ->
+                        Text(stringResource(Res.string.content_log_wait,
+                            wait.number, wait.homePeakMs, wait.networkPeakMs, wait.networkSamples))
+                    }
+                }
                 items(samples) { sample ->
                     val label = when (sample.operation) {
                         ContentOperation.Home -> Res.string.content_log_home
+                        ContentOperation.Panel -> Res.string.content_log_panel
                         ContentOperation.Profile -> Res.string.content_log_profile
                         ContentOperation.Activity -> Res.string.content_log_activity
                         ContentOperation.Watch -> Res.string.content_log_watch

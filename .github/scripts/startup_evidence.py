@@ -56,13 +56,17 @@ BETA18 = Comparison(17, 18, "2c835aaab5ad426ad739e90613ecae9e27d4d9a3",
                    "7573d8f70f90f7bba6d740cdd6a8ddadaa139415a156a548fe0b2808b6c4d64c")
 
 
-TRIAL = Comparison(18, 19, "26187872ecb4593e130ea5cf98d0745c961deec7",
+BETA19 = Comparison(18, 19, "26187872ecb4593e130ea5cf98d0745c961deec7",
                    "9410a1e416801ce102568adceed44bab2d42d16521d3493d380a2202e1c1dbb6")
+
+
+TRIAL = Comparison(19, 20, "5085f4c23811a8ddd0cdbe124262b94f26c99d20",
+                   "1227b8ab608f2578f065a1ab166a53494b418a7e99bfef64d06b0b9c2c4c665c")
 
 
 def pair_for_revision(revision):
     # Historical replays retain their own independently signed reference.
-    return {BETA16.revision: BETA15, BETA17.revision: BETA16, BETA18.revision: BETA17, TRIAL.revision: BETA18}.get(revision, TRIAL)
+    return {BETA16.revision: BETA15, BETA17.revision: BETA16, BETA18.revision: BETA17, BETA19.revision: BETA18, TRIAL.revision: BETA19}.get(revision, TRIAL)
 
 
 # Keep BASE tied to the historical archive above.

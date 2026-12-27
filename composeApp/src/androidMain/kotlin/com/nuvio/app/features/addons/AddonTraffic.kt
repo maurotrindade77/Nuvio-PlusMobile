@@ -1,5 +1,7 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.sync.ContentDiagnostics
+import com.nuvio.app.features.home.CatalogWindow
 import com.nuvio.app.features.player.retryAfterDelayMs
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -41,6 +43,18 @@ internal class AddonTraffic(
         }
     }
     private val windows = linkedMapOf<Origin, Window>()
+
+    private fun HttpUrl.serverKey() = "$scheme://$host:$port"
+
+    // Do not consume a permit or delay an explicit HTTP error. Cache, redirect
+    // and cooldown decisions remain in the existing HTTP client.
+    fun catalogWindow(url: HttpUrl): CatalogWindow = synchronized(windows) {
+        val w = windows[url.origin()]
+        val time = now()
+        val wait = if (w == null || w.deadline > time || w.starts.size < 4) 0L
+            else (1_000L - (time - w.starts.first())).coerceIn(0L, 1_000L)
+        CatalogWindow(url.serverKey(), wait)
+    }
 
     // No request paths, tokens or response contents in diagnostics.
     fun counts(url: HttpUrl): Counts = synchronized(windows) {
@@ -94,6 +108,7 @@ internal class AddonTraffic(
     }
 
     private fun acquire(chain: Interceptor.Chain, stream: Boolean): Window {
+        val timer = ContentDiagnostics.start()
         val ticket = Ticket(stream, now())
         val window = synchronized(windows) {
             val time = now()
@@ -131,6 +146,7 @@ internal class AddonTraffic(
             throw InterruptedIOException("Interrupted")
         } finally {
             synchronized(windows) { window.queue.remove(ticket) }
+            ContentDiagnostics.queue(timer, chain.request().url.serverKey(), now() - ticket.since, transport = true)
         }
     }
 }

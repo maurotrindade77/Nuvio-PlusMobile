@@ -31,13 +31,14 @@ class HomeComparisonTest {
                 compare(baseline, iteration, "single", 12, 1)
                 compare(baseline, iteration, "split", 12, 3)
                 compare(baseline, iteration, "slow", 8, 2)
+                compare(baseline, iteration, "busy", 12, 2)
             }
         }
     }
 
     private suspend fun compare(baseline: Boolean, iteration: Int, scenario: String, size: Int, origins: Int) {
         HomeRepository.clear()
-        Beta18HomeRepository.clear()
+        Beta19HomeRepository.clear()
         HomeCatalogSettingsRepository.clearLocalState()
         val servers = List(origins) {
             MockWebServer().apply {
@@ -55,7 +56,8 @@ class HomeComparisonTest {
         }
         try {
             val definitions = (1..size).map { n ->
-                val url = servers[(n - 1) % origins].url("/manifest.json").toString()
+                val server = if (scenario == "busy") (n - 1) / 8 else (n - 1) % origins
+                val url = servers[server].url("/manifest.json").toString()
                 HomeCatalogDefinition("test$n", "Test$n", "Test$n", "Test", url, "movie", "$n", false, "fixed")
             }
             val addons = servers.mapIndexed { index, server ->
@@ -69,27 +71,37 @@ class HomeComparisonTest {
                 ManagedAddon(url, manifest)
             }
             HomeCatalogSettingsRepository.syncCatalogs(addons, definitions)
-            val state = if (baseline) Beta18HomeRepository.uiState else HomeRepository.uiState
+            val state = if (baseline) Beta19HomeRepository.uiState else HomeRepository.uiState
             val start = System.nanoTime()
             fun elapsed() = (System.nanoTime() - start) / 1_000_000L
-            if (baseline) Beta18HomeRepository.refresh(addons, definitions = definitions)
+            if (baseline) Beta19HomeRepository.refresh(addons, definitions = definitions)
             else HomeRepository.refresh(addons, definitions = definitions)
             var first = -1L
             val initial = withTimeout(30_000) {
                 state.onEach { if (it.sections.isNotEmpty() && first < 0) first = elapsed() }.first { !it.isLoading }
             }
             val initialMs = elapsed()
-            assertEquals(if (baseline) size else 4, initial.sections.size)
-            if (!baseline) definitions.drop(4).forEach { HomeRepository.requestCatalog(it.key) }
-            val complete = withTimeout(30_000) { state.first { !it.isLoading && it.sections.size == size } }
+            assertEquals(4, initial.sections.size)
+            definitions.drop(4).forEach {
+                if (baseline) Beta19HomeRepository.requestCatalog(it.key) else HomeRepository.requestCatalog(it.key)
+            }
+            val otherKeys = definitions.drop(8).map { it.key }
+            var other = -1L
+            val complete = withTimeout(30_000) {
+                state.onEach { current ->
+                    if (scenario == "busy" && other < 0 && current.sections.any { it.key in otherKeys }) {
+                        other = elapsed()
+                    }
+                }.first { !it.isLoading && it.sections.size == size }
+            }
             val total = elapsed()
             assertEquals(definitions.map { it.key }, complete.sections.map { it.key })
             assertEquals(size, servers.sumOf { it.requestCount })
-            val version = if (baseline) 18 else 19
-            println("HOME_PAIR $scenario,$iteration,$version,$first,$initialMs,${initial.sections.size},$total,$size")
+            val version = if (baseline) 19 else 20
+            println("HOME_PAIR $scenario,$iteration,$version,$first,$initialMs,${initial.sections.size},$total,$size,$other")
         } finally {
             HomeRepository.clear()
-            Beta18HomeRepository.clear()
+            Beta19HomeRepository.clear()
             servers.forEach { it.shutdown() }
         }
     }

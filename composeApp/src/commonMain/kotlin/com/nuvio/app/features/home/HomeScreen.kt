@@ -887,6 +887,15 @@ fun HomeScreen(
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
         enabledHomeItems.withDuplicateSafeLazyKeys(HomeCatalogSettingsItem::key)
     }
+    ScreenActivityEffect(homeListState, keyedEnabledHomeItems, activeProfileId) { active ->
+        if (!active) return@ScreenActivityEffect
+        val catalogKeys = keyedEnabledHomeItems.associate { it.lazyKey to it.value.key }
+        snapshotFlow {
+            homeListState.layoutInfo.visibleItemsInfo.mapNotNullTo(mutableSetOf()) { item ->
+                catalogKeys[item.key]
+            }
+        }.collect { HomeRepository.visibleCatalogs(it) }
+    }
     val resolvedBadgeInputs = remember(activeProfileId, effectiveWatchProgressSource) {
         mutableStateOf<Triple<WatchedUiState, List<WatchProgressEntry>, String>?>(null)
     }

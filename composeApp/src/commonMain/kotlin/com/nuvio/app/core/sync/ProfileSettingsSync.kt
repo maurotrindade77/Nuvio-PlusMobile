@@ -38,6 +38,9 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,6 +85,10 @@ object ProfileSettingsSync {
     @Volatile
     private var skipNextPushSignature: String? = null
 
+    // Keep background reads from overwriting changes during the local push debounce.
+    @Volatile
+    private var pendingLocalSignature: String? = null
+
     private var observeJob: Job? = null
 
     fun startObserving() {
@@ -94,29 +102,34 @@ object ProfileSettingsSync {
     fun clearAccountState() {
         observeJob?.cancel()
         observeJob = null
+        pendingLocalSignature = null
         skipNextPushSignature = null
         ProviderCredentialSync.clearAccountState()
         MediaServerSync.clearAccountState()
     }
 
     fun onProfileChanged() {
+        pendingLocalSignature = null
         if (observeJob?.isActive != true) return
         skipNextPushSignature = currentObservedStateSignature()
         ProviderCredentialSync.onProfileChanged()
     }
 
-    suspend fun pull(profileId: Int): Boolean {
+    suspend fun pull(profileId: Int, automatic: Boolean = false): Boolean {
+        val account = AuthRepository.state.value
         ensureRepositoriesLoaded()
         return syncMutex.withLock {
             if (ProfileRepository.activeProfileId != profileId) {
                 log.d { "pull(profileId=$profileId) — skipped because profile is no longer active" }
                 return@withLock false
             }
-            isServerSyncInFlight = true
+            // A local edit during a background read must still queue its normal push.
+            isServerSyncInFlight = !automatic
             try {
                 val localBlob = exportSettingsBlob()
                 if (ProfileRepository.activeProfileId != profileId) return@withLock false
                 val localSignature = buildSignature(localBlob)
+                if (automatic && pendingLocalSignature == localSignature) return@withLock false
 
                 val params = buildJsonObject {
                     put("p_profile_id", profileId)
@@ -124,6 +137,9 @@ object ProfileSettingsSync {
                 }
                 val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profile_settings_blob", params)
                 if (ProfileRepository.activeProfileId != profileId) return@withLock false
+                currentCoroutineContext().ensureActive()
+                if (AuthRepository.state.value != account) return@withLock false
+                if (automatic && currentObservedStateSignature() != localSignature) return@withLock false
                 val response = result.decodeList<SettingsBlobResponse>().firstOrNull()
                 val remoteJson = response?.settingsJson
 
@@ -137,6 +153,7 @@ object ProfileSettingsSync {
                     val remoteBlob = runCatching {
                         json.decodeFromJsonElement(MobileProfileSettingsBlob.serializer(), remoteJson)
                     }.getOrElse { error ->
+                        if (automatic) throw error
                         log.e(error) { "pull(profileId=$profileId) — failed to decode remote settings blob" }
                         return@withLock false
                     }
@@ -156,6 +173,7 @@ object ProfileSettingsSync {
                 log.i { "pull(profileId=$profileId) — applied remote settings blob" }
                 true
             } catch (error: Exception) {
+                if (automatic || error is CancellationException) throw error
                 log.e(error) { "pull(profileId=$profileId) — FAILED" }
                 false
             } finally {
@@ -209,6 +227,11 @@ object ProfileSettingsSync {
             combine(signatureFlows) { currentObservedStateSignature() }
                 .distinctUntilChanged()
                 .drop(1)
+                .onEach { signature ->
+                    if (!isApplyingRemoteBlob && !isServerSyncInFlight && signature != skipNextPushSignature) {
+                        pendingLocalSignature = signature
+                    }
+                }
                 .debounce(PUSH_DEBOUNCE_MS)
                 .collect { signature ->
                     val authState = AuthRepository.state.value
@@ -219,7 +242,9 @@ object ProfileSettingsSync {
                         skipNextPushSignature = null
                         return@collect
                     }
-                    pushCurrentProfileToRemote()
+                    if (pushCurrentProfileToRemote() && pendingLocalSignature == signature) {
+                        pendingLocalSignature = null
+                    }
                 }
         }
     }

@@ -210,7 +210,7 @@ internal enum class ProfileSyncRequestKind {
     Full,
 }
 
-internal enum class ActivityDomain { Library, Watch }
+internal enum class ActivityDomain { Library, Watch, Panel }
 
 internal class ProfileSyncRequestGate {
     private val lock = SynchronizedObject()
@@ -316,6 +316,7 @@ object SyncManager {
     private var activityPullFreshness = ProfilePullFreshness()
     private var watchPullFreshness = ProfilePullFreshness()
     private var fullPullFreshness = ProfilePullFreshness()
+    private var panelFreshness = PanelFreshness()
 
     private val profileSyncOperations = ProfileSyncOperations(
         pullAddons = { profileId -> AddonRepository.pullFromServer(profileId) },
@@ -365,6 +366,7 @@ object SyncManager {
                 activityPullFreshness = ProfilePullFreshness()
                 watchPullFreshness = ProfilePullFreshness()
                 fullPullFreshness = ProfilePullFreshness()
+                panelFreshness = PanelFreshness()
             }
         }
         foregroundJob?.cancel()
@@ -375,7 +377,15 @@ object SyncManager {
         accountScope
     }
 
-    fun requestForegroundPull(profileId: Int, force: Boolean = false) {
+    internal suspend fun refreshForegroundPanel(profileId: Int, account: AuthState.Authenticated) {
+        if (account.isAnonymous || !synchronized(pullStateLock) { panelFreshness.due(profileId) }) return
+        delay(FOREGROUND_PULL_DELAY_MS)
+        if (AuthRepository.state.value != account || ProfileRepository.activeProfileId != profileId) return
+        if (!synchronized(pullStateLock) { panelFreshness.due(profileId) }) return
+        startActivityProfilePull(profileId, "panel", pullLibrary = false, pullWatchActivity = false, panel = true)
+    }
+
+    fun requestForegroundPull(profileId: Int, force: Boolean = false, navigation: Boolean = false) {
         val authState = AuthRepository.state.value
         if (authState !is AuthState.Authenticated || authState.isAnonymous) return
 
@@ -400,8 +410,9 @@ object SyncManager {
                         delay(FOREGROUND_PULL_DELAY_MS)
                     }
                     if (!force && hasRecentActivityPull(profileId)) return@launch
-                    if (ProfileRepository.activeProfileId != profileId) return@launch
-                    startActivityProfilePull(profileId = profileId, reason = "foreground")
+                    if (AuthRepository.state.value != authState || ProfileRepository.activeProfileId != profileId) return@launch
+                    startActivityProfilePull(profileId, if (navigation) "navigation" else "foreground",
+                        pullWatchActivity = !navigation)
                 } finally {
                     synchronized(pullStateLock) {
                         if (foregroundPullJob === requestJob) {
@@ -490,6 +501,7 @@ object SyncManager {
                 watchPullFreshness = watchPullFreshness.recordIfSuccessful(
                     profileId, EpisodeReleaseDatePlatform.nowEpochMs(), syncResult,
                 )
+                if (syncResult.succeeded) panelFreshness.record(profileId)
                 fullPullFreshness = fullPullFreshness.recordIfSuccessful(
                     profileId = profileId,
                     completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
@@ -531,6 +543,7 @@ object SyncManager {
         reason: String,
         pullLibrary: Boolean = true,
         pullWatchActivity: Boolean = true,
+        panel: Boolean = false,
     ) {
         val authState = AuthRepository.state.value
         if (authState !is AuthState.Authenticated || authState.isAnonymous) return
@@ -541,62 +554,89 @@ object SyncManager {
             profileId = profileId,
             kind = ProfileSyncRequestKind.Activity,
             domains = buildSet {
+                if (panel) add(ActivityDomain.Panel)
                 if (pullLibrary) add(ActivityDomain.Library)
                 if (pullWatchActivity) add(ActivityDomain.Watch)
             },
         ) { requested ->
-            val includeLibrary = ActivityDomain.Library in requested
-            val currentAuthState = AuthRepository.state.value
-            if (currentAuthState != authState) return@launch
-            if (ProfileRepository.activeProfileId != profileId) return@launch
-
-            // Reserve before dispatch so a slow or failed response cannot create a retry burst.
-            val includeWatch = ActivityDomain.Watch in requested && synchronized(pullStateLock) {
-                val now = EpisodeReleaseDatePlatform.nowEpochMs()
-                if (watchPullFreshness.watchWaitMs(profileId, now) > 0L) false else {
-                    watchPullFreshness = ProfilePullFreshness(profileId, now)
-                    true
-                }
-            }
-            if (!includeWatch && !includeLibrary) return@launch
-            log.i { "Activity sync started profile=$profileId reason=$reason" }
-            val timer = ContentDiagnostics.start()
-            val syncResult = runActivityProfileSync(
-                profileId = profileId,
-                pullLibrary = includeLibrary,
-                pullWatchActivity = includeWatch,
-                operations = profileActivitySyncOperations,
-                onFailure = { step, error ->
-                    log.e(error) { "Activity sync step failed profile=$profileId step=$step" }
-                },
-            )
-            val operation = when {
-                includeWatch && includeLibrary -> ContentOperation.Activity
-                includeWatch -> ContentOperation.Watch
-                else -> ContentOperation.Library
-            }
-            ContentDiagnostics.sync(timer, operation, syncResult.failedSteps.size)
-            synchronized(pullStateLock) {
-                if (includeWatch) watchPullFreshness = watchPullFreshness.recordIfSuccessful(
-                    profileId, EpisodeReleaseDatePlatform.nowEpochMs(), syncResult,
-                )
-                if (includeLibrary) activityPullFreshness = activityPullFreshness.recordIfSuccessful(
-                    profileId = profileId,
-                    completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                    result = syncResult,
-                )
-            }
-            if (!syncResult.succeeded) {
-                log.w {
-                    "Activity sync incomplete profile=$profileId reason=$reason failedSteps=${syncResult.failedSteps}"
-                }
-            }
-            log.i { "Activity sync completed profile=$profileId reason=$reason" }
+            executeActivityPass(profileId, authState, requested, reason)
         }
 
         if (result == ProfileSyncRequestResult.Coalesced) {
             log.d { "Activity sync coalesced profile=$profileId reason=$reason" }
         }
+    }
+
+    private suspend fun executeActivityPass(
+        profileId: Int,
+        authState: AuthState.Authenticated,
+        requested: Set<ActivityDomain>,
+        reason: String,
+    ) = coroutineScope {
+        val includeLibrary = ActivityDomain.Library in requested
+        val currentAuthState = AuthRepository.state.value
+        if (currentAuthState != authState) return@coroutineScope
+        if (ProfileRepository.activeProfileId != profileId) return@coroutineScope
+
+        // The gate can attach a missing domain to another activity request.
+        // Use the domains of this pass, not the flags of its original caller.
+        val includePanel = ActivityDomain.Panel in requested && synchronized(pullStateLock) {
+            panelFreshness.due(profileId).also { if (it) panelFreshness.record(profileId) }
+        }
+        if (includePanel) {
+            launch {
+                val sample = ContentDiagnostics.start()
+                val failures = refreshPanel(
+                    current = { AuthRepository.state.value == authState && ProfileRepository.activeProfileId == profileId },
+                    settings = { ProfileSettingsSync.pull(profileId, automatic = true) },
+                    addons = { AddonRepository.pullFromServer(profileId, automatic = true) },
+                    catalogs = { HomeCatalogSettingsSyncService.pullFromServer(profileId, automatic = true) },
+                )
+                ContentDiagnostics.sync(sample, ContentOperation.Panel, failures)
+            }
+        }
+        // Reserve before dispatch so a slow or failed response cannot create a retry burst.
+        val includeWatch = ActivityDomain.Watch in requested && synchronized(pullStateLock) {
+            val now = EpisodeReleaseDatePlatform.nowEpochMs()
+            if (watchPullFreshness.watchWaitMs(profileId, now) > 0L) false else {
+                watchPullFreshness = ProfilePullFreshness(profileId, now)
+                true
+            }
+        }
+        if (!includeWatch && !includeLibrary) return@coroutineScope
+        log.i { "Activity sync started profile=$profileId reason=$reason" }
+        val timer = ContentDiagnostics.start()
+        val syncResult = runActivityProfileSync(
+            profileId = profileId,
+            pullLibrary = includeLibrary,
+            pullWatchActivity = includeWatch,
+            operations = profileActivitySyncOperations,
+            onFailure = { step, error ->
+                log.e(error) { "Activity sync step failed profile=$profileId step=$step" }
+            },
+        )
+        val operation = when {
+            includeWatch && includeLibrary -> ContentOperation.Activity
+            includeWatch -> ContentOperation.Watch
+            else -> ContentOperation.Library
+        }
+        ContentDiagnostics.sync(timer, operation, syncResult.failedSteps.size)
+        synchronized(pullStateLock) {
+            if (includeWatch) watchPullFreshness = watchPullFreshness.recordIfSuccessful(
+                profileId, EpisodeReleaseDatePlatform.nowEpochMs(), syncResult,
+            )
+            if (includeLibrary) activityPullFreshness = activityPullFreshness.recordIfSuccessful(
+                profileId = profileId,
+                completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+                result = syncResult,
+            )
+        }
+        if (!syncResult.succeeded) {
+            log.w {
+                "Activity sync incomplete profile=$profileId reason=$reason failedSteps=${syncResult.failedSteps}"
+            }
+        }
+        log.i { "Activity sync completed profile=$profileId reason=$reason" }
     }
 
     fun startPeriodicNuvioSyncPull(profileId: Int) {

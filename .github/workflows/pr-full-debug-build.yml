@@ -280,12 +280,12 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '177'
+      ARM64_VERSION_CODE: '178'
       IMDB_RATINGS_API_BASE_URL: https://seriesgraph.com
       IMDB_TAPFRAME_API_BASE_URL: https://imdb.tapframe.space
-      ARM64_VERSION_NAME: 1.1.0-beta.19
-      TRIAL_PACKAGE: com.nuvio.plus.performance.beta19
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 19
+      ARM64_VERSION_NAME: 1.1.0-beta.20
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta20
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 20
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -353,7 +353,7 @@ jobs:
           artifact-ids: 16714738523
           path: ${{ runner.temp }}/beta9
 
-      - name: Retrieve signed beta.18 for installation and playback comparison
+      - name: Retrieve signed beta.19 for installation and playback comparison
         if: env.SIDE_BY_SIDE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -361,15 +361,15 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           for attempt in 1 2 3; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17953897310/zip" > beta18.zip; then
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17981138570/zip" > beta19.zip; then
               break
             fi
             [[ "$attempt" != 3 ]] || exit 1
             sleep 5
           done
-          echo '6ccd94bddc9edf6b93195d2114a191c5c4e13dee27bb9a11f9b2e875849d4abb  beta18.zip' | sha256sum -c -
-          unzip -q beta18.zip -d beta18
-          test -s beta18/nuvio-mobile-full-optimized-arm64-teste.apk
+          echo 'b54e1d44cc5f047a6a8bb01af21e4eac02e532781851e0749572ec85422de346  beta19.zip' | sha256sum -c -
+          unzip -q beta19.zip -d beta19
+          test -s beta19/nuvio-mobile-full-optimized-arm64-teste.apk
 
       - name: Retrieve signed beta.15 for coexistence
         if: env.SIDE_BY_SIDE == 'true'
@@ -614,7 +614,7 @@ jobs:
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/android-regression.log"
 
-      - name: Compare Home with the beta.18 scheduler
+      - name: Compare Home with the beta.19 scheduler
         if: env.ARM64_FULL == 'true'
         run: python3 .github/scripts/home-comparison.py
 

@@ -176,4 +176,65 @@ class HomeLoadingTest {
             assertEquals(2, server.requestCount)
         }
     }
+
+    @Test
+    fun busyServerDoesNotOccupyAllFourSlotsOrChangeTheProfileOrder() = runBlocking {
+        MockWebServer().use { a ->
+            MockWebServer().use { b ->
+                val arrivals = java.util.concurrent.CopyOnWriteArrayList<String>()
+                fun replies(name: String) = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        arrivals.add(name)
+                        return row()
+                    }
+                }
+                a.dispatcher = replies("a")
+                b.dispatcher = replies("b")
+                load(addon(a, "a", 8), addon(b, "b", 4))
+                awaitRows(4)
+                (5..8).forEach { HomeRepository.requestCatalog("a:movie:$it") }
+                (1..4).forEach { HomeRepository.requestCatalog("b:movie:$it") }
+                val all = awaitRows(12)
+                assertEquals("b", arrivals[4])
+                assertEquals(8, a.requestCount)
+                assertEquals(4, b.requestCount)
+                assertEquals((1..8).map { "a:movie:$it" } + (1..4).map { "b:movie:$it" },
+                    all.sections.map { it.key })
+                assertTrue(ContentDiagnostics.serverWaits.value.any { it.homePeakMs > 0 })
+            }
+        }
+    }
+
+    @Test
+    fun visibleLoadedRowHasPriorityOnRevalidationWithoutTriggeringExtraReads() = runBlocking {
+        val servers = List(5) { MockWebServer().apply { start() } }
+        val release = CountDownLatch(1)
+        try {
+            servers.forEach { it.enqueue(row()) }
+            val addons = servers.mapIndexed { index, server -> addon(server, "source$index", 1) }.toTypedArray()
+            load(*addons)
+            awaitRows(4)
+            HomeRepository.requestCatalog("source4:movie:1")
+            awaitRows(5)
+            HomeRepository.visibleCatalogs(setOf("source4:movie:1"))
+            assertEquals(5, servers.sumOf { it.requestCount })
+            servers.forEach { server ->
+                server.takeRequest()
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        release.await(8, TimeUnit.SECONDS)
+                        return row("new")
+                    }
+                }
+            }
+            load(*addons, force = true)
+            assertTrue(servers.last().takeRequest(4, TimeUnit.SECONDS) != null)
+            release.countDown()
+            assertTrue(awaitRows(5).sections.all { it.items.single().name == "new" })
+            assertEquals(10, servers.sumOf { it.requestCount })
+        } finally {
+            release.countDown()
+            servers.forEach { it.shutdown() }
+        }
+    }
 }

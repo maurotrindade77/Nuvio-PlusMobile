@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,9 @@ object HomeRepository {
     // and parsing stay outside this lock. A job's identity fences profile changes.
     private val lock = SynchronizedObject()
     private val jobs = mutableMapOf<String, Job>()
+    private val queuedAt = mutableMapOf<String, ContentDiagnostics.Timer>()
+    private var wakeup: Job? = null
+    private var visibleKeys = emptySet<String>()
     private val attempted = mutableMapOf<String, TimeMark>()
     private val failures = mutableMapOf<String, String?>()
     private val demanded = mutableSetOf<String>()
@@ -108,6 +112,14 @@ object HomeRepository {
         if (markStaleRows()) schedule()
     }
 
+    // A viewport change only changes the priority of work already requested.
+    internal fun visibleCatalogs(keys: Set<String>) = synchronized(lock) {
+        if (visibleKeys != keys) {
+            visibleKeys = keys
+            if (queuedAt.isNotEmpty()) schedule()
+        }
+    }
+
     internal fun requestCatalog(key: String) = synchronized(lock) {
         val definition = currentDefinitions.firstOrNull { it.key == key } ?: return@synchronized
         if (key in pendingKeys && demanded.add(definition.cacheKey)) schedule()
@@ -143,12 +155,33 @@ object HomeRepository {
             val key = definition.cacheKey
             key !in jobs && (key !in attempted || key in forceKeys)
         }
+            .sortedByDescending { it.key in visibleKeys }
         pendingKeys = visible.filter { it.cacheKey !in attempted || it.cacheKey in forceKeys }
             .mapTo(mutableSetOf()) { it.key }
         if (queue.isNotEmpty() && measurement == null) {
             measurement = HomeMeasurement(wanted.count { it.cacheKey in cachedSections && it !in queue })
         }
-        for (definition in queue.take((MAX_CATALOG_READS - jobs.size).coerceAtLeast(0))) {
+        // Leave slots free for other origins when a network window is full. This
+        // hint is bounded to one window. Only the HTTP interceptor grants permits.
+        wakeup?.cancel()
+        wakeup = null
+        queuedAt.keys.retainAll(queue.mapTo(mutableSetOf()) { it.cacheKey })
+        queue.forEach { queuedAt.getOrPut(it.cacheKey) { ContentDiagnostics.start() } }
+        var nextWake = Long.MAX_VALUE
+        val hints = mutableMapOf<String, CatalogWindow>()
+        for (definition in queue) {
+            if (jobs.size >= MAX_CATALOG_READS) break
+            val timer = queuedAt.getValue(definition.cacheKey)
+            val window = if (definition.serverConnectionId == null) {
+                hints.getOrPut(definition.manifestUrl) { catalogWindow(definition.manifestUrl) }
+            } else CatalogWindow()
+            val remaining = minOf(window.waitMs, 1_000L - timer.elapsedMs())
+            if (remaining > 0L) {
+                nextWake = minOf(nextWake, remaining)
+                continue
+            }
+            queuedAt.remove(definition.cacheKey)
+            window.origin?.let { ContentDiagnostics.queue(timer, it, timer.elapsedMs(), transport = false) }
             val key = definition.cacheKey
             val revalidate = forceKeys.remove(key) || key in attempted
             measurement?.let { it.reads++ }
@@ -177,8 +210,23 @@ object HomeRepository {
             job.start()
         }
 
+        if (nextWake != Long.MAX_VALUE && jobs.size < MAX_CATALOG_READS) {
+            val alarm = scope.launch(start = CoroutineStart.LAZY) {
+                delay(nextWake)
+                val worker = coroutineContext[Job]
+                synchronized(lock) {
+                    if (wakeup === worker) {
+                        wakeup = null
+                        schedule()
+                    }
+                }
+            }
+            wakeup = alarm
+            alarm.start()
+        }
+
         lastErrorMessage = failures.entries.firstOrNull { it.key in eligible }?.value
-        val loading = jobs.isNotEmpty()
+        val loading = jobs.isNotEmpty() || wakeup != null
         val canExpand = !loading && pendingKeys.isNotEmpty()
         publishCurrentState(
             isLoading = loading || (canExpand && _uiState.value.sections.isEmpty()),
@@ -219,6 +267,10 @@ object HomeRepository {
     fun clear() = synchronized(lock) {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
+        wakeup?.cancel()
+        wakeup = null
+        queuedAt.clear()
+        visibleKeys = emptySet()
         cachedSections.clear()
         attempted.clear()
         demanded.clear()
@@ -568,3 +620,7 @@ private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 
 internal fun isHomeCatalogStale(ageMs: Long, failed: Boolean): Boolean =
     ageMs >= (if (failed) 60_000L else 15 * 60_000L)
+
+/** Only scheme, normalized host and port. The origin never leaves the in-memory lookup. */
+internal data class CatalogWindow(val origin: String? = null, val waitMs: Long = 0)
+internal expect fun catalogWindow(manifestUrl: String): CatalogWindow

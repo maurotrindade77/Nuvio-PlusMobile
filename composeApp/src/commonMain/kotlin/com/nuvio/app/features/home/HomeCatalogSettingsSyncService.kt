@@ -10,6 +10,9 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -90,11 +93,17 @@ object HomeCatalogSettingsSyncService {
     @Volatile
     private var cachedSharedSettings: CachedSharedSettings? = null
 
-    suspend fun pullFromServer(profileId: Int) {
+    suspend fun pullFromServer(profileId: Int, automatic: Boolean = false) {
         runCatching {
             val pullToken = currentPullToken(profileId) ?: return
+            if (automatic && pushJob?.isActive == true) return
             val localPayload = HomeCatalogSettingsRepository.exportToSyncPayload()
             val remoteBlob = fetchRemoteBlob(profileId)
+            currentCoroutineContext().ensureActive()
+            if (currentPullToken() != pullToken) return
+            if (automatic && (pushJob?.isActive == true ||
+                    HomeCatalogSettingsRepository.exportToSyncPayload() != localPayload)
+            ) return
             cachedSharedSettings = CachedSharedSettings(
                 token = pullToken,
                 settingsJson = remoteBlob?.settingsJson ?: buildJsonObject { },
@@ -110,6 +119,7 @@ object HomeCatalogSettingsSyncService {
             }
 
             if (remotePayload == null) {
+                if (automatic) error("Invalid Home preferences")
                 log.w { "pullFromServer — failed to parse remote home catalog settings" }
                 markInitialPullComplete(pullToken)
                 return
@@ -127,6 +137,7 @@ object HomeCatalogSettingsSyncService {
             markInitialPullComplete(pullToken)
         }.onFailure { e ->
             isSyncingFromRemote = false
+            if (automatic || e is CancellationException) throw e
             log.e(e) { "pullFromServer — FAILED" }
         }
     }

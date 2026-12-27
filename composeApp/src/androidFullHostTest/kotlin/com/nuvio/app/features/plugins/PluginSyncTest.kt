@@ -150,6 +150,26 @@ class PluginSyncTest {
     }
 
     @Test
+    fun panelEnablesACachedDisabledAddonAndOnlyLoadsItsManifestOnce(): Unit = runBlocking {
+        AddonStorage.saveInstalledAddonUrls(1, listOf(manifestUrl))
+        AddonStorage.saveAddonEnabledStates(1, mapOf(manifestUrl to false))
+        AddonRepository.initialize()
+        val panel = """[{"url":"$manifestUrl","enabled":true,"name":"Visible"}]"""
+        respond(panel)
+        respond("""{"id":"test","name":"Test","version":"1.0.0","resources":["catalog"],"types":["movie"]}""")
+        AddonRepository.pullFromServer(1, automatic = true)
+        withTimeout(5_000) {
+            AddonRepository.uiState.first { it.addons.single().manifest != null }
+        }
+        val calls = List(2) { assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+        assertEquals(listOf("/rest/v1/addons", "/plugin/manifest.json"), calls.map { it.requestUrl?.encodedPath })
+        assertTrue(calls.all { it.method == "GET" })
+        respond(panel)
+        AddonRepository.pullFromServer(1, automatic = true)
+        assertPullsOnly("addons")
+    }
+
+    @Test
     fun emptyRemoteRemovesCachedAddonsWithoutUploadingAndStaysEmptyAfterReload(): Unit = runBlocking {
         AddonStorage.saveInstalledAddonUrls(1, listOf(manifestUrl))
         AddonStorage.saveAddonEnabledStates(1, mapOf(manifestUrl to false))

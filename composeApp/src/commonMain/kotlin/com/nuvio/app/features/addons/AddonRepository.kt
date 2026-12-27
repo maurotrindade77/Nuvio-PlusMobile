@@ -95,7 +95,7 @@ object AddonRepository {
         storedUrls.forEach { manifestUrl ->
             val existing = existingByUrl[manifestUrl]
             val addon = _uiState.value.addons.firstOrNull { it.manifestUrl == manifestUrl }
-            if (addon?.enabled == true && (existing == null || (addon.manifest == null && !addon.isRefreshing))) {
+            if (addon?.enabled == true && addon.manifest == null && existing?.isRefreshing != true) {
                 refreshAddon(manifestUrl)
             }
         }
@@ -119,18 +119,28 @@ object AddonRepository {
         _uiState.value = AddonsUiState()
     }
 
-    suspend fun pullFromServer(profileId: Int) {
-        currentProfileId = resolveEffectiveProfileId(profileId)
+    suspend fun pullFromServer(profileId: Int, automatic: Boolean = false) {
+        val account = AuthRepository.state.value
+        val target = resolveEffectiveProfileId(profileId)
+        if (automatic && (currentProfileId != target || pushJobsByProfile[target]?.isActive == true)) return
+        val before = _uiState.value.addons
+        currentProfileId = target
         log.i { "pullFromServer() — profileId=$profileId, initialized=$initialized" }
         runCatching {
             val rows = SupabaseProvider.client.postgrest
                 .from("addons")
                 .select {
-                    filter { eq("profile_id", currentProfileId) }
+                    filter { eq("profile_id", target) }
                     order("sort_order", Order.ASCENDING)
                 }
                 .decodeList<AddonRow>()
 
+            currentCoroutineContext().ensureActive()
+            if (AuthRepository.state.value != account || currentProfileId != target ||
+                ProfileRepository.activeProfileId != profileId || resolveEffectiveProfileId(profileId) != target
+            ) return
+            // Never replace a local edit or an in-flight manifest with an older panel snapshot.
+            if (automatic && (before != _uiState.value.addons || pushJobsByProfile[target]?.isActive == true)) return
             val rowsByUrl = linkedMapOf<String, AddonRow>()
             rows.forEach { row ->
                 val manifestUrl = ensureManifestSuffix(row.url)
@@ -141,30 +151,38 @@ object AddonRepository {
 
             val urls = rowsByUrl.keys.toList()
             log.i { "pullFromServer() — server returned ${rows.size} addons" }
-            urls.forEachIndexed { i, u -> log.d { "  server[$i]: $u" } }
 
-            val existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
-            _uiState.value = AddonsUiState(
+            val previous = _uiState.value
+            val existingByUrl = previous.addons.associateBy(ManagedAddon::manifestUrl)
+            val updated = previous.copy(
                 addons = urls.map { url ->
-                    val row = rowsByUrl[url]
-                    existingByUrl[url].toPendingAddon(
-                        manifestUrl = url,
-                        userSetName = row?.name?.takeIf { it.isNotBlank() },
-                        enabled = row?.enabled,
-                    )
+                    val row = rowsByUrl.getValue(url)
+                    val existing = existingByUrl[url]
+                    val name = row.name?.takeIf { it.isNotBlank() }
+                    if (automatic && existing != null && existing.enabled == row.enabled) {
+                        existing.copy(userSetName = name)
+                    } else {
+                        existing.toPendingAddon(manifestUrl = url, userSetName = name, enabled = row.enabled)
+                    }
                 },
             )
+            if (automatic) {
+                if (previous.addons != before || !_uiState.compareAndSet(previous, updated)) return
+            } else {
+                _uiState.value = updated
+            }
             persist()
             urls.forEach { url ->
                 val existing = existingByUrl[url]
                 val addon = _uiState.value.addons.firstOrNull { it.manifestUrl == url }
-                if (addon?.enabled == true && (existing == null || (addon.manifest == null && !addon.isRefreshing))) {
+                if (addon?.enabled == true && addon.manifest == null && existing?.isRefreshing != true) {
                     refreshAddon(url)
                 }
             }
             initialized = true
             log.i { "pullFromServer() — applied ${urls.size} addons to state" }
         }.onFailure { e ->
+            if (automatic || e is CancellationException) throw e
             log.e(e) { "pullFromServer() — FAILED" }
         }
     }

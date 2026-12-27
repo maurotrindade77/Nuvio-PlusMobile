@@ -110,6 +110,8 @@ internal fun AndroidDnsSettings(
             SettingsGroupDivider(isTablet = isTablet)
             LivePlaybackTraceSettings(isTablet)
             SettingsGroupDivider(isTablet = isTablet)
+            ContentLogSettings(isTablet)
+            SettingsGroupDivider(isTablet = isTablet)
             PlaybackLogSettings(isTablet)
             SettingsGroupDivider(isTablet = isTablet)
             ClearPlaybackDiagnostics(isTablet)

@@ -18,6 +18,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.MobileUsage
 import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.sync.ContentDiagnostics
+import com.nuvio.app.core.sync.ContentOperation
 import com.nuvio.app.features.player.*
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.formatBytes
@@ -299,4 +301,52 @@ private fun LogAttemptDetails(row: LogAttempt) = with(row) {
             Text(stringResource(Res.string.log_errors, errors, failures, cancelled))
         }
     }
+}
+
+@Composable
+internal fun ContentLogSettings(isTablet: Boolean) {
+    val owner = logOwner()
+    var open by remember(owner) { mutableStateOf(false) }
+    SettingsNavigationRow(
+        title = stringResource(Res.string.content_log_title),
+        description = stringResource(Res.string.content_log_about),
+        isTablet = isTablet,
+        onClick = { open = true },
+    )
+    if (!open) return
+    val samples by ContentDiagnostics.recent.collectAsStateWithLifecycle()
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(Res.string.content_log_title)) },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { Text(stringResource(Res.string.content_log_scope)) }
+                items(samples) { sample ->
+                    val label = when (sample.operation) {
+                        ContentOperation.Home -> Res.string.content_log_home
+                        ContentOperation.Profile -> Res.string.content_log_profile
+                        ContentOperation.Activity -> Res.string.content_log_activity
+                        ContentOperation.Watch -> Res.string.content_log_watch
+                        ContentOperation.Library -> Res.string.content_log_library
+                    }
+                    Column {
+                        Text("${stringResource(label)} · ${sample.elapsedMs} ms", style = MaterialTheme.typography.titleSmall)
+                        if (sample.operation == ContentOperation.Home) {
+                            Text(stringResource(Res.string.content_log_rows,
+                                sample.firstRowMs?.toString() ?: "—", sample.reads, sample.reused))
+                        }
+                        Text(stringResource(Res.string.content_log_failures, sample.failures))
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { ContentDiagnostics.clear() }, enabled = samples.isNotEmpty()) {
+                Text(stringResource(Res.string.log_clear))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { open = false }) { Text(stringResource(Res.string.action_close)) }
+        },
+    )
 }

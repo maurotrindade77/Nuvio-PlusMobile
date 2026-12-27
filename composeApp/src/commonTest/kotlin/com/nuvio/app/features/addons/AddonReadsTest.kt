@@ -26,4 +26,24 @@ class AddonReadsTest {
         repeat(3) { ended.receive() }
         assertTrue(starts.tryReceive().isFailure)
     }
+
+    @Test fun aReusedProfileIndexCannotJoinAnEarlierSession() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val reads = AddonReads { _, _ ->
+            if (started.complete(Unit)) {
+                release.await()
+                "old"
+            } else "new"
+        }
+        val first = async { reads.get(1, "same", false) }
+        started.await()
+        reads.invalidate()
+        try {
+            assertEquals("new", reads.get(1, "same", false))
+        } finally {
+            release.complete(Unit)
+        }
+        assertEquals("old", first.await())
+    }
 }

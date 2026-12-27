@@ -210,17 +210,30 @@ internal enum class ProfileSyncRequestKind {
     Full,
 }
 
+internal enum class ActivityDomain { Library, Watch }
+
 internal class ProfileSyncRequestGate {
     private val lock = SynchronizedObject()
     private var activeProfileId: Int? = null
     private var activeKind: ProfileSyncRequestKind? = null
     private var activeJob: Job? = null
+    private var activeDomains = emptySet<ActivityDomain>()
+    private var pendingDomains = emptySet<ActivityDomain>()
+
+    private fun release() {
+        activeJob = null
+        activeKind = null
+        activeProfileId = null
+        activeDomains = emptySet()
+        pendingDomains = emptySet()
+    }
 
     fun launch(
         scope: CoroutineScope,
         profileId: Int,
         kind: ProfileSyncRequestKind = ProfileSyncRequestKind.Full,
-        block: suspend () -> Unit,
+        domains: Set<ActivityDomain> = ActivityDomain.entries.toSet(),
+        block: suspend (Set<ActivityDomain>) -> Unit,
     ): ProfileSyncRequestResult {
         lateinit var newJob: Job
         var previousJob: Job? = null
@@ -228,7 +241,13 @@ internal class ProfileSyncRequestGate {
             val active = activeJob?.takeUnless(Job::isCompleted)
             if (active != null && activeProfileId == profileId) {
                 val activeRequestKind = activeKind
-                if (activeRequestKind == ProfileSyncRequestKind.Full || kind == ProfileSyncRequestKind.Activity) {
+                if (activeRequestKind == ProfileSyncRequestKind.Full) {
+                    return ProfileSyncRequestResult.Coalesced
+                }
+                if (kind == ProfileSyncRequestKind.Activity) {
+                    // A watch-only pull cannot satisfy a library request. Keep one trailing
+                    // pass for the missing domains, without replaying the active work.
+                    pendingDomains = pendingDomains + (domains - activeDomains)
                     return ProfileSyncRequestResult.Coalesced
                 }
             }
@@ -241,18 +260,30 @@ internal class ProfileSyncRequestGate {
             }
 
             newJob = scope.launch(start = CoroutineStart.LAZY) {
-                block()
+                var pass = domains
+                while (isActive) {
+                    block(pass)
+                    pass = synchronized(lock) {
+                        if (activeJob !== newJob) return@launch
+                        if (pendingDomains.isEmpty()) {
+                            // Release atomically with the check so no follow-up can be lost.
+                            release()
+                            return@launch
+                        }
+                        activeDomains = pendingDomains
+                        pendingDomains = emptySet()
+                        activeDomains
+                    }
+                }
             }
+            activeDomains = domains
+            pendingDomains = emptySet()
             activeProfileId = profileId
             activeKind = kind
             activeJob = newJob
             newJob.invokeOnCompletion {
                 synchronized(lock) {
-                    if (activeJob === newJob) {
-                        activeJob = null
-                        activeProfileId = null
-                        activeKind = null
-                    }
+                    if (activeJob === newJob) release()
                 }
             }
             requestResult
@@ -265,11 +296,7 @@ internal class ProfileSyncRequestGate {
 
     fun cancel() {
         val job = synchronized(lock) {
-            activeJob.also {
-                activeJob = null
-                activeProfileId = null
-                activeKind = null
-            }
+            activeJob.also { release() }
         }
         job?.cancel()
     }
@@ -440,6 +467,7 @@ object SyncManager {
             if (ProfileRepository.activeProfileId != profileId) return@launch
 
             log.i { "Full profile sync started profile=$profileId reason=$reason" }
+            val timer = ContentDiagnostics.start()
             WatchProgressSourceCoordinator.pauseAutomaticTransitions()
             val syncResult = try {
                 runOrderedProfileSync(
@@ -474,6 +502,7 @@ object SyncManager {
                         "failedSteps=${syncResult.failedSteps}"
                 }
             }
+            ContentDiagnostics.sync(timer, ContentOperation.Profile, syncResult.failedSteps.size)
             log.i { "Full profile sync completed profile=$profileId reason=$reason" }
         }
 
@@ -511,35 +540,47 @@ object SyncManager {
             scope = accountScopeSnapshot(),
             profileId = profileId,
             kind = ProfileSyncRequestKind.Activity,
-        ) {
+            domains = buildSet {
+                if (pullLibrary) add(ActivityDomain.Library)
+                if (pullWatchActivity) add(ActivityDomain.Watch)
+            },
+        ) { requested ->
+            val includeLibrary = ActivityDomain.Library in requested
             val currentAuthState = AuthRepository.state.value
-            if (currentAuthState !is AuthState.Authenticated || currentAuthState.isAnonymous) return@launch
+            if (currentAuthState != authState) return@launch
             if (ProfileRepository.activeProfileId != profileId) return@launch
 
             // Reserve before dispatch so a slow or failed response cannot create a retry burst.
-            val includeWatch = pullWatchActivity && synchronized(pullStateLock) {
+            val includeWatch = ActivityDomain.Watch in requested && synchronized(pullStateLock) {
                 val now = EpisodeReleaseDatePlatform.nowEpochMs()
                 if (watchPullFreshness.watchWaitMs(profileId, now) > 0L) false else {
                     watchPullFreshness = ProfilePullFreshness(profileId, now)
                     true
                 }
             }
-            if (!includeWatch && !pullLibrary) return@launch
+            if (!includeWatch && !includeLibrary) return@launch
             log.i { "Activity sync started profile=$profileId reason=$reason" }
+            val timer = ContentDiagnostics.start()
             val syncResult = runActivityProfileSync(
                 profileId = profileId,
-                pullLibrary = pullLibrary,
+                pullLibrary = includeLibrary,
                 pullWatchActivity = includeWatch,
                 operations = profileActivitySyncOperations,
                 onFailure = { step, error ->
                     log.e(error) { "Activity sync step failed profile=$profileId step=$step" }
                 },
             )
+            val operation = when {
+                includeWatch && includeLibrary -> ContentOperation.Activity
+                includeWatch -> ContentOperation.Watch
+                else -> ContentOperation.Library
+            }
+            ContentDiagnostics.sync(timer, operation, syncResult.failedSteps.size)
             synchronized(pullStateLock) {
                 if (includeWatch) watchPullFreshness = watchPullFreshness.recordIfSuccessful(
                     profileId, EpisodeReleaseDatePlatform.nowEpochMs(), syncResult,
                 )
-                if (pullLibrary) activityPullFreshness = activityPullFreshness.recordIfSuccessful(
+                if (includeLibrary) activityPullFreshness = activityPullFreshness.recordIfSuccessful(
                     profileId = profileId,
                     completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
                     result = syncResult,

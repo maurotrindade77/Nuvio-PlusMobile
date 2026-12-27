@@ -133,8 +133,8 @@ for key,mutate,label in cases:
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
 
-# The actual ARM64 job uses the published beta.17 as its independent control.
-from startup_evidence import BETA15, BETA16, BETA17, TRIAL, pair_for_revision
+# The actual ARM64 job uses the published beta.18 as its independent control.
+from startup_evidence import BETA15, BETA16, BETA17, BETA18, TRIAL, pair_for_revision
 
 def trial_bundle():
     result = complete()
@@ -174,9 +174,10 @@ def review_trial(bundle):
 
 assert pair_for_revision(BETA16.revision) == BETA15
 assert pair_for_revision(BETA17.revision) == BETA16
-assert pair_for_revision(TRIAL.revision) == BETA17
+assert pair_for_revision(BETA18.revision) == BETA17
+assert pair_for_revision(TRIAL.revision) == BETA18
 assert pair_for_revision(revision) == TRIAL
-assert (TRIAL.control, TRIAL.candidate) == (17, 18)
+assert (TRIAL.control, TRIAL.candidate) == (18, 19)
 assert not review_trial(trial_bundle())
 for name, replacement, reason in [
     ("injected tierForcedLocal", "", "injection tierForcedLocal"),

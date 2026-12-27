@@ -59,6 +59,7 @@ data class HomeUiState(
     val isLoading: Boolean = false,
     val heroItems: List<MetaPreview> = emptyList(),
     val sections: List<HomeCatalogSection> = emptyList(),
+    val pendingCatalogKeys: Set<String> = emptySet(),
     val errorMessage: String? = null,
 )
 

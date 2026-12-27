@@ -2,6 +2,9 @@ package com.nuvio.app.features.addons
 
 import com.nuvio.app.features.player.PlaybackHttpConfiguration
 import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -15,15 +18,25 @@ import kotlinx.coroutines.withContext
 
 /** Share only outstanding reads. Cancel transport when the last interested screen leaves. */
 internal class AddonReads(private val read: suspend (String, Boolean) -> String) {
-    private data class Key(val profile: Int, val url: String, val refresh: Boolean)
+    private data class Key(val generation: Long, val profile: Int, val url: String, val refresh: Boolean)
     private class Entry(val response: Deferred<String>, var readers: Int = 0)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private val pending = mutableMapOf<Key, Entry>()
 
+    private val generation = atomic(0L)
+
+    // Account changes can reuse a profile index. Retire the old keys synchronously,
+    // even if their last readers have not finished asynchronous cancellation yet.
+    fun invalidate() {
+        generation.incrementAndGet()
+    }
+
     suspend fun get(profile: Int, url: String, refresh: Boolean): String {
-        val key = Key(profile, url, refresh)
+        val key = Key(generation.value, profile, url, refresh)
+        val context = currentCoroutineContext()
         val entry = mutex.withLock {
+            context.ensureActive()
             val value = pending[key]?.takeUnless { it.response.isCompleted }
                 ?: Entry(scope.async(start = CoroutineStart.LAZY) { read(url, refresh) }).also { pending[key] = it }
             value.readers++
@@ -45,6 +58,8 @@ internal class AddonReads(private val read: suspend (String, Boolean) -> String)
 }
 
 private val installedReads = AddonReads(::readInstalledAddon)
+internal fun invalidateInstalledReads() = installedReads.invalidate()
+
 internal suspend fun fetchAddonResponseText(url: String, forceRefresh: Boolean = false): String =
     installedReads.get(ProfileRepository.activeProfileId, url, forceRefresh)
 

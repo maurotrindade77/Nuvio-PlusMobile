@@ -2788,4 +2788,14 @@
     <string name="hevc_exhausted">No useful Media3 retry. Checking recovery options.</string>
     <string name="hevc_standard">Video failure. Standard recovery policy retained.</string>
     <string name="hevc_failure">Media3 %1$d · Support %2$s · MediaCodec %3$s</string>
+    <string name="content_log_title">Content sync logs</string>
+    <string name="content_log_about">Home loading times and profile updates</string>
+    <string name="content_log_scope">Up to 20 recent samples, newest first. Cleared when switching profiles or closing the process.</string>
+    <string name="content_log_home">Home</string>
+    <string name="content_log_profile">Full profile</string>
+    <string name="content_log_activity">Library and progress</string>
+    <string name="content_log_watch">Progress and history</string>
+    <string name="content_log_library">Library</string>
+    <string name="content_log_rows">First row %1$s ms · %2$d catalog reads · %3$d reused</string>
+    <string name="content_log_failures">Reported failures %1$d</string>
 </resources>

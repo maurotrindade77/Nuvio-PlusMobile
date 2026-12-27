@@ -2763,4 +2763,14 @@
     <string name="hevc_exhausted">Sem outra tentativa útil no Media3. Verificando as opções de recuperação.</string>
     <string name="hevc_standard">Falha de vídeo. Mantida a política padrão de recuperação.</string>
     <string name="hevc_failure">Media3 %1$d · Suporte %2$s · MediaCodec %3$s</string>
+    <string name="content_log_title">Logs de sincronização</string>
+    <string name="content_log_about">Tempos de carregamento do Início e de atualização do perfil</string>
+    <string name="content_log_scope">Até 20 medições, da mais recente à mais antiga. São apagadas ao trocar de perfil ou encerrar o processo.</string>
+    <string name="content_log_home">Início</string>
+    <string name="content_log_profile">Perfil completo</string>
+    <string name="content_log_activity">Biblioteca e progresso</string>
+    <string name="content_log_watch">Progresso e histórico</string>
+    <string name="content_log_library">Biblioteca</string>
+    <string name="content_log_rows">Primeira fileira %1$s ms · %2$d leituras de catálogo · %3$d reutilizações</string>
+    <string name="content_log_failures">Falhas registradas %1$d</string>
 </resources>

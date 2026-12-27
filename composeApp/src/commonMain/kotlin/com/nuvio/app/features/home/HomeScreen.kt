@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.sync.AppForegroundMonitor
+import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
@@ -227,6 +229,14 @@ fun HomeScreen(
 
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    ScreenActivityEffect(networkStatusUiState.condition, activeProfileId) { active ->
+        if (active && networkStatusUiState.condition == NetworkCondition.Online) {
+            AppForegroundMonitor.events().collect { visibility ->
+                if (visibility == AppVisibility.Foreground) HomeRepository.refreshIfStale()
+            }
+        }
+    }
+
     val historyRequest = HomeWatchHistoryRequest(
         progressEntries = watchProgressUiState.entries,
         hiddenContentIds = watchProgressUiState.hiddenContentIds,
@@ -861,13 +871,6 @@ fun HomeScreen(
     val addonManifestsLoading = addonSignals.manifestsLoading
     val addonManifestErrorMessage = addonSignals.manifestErrorMessage
     val isResolvingHeroSources = addonManifestsLoading || homeUiState.isLoading
-    var firstCatalogReported by remember { mutableStateOf(false) }
-
-    LaunchedEffect(homeUiState.sections.firstOrNull()?.key, onFirstCatalogRendered) {
-        if (firstCatalogReported || homeUiState.sections.isEmpty()) return@LaunchedEffect
-        firstCatalogReported = true
-        onFirstCatalogRendered?.invoke()
-    }
 
     val visibleCollections = remember(collections) {
         collections.filter { it.folders.isNotEmpty() }
@@ -931,6 +934,17 @@ fun HomeScreen(
         addonManifestsLoading = addonManifestsLoading,
         homeCatalogLoading = homeUiState.isLoading,
     )
+
+    // Let local content unlock Home even when the first remote catalog is slow.
+    val initialContentReady = hasRenderableHomeRows || homeUiState.heroItems.isNotEmpty() ||
+        (continueWatchingPreferences.isVisible && hasContinueWatchingRows) ||
+        (!hasActiveAddons && !hasServerLibraries && !isInitialHomeContentLoading)
+    var initialContentReported by remember(activeProfileId) { mutableStateOf(false) }
+    LaunchedEffect(initialContentReady, onFirstCatalogRendered) {
+        if (initialContentReported || !initialContentReady) return@LaunchedEffect
+        initialContentReported = true
+        onFirstCatalogRendered?.invoke()
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
@@ -1183,6 +1197,13 @@ fun HomeScreen(
                                         onPosterClick = onPosterClick,
                                         onPosterLongClick = onPosterLongClick,
                                     )
+                                }
+                            } else if (settingsItem.key in homeUiState.pendingCatalogKeys) {
+                                item(key = keyedSettingsItem.lazyKey, contentType = "skeleton") {
+                                    ScreenActivityEffect(settingsItem.key, activeProfileId) { active ->
+                                        if (active) HomeRepository.requestCatalog(settingsItem.key)
+                                    }
+                                    HomeSkeletonRow(horizontalPadding = homeSectionPadding)
                                 }
                             }
                         }

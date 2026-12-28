@@ -104,18 +104,19 @@ object TraktLibraryRepository {
     init {
         TrackingProviderRegistry.registerProfileStore(TraktLibraryProfileStore)
         scope.launch {
-            var lastMarker: Pair<Int, String>? = null
+            // Compare against the snapshot this profile actually published. A delayed
+            // notification from an earlier profile or a completed manual refresh is stale.
             TraktSyncRepository.state
-                .map { state -> state.snapshot.activities?.let { "${it.watchlistUpdatedAt}|${it.listsUpdatedAt}" } }
-                .distinctUntilChanged()
-                .collect { marker ->
-                    if (marker == null) return@collect
-                    val profileId = ProfileRepository.activeProfileId
-                    val previous = lastMarker
-                    lastMarker = profileId to marker
-                    if (previous != null && previous.first == profileId && previous.second != marker) {
-                        refresh(RefreshMode.CHANGED)
+                .map { state ->
+                    state.snapshot.activities?.let { activities ->
+                        profileGeneration to (activities.watchlistUpdatedAt to activities.listsUpdatedAt)
                     }
+                }
+                .distinctUntilChanged()
+                .collect { event ->
+                    val (generation, _) = event ?: return@collect
+                    if (generation != profileGeneration || !hasCompleteSnapshot) return@collect
+                    if (hasNewMarker()) refresh(RefreshMode.CHANGED, generation)
                 }
         }
     }
@@ -129,8 +130,10 @@ object TraktLibraryRepository {
     fun preloadListTabsAsync() {
         if (!TraktAuthRepository.isAuthenticated.value) return
         if (_uiState.value.listTabs.isNotEmpty() || readsDeferred()) return
+        val profileId = ProfileRepository.activeProfileId
+        val generation = profileGeneration
         scope.launch {
-            runCatching { preloadListTabs() }
+            runCatching { preloadListTabs(profileId, generation) }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     log.w { "Failed to preload Trakt list tabs: ${error.message}" }
@@ -189,24 +192,29 @@ object TraktLibraryRepository {
         TraktSyncRepository.activeProfileId(), TraktSyncRepository.accountKey(),
     )
 
-    private suspend fun preloadListTabs() {
+    private suspend fun preloadListTabs(profileId: Int, generation: Long) {
+        if (!isCurrent(profileId, generation)) return
         ensureLoaded()
         refreshMutex.withLock {
-            if (_uiState.value.listTabs.isNotEmpty() || readsDeferred()) return
-
+            if (!isCurrent(profileId, generation) || _uiState.value.listTabs.isNotEmpty() || readsDeferred()) return
             val headers = headers() ?: return
+            if (!isCurrent(profileId, generation)) return
             val tabs = fetchListTabs(headers).tabs
-            _uiState.value = _uiState.value.copy(
-                listTabs = tabs,
-                errorMessage = null,
-            )
+            synchronized(stateLock) {
+                if (!isCurrent(profileId, generation)) return
+                _uiState.value = _uiState.value.copy(listTabs = tabs, errorMessage = null)
+            }
         }
     }
 
-    private suspend fun refresh(mode: RefreshMode) {
+    private suspend fun refresh(mode: RefreshMode, generation: Long = profileGeneration) {
+        val profileId = ProfileRepository.activeProfileId
+        if (!isCurrent(profileId, generation)) return
         ensureLoaded()
         while (true) {
             val (job, isCovered) = synchronized(stateLock) {
+                if (!isCurrent(profileId, generation)) return
+                if (mode == RefreshMode.CHANGED && (!hasCompleteSnapshot || !hasNewMarker())) return
                 val runningRefresh = refreshJob?.takeIf(Job::isActive)
                 if (runningRefresh != null) {
                     // Automatic callers must not queue behind an already running request: while the
@@ -216,7 +224,7 @@ object TraktLibraryRepository {
                     runningRefresh to (mode == RefreshMode.FULL && refreshJobMode == RefreshMode.FULL)
                 } else {
                     refreshJobMode = mode
-                    scope.launch { refreshOnce(mode) }.also { refreshJob = it } to true
+                    scope.launch { refreshOnce(mode, profileId, generation) }.also { refreshJob = it } to true
                 }
             }
             job.join()
@@ -224,9 +232,7 @@ object TraktLibraryRepository {
         }
     }
 
-    private suspend fun refreshOnce(mode: RefreshMode) {
-        val profileId = ProfileRepository.activeProfileId
-        val generation = profileGeneration
+    private suspend fun refreshOnce(mode: RefreshMode, profileId: Int, generation: Long) {
         refreshMutex.withLock {
             if (!isCurrent(profileId, generation)) return
             if (readsDeferred()) return
@@ -332,6 +338,13 @@ object TraktLibraryRepository {
     private fun isUnmodifiedSince(version: Long): Boolean =
         version == mutationVersion && activeMutations.value == 0
 
+    private fun hasNewMarker(): Boolean {
+        val activities = TraktSyncRepository.state.value.snapshot.activities ?: return false
+        val current = markers
+        return (activities.watchlistUpdatedAt != null && activities.watchlistUpdatedAt != current.watchlistUpdatedAt) ||
+            (activities.listsUpdatedAt != null && activities.listsUpdatedAt != current.listsUpdatedAt)
+    }
+
     private fun hasRemoteChanges(): Boolean {
         val activities = TraktSyncRepository.state.value.snapshot.activities
         return isChanged(markers.watchlistUpdatedAt, activities?.watchlistUpdatedAt) ||
@@ -343,7 +356,8 @@ object TraktLibraryRepository {
 
     private suspend fun ensureAvailable() {
         if (hasCompleteSnapshot) {
-            scope.launch { ensureFresh() }
+            val generation = profileGeneration
+            scope.launch { refresh(RefreshMode.AUTOMATIC, generation) }
         } else {
             refreshNow()
         }

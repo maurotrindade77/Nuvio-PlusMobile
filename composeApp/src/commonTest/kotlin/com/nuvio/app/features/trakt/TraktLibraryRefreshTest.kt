@@ -144,7 +144,31 @@ class TraktLibraryRefreshTest {
 
         TraktLibraryRepository.refreshNow()
 
-        assertEquals(7, takeRequests().size)
+        val calls = takeRequests()
+        assertEquals(7, calls.size, calls.toString())
+        assertEquals(7, calls.distinct().size)
+    }
+
+    @Test
+    fun concurrentManualRefreshesShareTheSameSevenReads() = runBlocking {
+        clock += 6 * 60_000L
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        beforeResponse = { path ->
+            if (path == "/users/me/lists") {
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        val first = async { TraktLibraryRepository.refreshNow() }
+        withTimeout(5_000L) { entered.await() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { TraktLibraryRepository.refreshNow() }
+        release.complete(Unit)
+        first.await()
+        second.await()
+        val calls = takeRequests()
+        assertEquals(7, calls.size, calls.toString())
+        assertEquals(7, calls.distinct().size)
     }
 
     @Test

@@ -91,6 +91,8 @@ data class PlayerSettingsUiState(
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
     val streamAutoPlayRegex: String = "",
+    val stillWatchingEnabled: Boolean = false,
+    val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
     val streamAutoPlayTimeoutSeconds: Int = 3,
     val skipIntroEnabled: Boolean = true,
     val autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet(),
@@ -173,6 +175,8 @@ object PlayerSettingsRepository {
     private var streamReuseLastLinkCacheHours = 24
     private var androidPlaybackEngine = AndroidPlaybackEngine.ExoPlayer
     private var autoSwitchPlaybackEngineOnError = true
+    private var stillWatchingEnabled = false
+    private var stillWatchingEpisodeThreshold = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
     private var streamAutoPlayFallbackOnFailure = false
     private var streamAutoPlayFallbackMaxSources = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     private var streamAutoPlayFallbackStartupTimeoutSeconds = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
@@ -261,6 +265,8 @@ object PlayerSettingsRepository {
         showParentalGuide = true
         resizeMode = PlayerResizeMode.Fit
         holdToSpeedEnabled = true
+        stillWatchingEnabled = false
+        stillWatchingEpisodeThreshold = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
         holdToSpeedValue = 2f
         touchGesturesEnabled = true
         externalPlayerEnabled = false
@@ -417,6 +423,10 @@ object PlayerSettingsRepository {
         streamAutoPlayFallbackStartupTimeoutSeconds = PlayerSettingsStorage.loadStreamAutoPlayFallbackStartupTimeoutSeconds()
             ?.coerceIn(SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE)
             ?: DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
+        stillWatchingEnabled = PlayerSettingsStorage.loadStillWatchingEnabled() ?: false
+        stillWatchingEpisodeThreshold = (
+            PlayerSettingsStorage.loadStillWatchingEpisodeThreshold() ?: DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
+        ).coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
         androidLibmpvVideoOutput = PlayerSettingsStorage.loadAndroidLibmpvVideoOutput()
             ?.let { runCatching { AndroidLibmpvVideoOutput.valueOf(it) }.getOrNull() }
             ?: AndroidLibmpvVideoOutput.GpuNext
@@ -1208,6 +1218,23 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.savePreloadNextEpisodeSources(enabled)
     }
 
+    fun setStillWatchingEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (stillWatchingEnabled == enabled) return
+        stillWatchingEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveStillWatchingEnabled(enabled)
+    }
+
+    fun setStillWatchingEpisodeThreshold(threshold: Int) {
+        ensureLoaded()
+        val clamped = threshold.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
+        if (stillWatchingEpisodeThreshold == clamped) return
+        stillWatchingEpisodeThreshold = clamped
+        publish()
+        PlayerSettingsStorage.saveStillWatchingEpisodeThreshold(clamped)
+    }
+
     fun setUseLibass(enabled: Boolean) {
         ensureLoaded()
         if (useLibass == enabled) return
@@ -1484,6 +1511,8 @@ object PlayerSettingsRepository {
             nextEpisodeThresholdPercent = nextEpisodeThresholdPercent,
             nextEpisodeThresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEnd,
             preloadNextEpisodeSources = preloadNextEpisodeSources,
+            stillWatchingEnabled = stillWatchingEnabled,
+            stillWatchingEpisodeThreshold = stillWatchingEpisodeThreshold,
             useLibass = useLibass,
             libassRenderType = libassRenderType,
             libassRenderScale = libassRenderScale,

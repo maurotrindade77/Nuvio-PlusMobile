@@ -65,7 +65,7 @@ internal fun PlayerStreamList(
         StreamBadgeSettingsRepository.ensureLoaded()
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val (filter, setFilter) = rememberLocalStreamFilter(streamsUiState.requestToken)
+    val (filter, setFilter) = rememberLocalStreamFilter(streamsUiState)
     val visibleGroups = streamsUiState.filteredGroups
     val listState = rememberLazyListState()
     val navigation = rememberSourceNavigation(streamsUiState.requestToken, streamsUiState.selectedFilter, filter)

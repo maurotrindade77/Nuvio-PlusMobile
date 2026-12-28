@@ -185,7 +185,19 @@ internal object MobileUsage : MobilePlayback {
 
     fun currentTransport() = if (AppDns.networkChanges.value.toLong() == lastNetworkChange) network else 0
 
+    private val titleFilters get() = context.getSharedPreferences("nuvio_title_filters", Context.MODE_PRIVATE)
+
+    override fun readTitleFilter(key: String): String? = titleFilters.getString(key, null)
+
+    override fun writeTitleFilter(key: String, payload: String?) {
+        if (key.startsWith(playbackOwner() + ".")) titleFilters.edit().putString(key, payload).apply()
+    }
+
     override fun delete(owner: String) {
+        val filters = titleFilters
+        val editor = filters.edit()
+        filters.all.keys.filter { it.startsWith("$owner.") }.forEach { editor.remove(it) }
+        editor.apply()
         PlaybackLogs.delete(owner)
         worker.execute {
             synchronized(visits) { visits.values.filter { it.owner == owner }.forEach { it.reset() } }

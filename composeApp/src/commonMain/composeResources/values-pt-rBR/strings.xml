@@ -2776,4 +2776,13 @@
     <string name="content_log_library">Biblioteca</string>
     <string name="content_log_rows">Primeira fileira %1$s ms · %2$d leituras de catálogo · %3$d reutilizações</string>
     <string name="content_log_failures">Falhas registradas %1$d</string>
+    <string name="settings_playback_still_watching">Você ainda está assistindo?</string>
+    <string name="settings_playback_still_watching_description">Pergunta após episódios consecutivos em reprodução automática.</string>
+    <string name="settings_playback_still_watching_threshold">Limite de episódios</string>
+    <string name="player_still_watching_title">Você ainda está assistindo?</string>
+    <string name="player_still_watching_countdown">Parando em %1$d</string>
+    <string name="player_still_watching_exit">Sair</string>
+    <string name="tv_switch_wait">Aguarde %1$d s e tente novamente. As trocas rápidas de canal estão limitadas.</string>
+    <string name="stream_filter_format">Formato</string>
+    <string name="stream_filter_size">Tamanho</string>
 </resources>

@@ -29,6 +29,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_watched",
         "nuvio_stream_link_cache",
         "nuvio_stream_badge_settings",
+        "nuvio_title_filters",
         "nuvio_continue_watching_preferences",
         "nuvio_cw_enrichment",
         "nuvio_episode_release_notifications",

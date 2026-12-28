@@ -102,6 +102,7 @@ object StreamsRepository {
         } else {
             PluginsUiState(pluginsEnabled = false)
         }
+        val filterKey = com.nuvio.app.features.streams.titleFilterKey(com.nuvio.app.playbackOwner(), type, parentMetaId, videoId)
         val requestToken = requestToken(
             parentMetaId = parentMetaId,
             type = type,
@@ -159,6 +160,7 @@ object StreamsRepository {
         if (isDirectAutoPlayFlow) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
+                filterKey = filterKey,
                 isDirectAutoPlayFlow = true,
                 autoPlayDecided = true,
                 showDirectAutoPlayOverlay = true,
@@ -180,6 +182,7 @@ object StreamsRepository {
             ).firstOrNull() ?: group
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
+                filterKey = filterKey,
                 groups = listOf(presentedGroup),
                 autoPlayDecided = true,
                 activeAddonIds = setOf("embedded"),
@@ -212,6 +215,7 @@ object StreamsRepository {
         if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
+                filterKey = filterKey,
                 isAnyLoading = false,
                 emptyStateReason = StreamsEmptyStateReason.NoAddonsInstalled,
                 autoPlayDecided = true,
@@ -237,6 +241,7 @@ object StreamsRepository {
         if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
+                filterKey = filterKey,
                 isAnyLoading = false,
                 emptyStateReason = StreamsEmptyStateReason.NoCompatibleAddons,
                 autoPlayDecided = true,
@@ -282,6 +287,7 @@ object StreamsRepository {
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         _uiState.value = StreamsUiState(
             requestToken = requestToken,
+            filterKey = filterKey,
             groups = initialGroups,
             activeAddonIds = initialGroups.map { it.addonId }.toSet(),
             isAnyLoading = isInitiallyLoading,

@@ -1103,6 +1103,9 @@
     <string name="settings_playback_auto_play_next_episode_description">Start next episode automatically when prompt appears.</string>
     <string name="settings_playback_auto_play_next_episode_fallback">Fallback when binge group fails</string>
     <string name="settings_playback_auto_play_next_episode_fallback_description">Auto-select first available stream if binge group is not found. When off, shows the stream picker instead.</string>
+    <string name="settings_playback_still_watching">Are You Still Watching?</string>
+    <string name="settings_playback_still_watching_description">Prompt after consecutive auto-played episodes.</string>
+    <string name="settings_playback_still_watching_threshold">Episode Threshold</string>
     <string name="settings_playback_decoder_device_only">Device decoders only</string>
     <string name="settings_playback_decoder_prefer_app">Prefer app decoders (FFmpeg)</string>
     <string name="settings_playback_decoder_prefer_device">Prefer device decoders</string>
@@ -1503,6 +1506,9 @@
     <string name="player_next_episode_playing_via_countdown">Source selected • %1$s in %2$ds…</string>
     <string name="player_next_episode_thumbnail">Next episode thumbnail</string>
     <string name="player_next_episode_unaired">Unaired</string>
+    <string name="player_still_watching_title">Are you still watching?</string>
+    <string name="player_still_watching_countdown">Stopping in %1$d</string>
+    <string name="player_still_watching_exit">Exit</string>
     <string name="player_skip">Skip</string>
     <string name="player_skip_intro">Skip Intro</string>
     <string name="player_skip_outro">Skip Outro</string>
@@ -2801,4 +2807,7 @@
     <string name="content_log_library">Library</string>
     <string name="content_log_rows">First row %1$s ms · %2$d catalog reads · %3$d reused</string>
     <string name="content_log_failures">Reported failures %1$d</string>
+    <string name="tv_switch_wait">Wait %1$d s before trying again. Rapid channel changes are limited.</string>
+    <string name="stream_filter_format">Format</string>
+    <string name="stream_filter_size">File size</string>
 </resources>

@@ -697,7 +697,7 @@ internal fun StreamList(
     resumeProgressFraction: Float?,
     modifier: Modifier = Modifier,
 ) {
-    val (filter, setFilter) = rememberLocalStreamFilter(uiState.requestToken)
+    val (filter, setFilter) = rememberLocalStreamFilter(uiState)
     val listState = rememberLazyListState()
     val matching = remember(uiState.filteredGroups, filter) {
         uiState.filteredGroups.map { group ->
@@ -774,7 +774,10 @@ internal fun StreamList(
 
             !hasAnyStreams && !uiState.isAnyLoading -> {
                 item {
-                    if (filter != LocalStreamFilter()) {
+                    val deferred = uiState.filteredGroups.firstOrNull { it.tvDeferred }?.error
+                    if (deferred != null && !uiState.hasAnyStreams) {
+                        Text(deferred, modifier = Modifier.padding(vertical = 16.dp))
+                    } else if (filter != LocalStreamFilter()) {
                         Text(
                             stringResource(Res.string.stream_filter_no_matches),
                             modifier = Modifier.padding(vertical = 16.dp),

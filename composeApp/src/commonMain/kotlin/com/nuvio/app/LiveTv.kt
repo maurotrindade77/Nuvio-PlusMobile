@@ -31,6 +31,8 @@ internal interface PlaybackUsage {
 }
 
 internal interface MobilePlayback {
+    fun readTitleFilter(key: String): String? = null
+    fun writeTitleFilter(key: String, payload: String?) = Unit
     fun startLog(profileId: Int, usage: PlaybackUsage?): com.nuvio.app.features.player.PlaybackJournal? = null
     fun delete(owner: String)
     fun rating(season: Int, number: Int, provider: String?, byId: Boolean)

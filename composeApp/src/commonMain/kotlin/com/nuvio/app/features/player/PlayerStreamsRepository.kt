@@ -238,6 +238,7 @@ object PlayerStreamsRepository {
             PluginsUiState(pluginsEnabled = false)
         }
         val profile = ProfileRepository.activeProfileId
+        val filterKey = com.nuvio.app.features.streams.titleFilterKey(com.nuvio.app.playbackOwner(), type, parentMetaId, videoId)
         val requestToken = "$profile::$type::$videoId::$season::$episode"
         val current = stateFlow.value
         val cachedRequest = requestKeyHolder()
@@ -266,6 +267,7 @@ object PlayerStreamsRepository {
             ).firstOrNull() ?: group
             stateFlow.value = StreamsUiState(
                 requestToken = requestToken,
+                filterKey = filterKey,
                 groups = listOf(presentedGroup),
                 activeAddonIds = setOf("embedded"),
                 isAnyLoading = false,
@@ -334,6 +336,7 @@ object PlayerStreamsRepository {
         if (searchTargets.totalTasks == 0) {
             stateFlow.value = StreamsUiState(
                 requestToken = requestToken,
+                filterKey = filterKey,
                 isAnyLoading = false,
                 emptyStateReason = if (installedAddons.isEmpty()) {
                     com.nuvio.app.features.streams.StreamsEmptyStateReason.NoAddonsInstalled
@@ -369,6 +372,7 @@ object PlayerStreamsRepository {
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         stateFlow.value = StreamsUiState(
             requestToken = requestToken,
+            filterKey = filterKey,
             groups = initialGroups,
             selectedFilter = previousFilter?.takeIf { selected -> initialGroups.any { it.addonId == selected } },
             activeAddonIds = initialGroups.map { it.addonId }.toSet(),

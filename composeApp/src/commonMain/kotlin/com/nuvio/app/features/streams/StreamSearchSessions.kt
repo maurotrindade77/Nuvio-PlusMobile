@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.tv_switch_wait
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
 import org.jetbrains.compose.resources.getString
 
@@ -194,7 +195,7 @@ internal object StreamSearchSessions {
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            launchStreamSearchTasks(targets, forceRefresh) { completion ->
+                            launchStreamSearchTasks(key.profileId, targets, forceRefresh) { completion ->
                                 if (PlaybackHttpPolicy.state.value == targets.httpConfiguration) {
                                     session.progress.update { it.copy(completions = it.completions + completion) }
                                 }
@@ -305,6 +306,7 @@ internal suspend fun fetchInstalledAddonStreams(
 }
 
 private fun CoroutineScope.launchStreamSearchTasks(
+    profileId: Int,
     targets: StreamSearchTargets,
     forceRefresh: Boolean,
     onCompletion: (StreamLoadCompletion) -> Unit,
@@ -312,6 +314,16 @@ private fun CoroutineScope.launchStreamSearchTasks(
     val log = Logger.withTag("StreamSearch")
     targets.streamAddons.forEach { addon ->
         launch {
+            if (targets.type == "tv") {
+                val wait = tvChannelRequests.reserve(profileId, addon.manifest.transportUrl, targets.videoId)
+                if (wait > 0) {
+                    val message = getString(Res.string.tv_switch_wait, ((wait + 999) / 1000).toInt())
+                    onCompletion(StreamLoadCompletion.Addon(
+                        AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), error = message, tvDeferred = true),
+                    ))
+                    return@launch
+                }
+            }
             val group = runCatchingUnlessCancelled {
                 fetchInstalledAddonStreams(
                     addon, targets.type, targets.videoId, forceRefresh || targets.type == "tv", targets.httpConfiguration,

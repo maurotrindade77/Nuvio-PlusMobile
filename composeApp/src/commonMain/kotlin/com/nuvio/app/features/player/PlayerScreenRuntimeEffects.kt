@@ -624,6 +624,10 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
             persistPlaybackProgressTick()
         }
     }
+
+    LaunchedEffect(stillWatchingCountdown != null, playbackSnapshot.isPlaying) {
+        onStillWatchingPlaybackChanged(playbackSnapshot.isPlaying)
+    }
 }
 
 @Composable
@@ -906,9 +910,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         if (shouldShow && !showNextEpisodeCard) {
             showNextEpisodeCard = true
             if (playerSettingsUiState.streamAutoPlayNextEpisodeEnabled && nextEpisodeInfo?.hasAired == true && !isPartyControlLocked) {
-                playNextEpisode(automatic = true)
+                if (shouldConfirmNextEpisode()) enterStillWatchingPrompt() else playNextEpisode(automatic = true)
             }
-        } else if (!shouldShow) {
+        } else if (!shouldShow && stillWatchingCountdown == null) {
             showNextEpisodeCard = false
         }
     }

@@ -133,8 +133,8 @@ for key,mutate,label in cases:
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
 
-# The actual ARM64 job uses the published beta.20 as its independent control.
-from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, TRIAL, pair_for_revision
+# The actual ARM64 job uses the published beta.21 as its independent control.
+from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, TRIAL, pair_for_revision
 
 def trial_bundle():
     result = complete()
@@ -177,9 +177,10 @@ assert pair_for_revision(BETA17.revision) == BETA16
 assert pair_for_revision(BETA18.revision) == BETA17
 assert pair_for_revision(BETA19.revision) == BETA18
 assert pair_for_revision(BETA20.revision) == BETA19
-assert pair_for_revision(TRIAL.revision) == BETA20
+assert pair_for_revision(BETA21.revision) == BETA20
+assert pair_for_revision(TRIAL.revision) == BETA21
 assert pair_for_revision(revision) == TRIAL
-assert (TRIAL.control, TRIAL.candidate) == (20, 21)
+assert (TRIAL.control, TRIAL.candidate) == (21, 22)
 assert not review_trial(trial_bundle())
 for name, replacement, reason in [
     ("injected tierForcedLocal", "", "injection tierForcedLocal"),
@@ -251,3 +252,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "queue=1/2/2" in output.getvalue()
     assert "setup=1/5/5" in output.getvalue()
 print("Per-trial MPV stages and archive coverage verified")
+
+# Do not mix forced, failed, duplicate or direct controls into the natural recovery distribution.
+phases = tools["hevc_recovery_phases"]
+sample = ("PASS screenLocal engine=Libmpv linked=true seek=247022 position=549821 missing=0 stalls=0 "
+          "crossed=false target=247000 reason=Media3 4003 errorMs=584 switchMs=1381 avMs=7838 tookMs=307223")
+assert phases([sample, sample.replace("screenLocal", "tierForcedLocal")]) == (1, (584, 797, 6457, 7838))
+assert phases([sample, sample]) == (0, ())
+assert phases([sample.replace("584", "1500")]) == (0, ())
+assert phases([sample.replace("PASS", "FAIL")]) == (0, ())

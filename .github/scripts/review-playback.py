@@ -4,6 +4,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from statistics import median
 from startup_evidence import BASE, verified_labels, CONTROL12, pair_for_revision
 import proof13
 
@@ -65,6 +66,20 @@ def recover(line, separate=False):
                 int(row["avMs"]) > int(row["switchMs"]) >= 0)
     except (ValueError,KeyError,IndexError):
         return False
+
+
+def hevc_recovery_phases(lines):
+    """Measure only complete natural recoveries, once per scenario."""
+    phases = []
+    for name in sorted(RECOVERY):
+        rows = [line for line in lines if line.split()[1:2] == [name]]
+        if len(rows) != 1 or not rows[0].startswith("PASS ") or not recover(rows[0], separate=True):
+            continue
+        row = dict(re.findall(r"(\w+)=([^ ]+)", rows[0]))
+        error, switch, av = (int(row[key]) for key in ("errorMs", "switchMs", "avMs"))
+        if error <= switch:
+            phases.append((error, switch - error, av - switch, av))
+    return len(phases), tuple(median(values) for values in zip(*phases))
 
 
 def matrix(lines):
@@ -152,6 +167,12 @@ def signed(revision, digest=None, pair=None):
             recovered = sum(1 for line in lines if line.startswith("PASS ") and line.split()[1] in RECOVERY)
             print(f"::notice title=HEVC routes::Natural paths: {direct} direct, {recovered} recovered. "
                   "Direct Main and forced Main 10 controls checked separately.")
+            count, phases = hevc_recovery_phases(lines)
+            if count:
+                print(f"::notice title=HEVC recovery medians::n={count} detection={phases[0]}ms "
+                      f"handoff={phases[1]}ms MPV-to-AV={phases[2]}ms total={phases[3]}ms")
+            if pair.candidate >= 22 and count != recovered:
+                failures.append("inconsistent HEVC phase timestamps")
     except (ValueError, IndexError, KeyError, TypeError):
         failures.append("malformed raw evidence")
     return failures

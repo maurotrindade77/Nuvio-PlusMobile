@@ -414,6 +414,19 @@ class PlayerEngineSwitchTrackPreferenceTest {
     }
 
     @Test
+    fun decoderFailureBeforeFirstFrameKeepsPercentResumeForMpv() {
+        val runtime = failoverRuntime()
+        runtime.resetIdentityStateIfNeeded()
+        runtime.activeInitialPositionMs = 0L
+        runtime.activeInitialProgressFraction = 0.375f
+        runtime.initialSeekApplied = true
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(positionMs = 190L, renderedFrames = 0)
+        assertTrue(runtime.maybeFailoverPlaybackEngine(true))
+        assertEquals(0L, runtime.activeInitialPositionMs)
+        assertEquals(0.375f, runtime.activeInitialProgressFraction)
+    }
+
+    @Test
     fun acknowledgedStartWithoutAFrameCannotReplaceSavedProgressOnDecoderFailure() {
         for (frames in listOf(-1, 0, 12)) {
             val runtime = failoverRuntime()

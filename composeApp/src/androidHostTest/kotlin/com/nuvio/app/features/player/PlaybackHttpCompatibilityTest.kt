@@ -33,18 +33,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class PlaybackHttpCompatibilityTest {
     @Test fun trialPackageUsesPersonalDefaultOnlyOnCleanInstall() {
-        for (version in 10..21) {
+        for (version in 10..22) {
             val name = "com.nuvio.plus.performance.beta$version"
             assertEquals(PlaybackHttpMode.AlwaysAllow, initialHttpMode(name), name)
         }
         assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.other"))
-        assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.beta21.other"))
+        assertEquals(PlaybackHttpMode.Ask, initialHttpMode("com.nuvio.plus.performance.beta22.other"))
     }
 
     @Test
     fun currentTrialPreservesExplicitHttpChoices() {
         // Also check the package selected by Actions before it builds and signs the trial.
-        val trial = System.getenv("TRIAL_PACKAGE") ?: "com.nuvio.plus.performance.beta21"
+        val trial = System.getenv("TRIAL_PACKAGE") ?: "com.nuvio.plus.performance.beta22"
         val mode = initialHttpMode(trial)
         assertEquals(PlaybackHttpMode.AlwaysAllow, mode, trial)
         for (saved in listOf(PlaybackHttpMode.Ask, PlaybackHttpMode.Block)) {

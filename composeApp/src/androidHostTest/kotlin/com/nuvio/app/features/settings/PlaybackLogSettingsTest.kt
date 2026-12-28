@@ -37,7 +37,7 @@ class PlaybackLogSettingsTest {
                 PlayerControlActions(
                     playbackSnapshot = PlayerPlaybackSnapshot(), displayedPositionMs = 0L,
                     showRemainingTime = false, onRuntimeClick = {}, metrics = PlayerLayoutMetrics.fromWidth(360.dp),
-                    resizeMode = PlayerResizeMode.Fit, onSubtitleClick = {}, onAudioClick = {},
+                    resizeMode = PlayerResizeMode.Fit, onSubtitleClick = {}, onSubtitleLongClick = {}, onAudioClick = {},
                     onSourcesClick = {}, onEpisodesClick = null, onChaptersClick = null, onNextEpisodeClick = null,
                     onSpeedClick = {}, onResizeModeClick = {}, onVideoSettingsClick = null,
                     onOpenInExternalPlayer = null, onStreamInfoClick = {},

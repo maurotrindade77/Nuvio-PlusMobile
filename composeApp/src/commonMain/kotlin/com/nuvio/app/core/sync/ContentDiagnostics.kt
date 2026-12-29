@@ -32,6 +32,7 @@ internal enum class MetadataOutcome {
 
 internal data class AddonStats(
     val sent: Long = 0, val avoided: Long = 0, val cancelled: Long = 0, val deferred: Long = 0,
+    val streamRequests: Long = 0, val repeated: Long = 0, val resumed: Long = 0,
 )
 
 internal data class MetadataSample(val outcome: MetadataOutcome, val elapsedMs: Long, val episodes: Int)
@@ -56,7 +57,31 @@ internal object ContentDiagnostics {
     private val results = MutableStateFlow<List<MetadataSample>>(emptyList())
     val metadata = results.asStateFlow()
 
-    fun sent() = synchronized(lock) { counts.value = counts.value.copy(sent = counts.value.sent + 1) }
+    // Bounded, non-persistent fingerprints. Only aggregate counts leave this object.
+    private val lastRequests = linkedMapOf<Long, TimeMark>()
+
+    fun sent(streamKey: Long? = null) = synchronized(lock) {
+        val old = counts.value
+        if (streamKey == null) {
+            counts.value = old.copy(sent = old.sent + 1)
+        } else {
+            val previous = lastRequests.remove(streamKey)
+            val repeated = previous != null && previous.elapsedNow().inWholeMilliseconds < 5_000L
+            lastRequests[streamKey] = TimeSource.Monotonic.markNow()
+            if (lastRequests.size > 128) lastRequests.remove(lastRequests.keys.first())
+            counts.value = old.copy(
+                sent = old.sent + 1,
+                streamRequests = old.streamRequests + 1,
+                repeated = old.repeated + if (repeated) 1 else 0,
+            )
+        }
+    }
+
+    fun resumed(delivered: Int) = synchronized(lock) {
+        val old = counts.value
+        counts.value = old.copy(resumed = old.resumed + 1, avoided = old.avoided + delivered)
+    }
+
     fun avoided(number: Int = 1) = synchronized(lock) {
         counts.value = counts.value.copy(avoided = counts.value.avoided + number)
     }
@@ -84,6 +109,7 @@ internal object ContentDiagnostics {
     fun clear() = synchronized(lock) {
         generation++
         history.value = emptyList()
+        lastRequests.clear()
         counts.value = AddonStats()
         results.value = emptyList()
         servers.clear()

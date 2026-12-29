@@ -13,8 +13,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
 import okio.ForwardingSource
 import okio.buffer
+
+/** Only thrown before sending a single byte of the initial HTTP request. */
+internal class StreamNotSent : ProtocolException("Stream search paused")
+internal class StreamExchange(val started: AtomicBoolean = AtomicBoolean(false))
 
 internal class AddonDeferred(override val status: Int, override val waitMs: Long) :
     ProtocolException("Add-on HTTP $status. Retry later."), AddonPause
@@ -68,7 +73,12 @@ internal class AddonTraffic(
         Counts(w.sent, w.deferred, w.canceled, w.peak)
     }
 
-    fun protect(client: OkHttpClient, stream: Boolean, access: AddonAccess? = null) = client.newBuilder()
+    fun protect(
+        client: OkHttpClient,
+        stream: Boolean,
+        access: AddonAccess? = null,
+        demand: StreamDemand? = null,
+    ) = client.newBuilder()
         .addInterceptor { chain ->
             if (access?.allowed() == false) {
                 ContentDiagnostics.cancelled()
@@ -83,11 +93,16 @@ internal class AddonTraffic(
             }
         }
         // Count real exchanges only, including cache revalidations and redirected requests.
-        .addNetworkInterceptor { chain -> exchange(chain, stream, access) }
+        .addNetworkInterceptor { chain -> exchange(chain, stream, access, demand) }
         .build()
 
-    private fun exchange(chain: Interceptor.Chain, stream: Boolean, access: AddonAccess?): Response {
-        val window = acquire(chain, stream, access)
+    private fun exchange(
+        chain: Interceptor.Chain,
+        stream: Boolean,
+        access: AddonAccess?,
+        demand: StreamDemand?,
+    ): Response {
+        val window = acquire(chain, stream, access, demand)
         val released = AtomicBoolean(false)
         fun release() {
             if (released.compareAndSet(false, true)) synchronized(windows) { window.active-- }
@@ -147,7 +162,16 @@ internal class AddonTraffic(
         }
     }
 
-    private fun acquire(chain: Interceptor.Chain, stream: Boolean, access: AddonAccess?): Window {
+    private fun acquire(
+        chain: Interceptor.Chain,
+        stream: Boolean,
+        access: AddonAccess?,
+        demand: StreamDemand?,
+    ): Window {
+        val streamKey = if (stream) {
+            val digest = chain.request().url.toString().encodeUtf8().sha256()
+            Buffer().write(digest).readLong()
+        } else null
         val timer = ContentDiagnostics.start()
         val ticket = Ticket(stream, now())
         val window = synchronized(windows) {
@@ -166,6 +190,13 @@ internal class AddonTraffic(
                         window.canceled++
                         throw InterruptedIOException("Canceled")
                     }
+                    // A queued call releases its OkHttp thread and place in line.
+                    // Never replay a redirect or retry that already used a permit.
+                    val lookup = chain.request().tag(StreamExchange::class.java)
+                    if (demand?.paused?.value == true) {
+                        if (lookup != null && !lookup.started.get()) throw StreamNotSent()
+                        throw ProtocolException("Stream search is no longer visible")
+                    }
                     val time = now()
                     window.checkPause(time)
                     while (window.starts.isNotEmpty() && time - window.starts.first() >= 1000) window.starts.removeFirst()
@@ -176,7 +207,8 @@ internal class AddonTraffic(
                         window.starts.addLast(time)
                         window.active++
                         window.sent++
-                        ContentDiagnostics.sent()
+                        lookup?.started?.set(true)
+                        ContentDiagnostics.sent(streamKey)
                         window.peak = maxOf(window.peak, window.active)
                         return window
                     }

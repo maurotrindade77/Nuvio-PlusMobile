@@ -42,15 +42,23 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     }
 
     protected suspend fun withOutput(block: () -> Unit) {
-        while (!released.get()) {
-            val surface = ready.first { it.surface != null || it.closed }.surface ?: return
-            val loaded = withContext(mpvDispatcher) {
-                if (released.get() || surface !== desired || surface !== bound) false
-                else { block(); true }
+        if (released.get()) return
+        // Wait on the native dispatcher itself. A busy Compose frame during
+        // Media3 recovery must not delay loadfile after the surface is bound.
+        withContext(mpvDispatcher) {
+            while (!released.get()) {
+                val output = ready.first {
+                    it.closed || (it.surface != null && it.surface === desired && it.surface === bound)
+                }
+                if (output.closed || released.get()) return@withContext
+                if (output.surface === desired && output.surface === bound) {
+                    block()
+                    return@withContext
+                }
             }
-            if (loaded) return
         }
     }
+
     protected val released = AtomicBoolean(false)
     private var destroyJob: Job? = null
     protected val surfaceAttached get() = ready.value.surface?.let { it === desired } == true

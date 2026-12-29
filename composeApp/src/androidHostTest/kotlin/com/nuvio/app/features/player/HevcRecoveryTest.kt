@@ -42,6 +42,19 @@ class HevcRecoveryTest {
             initialized = codec
         }
 
+    @Test fun codecChangeInvalidatesSupportForTheSameFormat() {
+        val available = mutableListOf(decoder(profileId = CodecProfileLevel.HEVCProfileMain))
+        val probe = HevcRecovery(MediaCodecSelector { _, _, _ -> available })
+        probe.getDecoderInfos(mime, false, false)
+        probe.initialized = codec
+        assertEquals(0, probe.playing(main10)?.compatible)
+        assertEquals(0, probe.inspect(main10, failure, limit)?.report?.compatible)
+        available[0] = decoder()
+        probe.getDecoderInfos(mime, false, false)
+        assertEquals(1, probe.inspect(main10, failure, limit)?.report?.compatible)
+        assertNull(probe.inspect(main10, failure, limit, tunneled = true)?.report?.compatible)
+    }
+
     @Test fun mainOnlyDoesNotSupportEitherMain10Tier() {
         val probe = observe(decoder(profileId = CodecProfileLevel.HEVCProfileMain))
         for (tier in listOf("L","H")) {

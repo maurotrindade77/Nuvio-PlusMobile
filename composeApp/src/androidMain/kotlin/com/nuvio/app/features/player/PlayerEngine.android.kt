@@ -3013,7 +3013,9 @@ private class NuvioLibmpvView(
     }
 
     suspend fun snapshot(measure: Boolean = false): PlayerPlaybackSnapshot {
-        if (released.get()) return latestSnapshot
+        // Before loadfile there are no tracks, clocks or frames to read. Avoid
+        // queueing dozens of JNI calls ahead of the initial native load.
+        if (released.get() || startupAttempt.get() == 0) return latestSnapshot
         return withContext(mpvDispatcher) {
             if (released.get()) {
                 latestSnapshot

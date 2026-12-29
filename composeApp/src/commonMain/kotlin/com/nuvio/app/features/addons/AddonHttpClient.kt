@@ -13,6 +13,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -86,8 +88,18 @@ internal expect suspend fun fetchPlaybackAddonStreamsResponse(
     configuration: PlaybackHttpConfiguration,
 ): String
 
+/** Shared only by the lookups of a single, still running stream search. */
+internal class StreamDemand {
+    val supported = atomic(false)
+    val paused = MutableStateFlow(false)
+
+    suspend fun awaitReader() {
+        if (paused.value) paused.first { !it }
+    }
+}
+
 /** Private to one stream lookup. Platforms without HTTP freshness information opt out. */
-internal class StreamFreshness : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+internal class StreamFreshness(val demand: StreamDemand? = null) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<StreamFreshness>
     var freshUntilMs = 0L
 }

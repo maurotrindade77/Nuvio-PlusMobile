@@ -42,11 +42,29 @@ internal class HevcRecovery(
     var initialized: String? = null
     private var input: Format? = null
 
+    // A decoder error can follow the format/initialization callbacks immediately.
+    // Reuse only the last successful check for these exact objects on this player.
+    private class Support(
+        val format: Format,
+        val decoders: List<MediaCodecInfo>,
+        val compatible: List<MediaCodecInfo>,
+    )
+    private var lastSupport: Support? = null
+
+    private fun compatible(format: Format, decoders: List<MediaCodecInfo>): List<MediaCodecInfo>? {
+        val previous = lastSupport
+        if (previous != null && previous.format === format && previous.decoders === decoders) return previous.compatible
+        val matches = runCatching { decoders.filter { it.isFormatSupported(format) } }.getOrNull() ?: return null
+        lastSupport = Support(format, decoders, matches)
+        return matches
+    }
+
+
     override fun getDecoderInfos(mimeType: String, requiresSecureDecoder: Boolean,
                                  requiresTunnelingDecoder: Boolean): List<MediaCodecInfo> {
         val codecs = delegate.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
         if (mimeType != MimeTypes.VIDEO_H265 || requiresSecureDecoder || requiresTunnelingDecoder) return codecs
-        clear = codecs
+        clear = codecs.toList()
         // Preserve the platform's normal ordering until a confirmed decode failure.
         return if (preferred == null) codecs else codecs.sortedByDescending { it.name == preferred }
     }
@@ -76,7 +94,7 @@ internal class HevcRecovery(
         val current = failed ?: initialized
         val encrypted = format.drmInitData != null || format.cryptoType != C.CRYPTO_TYPE_NONE
         val list = clear?.takeUnless { tunneled || encrypted }
-        val matches = list?.let { runCatching { it.filter { info -> info.isFormatSupported(format) } }.getOrNull() }
+        val matches = list?.let { compatible(format, it) }
         val eligible = !transient && !encrypted && !tunneled && !ColorInfo.isTransferHdr(format.colorInfo) &&
             parts != null && code in setOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                 PlaybackException.ERROR_CODE_DECODING_FAILED,

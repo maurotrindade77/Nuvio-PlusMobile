@@ -2844,6 +2844,7 @@
     <string name="detail_rewatch_not_recorded">Simkl did not record this rewatch.</string>
     <string name="detail_rewatch_update_failed">Could not update the rewatch on Simkl.</string>
     <string name="content_log_traffic">Add-ons · %1$d sent · %2$d avoided · %3$d cancelled · %4$d deferred</string>
+    <string name="content_log_stream_searches">Sources · %1$d requests · %2$d repeated within 5 s · %3$d searches resumed</string>
     <string name="content_log_meta">Metadata · %1$s · %2$d ms · episodes %3$d</string>
     <string name="content_log_meta_complete">Complete</string>
     <string name="content_log_meta_partial">Partial</string>

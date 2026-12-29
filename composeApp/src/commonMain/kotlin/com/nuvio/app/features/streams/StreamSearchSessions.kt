@@ -3,6 +3,7 @@ package com.nuvio.app.features.streams
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.sync.ContentDiagnostics
 import com.nuvio.app.features.addons.AddonAccess
+import com.nuvio.app.features.addons.StreamDemand
 import com.nuvio.app.features.addons.StreamFreshness
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchPlaybackAddonStreamsResponse
@@ -52,6 +53,7 @@ internal data class StreamSearchKey(
     val sourceConfiguration: String,
     val httpRevision: Long = 0L,
     val preference: EpisodePreference? = null,
+    val installations: List<Any?> = emptyList(),
 )
 
 internal class EpisodePreference(
@@ -102,6 +104,8 @@ internal object StreamSearchSessions {
     private const val COMPLETED_TTL_MS = 15 * 60 * 1_000L
     private const val LIVE_TTL_MS = 30_000L
     private const val MAX_SESSIONS = 12
+    private const val HANDOFF_MS = 200L
+    private const val REATTACH_MS = 2_400L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
@@ -125,7 +129,7 @@ internal object StreamSearchSessions {
         val isComplete: Boolean = false,
     )
 
-    private class Session(val totalTasks: Int) {
+    private class Session(val totalTasks: Int, val demand: StreamDemand?) {
         val progress = MutableStateFlow(Progress())
         var job: Job? = null
         var completedAtMs: Long? = null
@@ -146,6 +150,9 @@ internal object StreamSearchSessions {
         forceRefresh: Boolean,
         preference: EpisodePreference? = null,
     ): Flow<StreamLoadCompletion> = flow {
+        val access = targets.streamAddons.map { addon ->
+            AddonAccess.forRequest(addon.manifestUrl.ifEmpty { addon.manifest.transportUrl })
+        }
         val key = StreamSearchKey(
             profileId = profileId,
             type = targets.type,
@@ -155,9 +162,10 @@ internal object StreamSearchSessions {
             sourceConfiguration = targets.sourceConfiguration,
             httpRevision = targets.httpConfiguration.revision,
             preference = preference,
+            installations = access.map { it?.permit },
         )
         if (targets.httpConfiguration != PlaybackHttpPolicy.state.value) return@flow
-        val (heldKey, session) = acquire(key, targets, forceRefresh)
+        val (heldKey, session) = acquire(key, targets, forceRefresh, access)
         try {
             var emitted = 0
             emitAll(
@@ -177,18 +185,37 @@ internal object StreamSearchSessions {
                 mutex.withLock {
                     session.readers--
                     if (sessions[heldKey] === session && session.readers == 0 && !session.progress.value.isComplete) {
-                        // Give navigation from the stream sheet to the player a chance to reattach.
-                        session.retirement = scope.launch {
-                            delay(200)
-                            mutex.withLock {
-                                if (sessions[heldKey] === session && session.readers == 0 && !session.progress.value.isComplete) {
-                                    sessions.remove(heldKey)
-                                    session.cancel()
-                                }
-                            }
-                        }
+                        session.retirement = retireWhenIdle(heldKey, session)
                     }
                 }
+            }
+        }
+    }
+
+    // A view handoff gets the original grace period. Once it elapses, only an
+    // existing VOD search with a usable result can survive briefly. No HTTP
+    // response is stored here. The transport removes unsent calls from its queue.
+    private fun retireWhenIdle(key: StreamSearchKey, session: Session) = scope.launch {
+        delay(HANDOFF_MS)
+        val owner = coroutineContext[Job]
+        fun detached() = sessions[key] === session && session.readers == 0 && session.retirement === owner
+        mutex.withLock {
+            if (!detached() || session.progress.value.isComplete) return@launch
+            val demand = session.demand
+            if (demand == null || !demand.supported.value || session.progress.value.completions.none {
+                it is StreamLoadCompletion.Addon && it.group.streams.isNotEmpty()
+            }) {
+                sessions.remove(key)
+                session.cancel()
+                return@launch
+            }
+            demand.paused.value = true
+        }
+        delay(REATTACH_MS - HANDOFF_MS)
+        mutex.withLock {
+            if (detached()) {
+                sessions.remove(key)
+                session.cancel()
             }
         }
     }
@@ -221,6 +248,7 @@ internal object StreamSearchSessions {
         key: StreamSearchKey,
         targets: StreamSearchTargets,
         forceRefresh: Boolean,
+        access: List<AddonAccess?>,
     ): Pair<StreamSearchKey, Session> {
         var created: Session? = null
         val selected = mutex.withLock {
@@ -234,16 +262,27 @@ internal object StreamSearchSessions {
                 val heldKey = if (full in sessions) full else key
                 sessions[heldKey]?.let { existing ->
                     existing.retirement?.cancel()
+                    existing.retirement = null
+                    val resumed = existing.demand?.paused?.value == true
+                    existing.demand?.paused?.value = false
                     existing.readers++
-                    ContentDiagnostics.avoided(targets.streamAddons.size)
+                    if (resumed) {
+                        ContentDiagnostics.resumed(existing.progress.value.completions.size)
+                    } else {
+                        ContentDiagnostics.avoided(targets.streamAddons.size)
+                    }
                     return@withLock heldKey to existing
                 }
             }
-            val session = Session(targets.totalTasks).also { session ->
+            val canPause = key.type != "tv" && !forceRefresh && key.preference == null &&
+                targets.streamAddons.size > 1 && targets.streamAddons.size == targets.totalTasks
+            val session = Session(targets.totalTasks, if (canPause) StreamDemand() else null).also { session ->
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            launchStreamSearchTasks(key.profileId, targets, forceRefresh, key.preference, session.emptyUntil) { completion ->
+                            launchStreamSearchTasks(
+                                key.profileId, targets, forceRefresh, key.preference, session.emptyUntil, session.demand, access,
+                            ) { completion ->
                                 if (PlaybackHttpPolicy.state.value == targets.httpConfiguration) {
                                     session.progress.update { it.copy(completions = it.completions + completion) }
                                 }
@@ -332,7 +371,9 @@ internal object StreamSearchSessions {
                 existing.videoId == requested.videoId &&
                 existing.season == requested.season &&
                 existing.episode == requested.episode
-            if (otherProfile || (sameEpisode && existing.sourceConfiguration != requested.sourceConfiguration)) {
+            val changed = existing.sourceConfiguration != requested.sourceConfiguration ||
+                existing.installations != requested.installations
+            if (otherProfile || (sameEpisode && changed)) {
                 iterator.remove()
                 session.cancel()
             }
@@ -392,6 +433,8 @@ private fun CoroutineScope.launchStreamSearchTasks(
     forceRefresh: Boolean,
     preference: EpisodePreference?,
     emptyUntil: MutableStateFlow<Long>,
+    demand: StreamDemand?,
+    permissions: List<AddonAccess?>,
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
     val log = Logger.withTag("StreamSearch")
@@ -400,9 +443,8 @@ private fun CoroutineScope.launchStreamSearchTasks(
         targets.type == "series" && !forceRefresh && targets.streamAddons.any { it.addonId == pref.addonId }
     }
     val decision = CompletableDeferred<Boolean>()
-    targets.streamAddons.sortedByDescending { it.addonId == first?.addonId }.forEach { addon ->
-        val freshness = StreamFreshness()
-        val access = AddonAccess.forRequest(addon.manifest.transportUrl)
+    targets.streamAddons.zip(permissions).sortedByDescending { it.first.addonId == first?.addonId }.forEach { (addon, access) ->
+        val freshness = StreamFreshness(demand)
         launch(if (access == null) freshness else freshness + access) {
             if (first != null && addon.addonId != first.addonId &&
                 withTimeoutOrNull(350L) { decision.await() } == true
@@ -421,7 +463,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 }
             }
             val group = runCatchingUnlessCancelled {
-                if (access?.allowed() == false) {
+                if (access?.allowed() == false || (addon.manifestUrl.isNotEmpty() && access == null)) {
                     ContentDiagnostics.cancelled()
                     error("Add-on disabled")
                 }
@@ -438,7 +480,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 },
             )
             emptyUntil.update { minOf(it, freshness.freshUntilMs) }
-            val checked = group.withDebridAvailability()
+            val checked = group.withDebridAvailability(demand)
             if (first != null && addon.addonId == first.addonId) {
                 decision.complete(checked.streams.isNotEmpty() && first.accepts(checked.streams))
             }
@@ -503,10 +545,11 @@ private fun CoroutineScope.launchStreamSearchTasks(
  * as on TV, so every screen joining the search gets the checked streams instead of asking again.
  * A failed check leaves the streams unchecked rather than ending the whole search.
  */
-private suspend fun AddonStreamGroup.withDebridAvailability(): AddonStreamGroup {
+private suspend fun AddonStreamGroup.withDebridAvailability(demand: StreamDemand?): AddonStreamGroup {
     if (streams.isEmpty()) return this
     val eligibleGroupIds = setOf(addonId)
     if (!LocalDebridAvailabilityService.hasPendingCacheCheck(listOf(this), eligibleGroupIds)) return this
+    demand?.awaitReader()
     val checking = LocalDebridAvailabilityService.markChecking(listOf(this), eligibleGroupIds).firstOrNull() ?: this
     return runCatchingUnlessCancelled {
         LocalDebridAvailabilityService.annotateCachedAvailability(listOf(checking), eligibleGroupIds).firstOrNull()

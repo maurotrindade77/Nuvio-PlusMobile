@@ -294,56 +294,157 @@ class AddonDemandTest {
         }
     }
 
-    @Test
-    fun abandonedQueuesDoNotReachTheServer() = runBlocking {
+    private suspend fun withSearch(block: suspend () -> Unit) {
         PlaybackHttpPolicy.initialize(PlaybackHttpMode.AlwaysAllow.name) { true }
+        StreamSearchSessions.clear()
+        ContentDiagnostics.clear()
         try {
-            server(
-                    """{"streams":[{"url":"https://media.example.test/sample.mp4"}]}""",
-                    waitMs = 80L,
-                )
-                .use { s ->
-                    val addons =
-                        (1..6).map { index ->
-                            val id = "test$index"
-                            InstalledStreamAddonTarget(
-                                id,
-                                id,
-                                AddonManifest(
-                                    id = id,
-                                    name = id,
-                                    description = "",
-                                    version = "1",
-                                    resources = emptyList(),
-                                    types = listOf("series"),
-                                    transportUrl = s.url("/inst$index/manifest.json").toString(),
-                                ),
-                            )
-                        }
-                    val targets =
-                        StreamSearchTargets(
-                            "series",
-                            "tt0000001:1:3",
-                            1,
-                            3,
-                            addons,
-                            emptyList(),
-                            emptyList(),
-                            debridConfiguration = "off",
-                        )
-                    val first =
-                        StreamSearchSessions.search(1, targets, false).first()
-                            as StreamLoadCompletion.Addon
-                    check(first.group.streams.isNotEmpty())
-
-                    delay(1800L)
-                    assertEquals(4, s.requestCount)
-                    val replay = StreamSearchSessions.search(1, targets, false).toList()
-                    assertEquals(6, replay.size)
-                }
+            block()
         } finally {
             StreamSearchSessions.clear()
             PlaybackHttpPolicy.initialize(null) { false }
+            ContentDiagnostics.clear()
+        }
+    }
+
+    private val streams = """{"streams":[{"url":"https://media.example.test/sample.mp4"}]}"""
+
+    private fun targets(servers: List<MockWebServer>): StreamSearchTargets {
+        val addons =
+            servers.mapIndexed { index, source ->
+                val id = "test$index"
+                InstalledStreamAddonTarget(
+                    id,
+                    id,
+                    AddonManifest(
+                        id = id,
+                        name = id,
+                        description = "",
+                        version = "1",
+                        resources = emptyList(),
+                        types = listOf("series"),
+                        transportUrl = source.url("/inst$index/manifest.json").toString(),
+                    ),
+                )
+            }
+        return StreamSearchTargets(
+            "series",
+            "tt0000001:1:3",
+            1,
+            3,
+            addons,
+            emptyList(),
+            emptyList(),
+            debridConfiguration = "off",
+        )
+    }
+
+    @Test
+    fun abandonedQueuesDoNotReachTheServer() = runBlocking {
+        withSearch {
+            server(streams, waitMs = 80L).use { source ->
+                val sources = targets(List(6) { source })
+                val search = StreamSearchSessions.search(1, sources, false)
+                val first = search.first() as StreamLoadCompletion.Addon
+                check(first.group.streams.isNotEmpty())
+                delay(1800L)
+                assertEquals(4, source.requestCount)
+                val replay = withTimeout(6000L) { search.toList() }
+                assertEquals(6, replay.size)
+                assertEquals(6, source.requestCount)
+                assertEquals(6, List(6) { source.takeRequest().path }.distinct().size)
+                val stats = ContentDiagnostics.addonStats.value
+                assertEquals(6L, stats.streamRequests)
+                assertEquals(1L, stats.resumed)
+                assertEquals(0L, stats.repeated)
+            }
+        }
+    }
+
+    @Test
+    fun returningToSlowSourcesJoinsTheSameSearch() = runBlocking {
+        withSearch {
+            val servers =
+                listOf(
+                    server(streams),
+                    server(streams, waitMs = 350L),
+                    server(streams, waitMs = 350L),
+                )
+            try {
+                val search = StreamSearchSessions.search(1, targets(servers), false)
+                search.first()
+                delay(500L)
+                val results = withTimeout(6000L) { search.toList() }
+                assertEquals(3, results.size)
+                assertEquals(listOf(1, 1, 1), servers.map { it.requestCount })
+                assertEquals(0L, ContentDiagnostics.addonStats.value.repeated)
+            } finally {
+                servers.forEach { it.shutdown() }
+            }
+        }
+    }
+
+    @Test
+    fun expiredHandoffCancelsOnlyUnsentLookups() = runBlocking {
+        withSearch {
+            server(streams, waitMs = 80L).use { source ->
+                val sources = targets(List(6) { source })
+                StreamSearchSessions.search(1, sources, false).first()
+                delay(2900L)
+                assertEquals(4, source.requestCount)
+                assertEquals(
+                    6,
+                    withTimeout(6000L) {
+                        StreamSearchSessions.search(1, sources, false).toList().size
+                    },
+                )
+                assertEquals(10, source.requestCount)
+                assertEquals(0L, ContentDiagnostics.addonStats.value.resumed)
+            }
+        }
+    }
+
+    @Test
+    fun explicitRefreshReplacesPausedSearchAndCountsRealRepeats() = runBlocking {
+        withSearch {
+            server(streams, waitMs = 80L).use { source ->
+                val sources = targets(List(6) { source })
+                StreamSearchSessions.search(1, sources, false).first()
+                delay(500L)
+                assertEquals(4, source.requestCount)
+                assertEquals(
+                    6,
+                    withTimeout(6500L) {
+                        StreamSearchSessions.search(1, sources, true).toList().size
+                    },
+                )
+                assertEquals(10, source.requestCount)
+                val stats = ContentDiagnostics.addonStats.value
+                assertEquals(10L, stats.streamRequests)
+                assertEquals(4L, stats.repeated)
+                assertEquals(0L, stats.resumed)
+                ContentDiagnostics.clear()
+                assertEquals(0L, ContentDiagnostics.addonStats.value.repeated)
+                StreamSearchSessions.search(1, sources, true).toList()
+                assertEquals(0L, ContentDiagnostics.addonStats.value.repeated)
+            }
+        }
+    }
+
+    @Test
+    fun revokedHttpPolicyCannotResumePausedRequests() = runBlocking {
+        withSearch {
+            server(streams, waitMs = 80L).use { source ->
+                val sources = targets(List(6) { source })
+                val search = StreamSearchSessions.search(1, sources, false)
+                search.first()
+                delay(450L)
+                PlaybackHttpPolicy.initialize(PlaybackHttpMode.Block.name) { true }
+                assertEquals(0, search.toList().size)
+                delay(1050L)
+                assertEquals(4, source.requestCount)
+                assertEquals(0L, ContentDiagnostics.addonStats.value.resumed)
+            }
         }
     }
 }

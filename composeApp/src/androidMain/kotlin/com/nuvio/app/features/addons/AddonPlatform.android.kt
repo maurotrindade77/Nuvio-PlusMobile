@@ -416,6 +416,23 @@ private suspend fun IOException.localizedDnsFailure(): IOException =
         this
     }
 
+private suspend fun <T> OkHttpClient.awaitStream(
+    request: Request,
+    demand: StreamDemand?,
+    read: (Response) -> T,
+): T {
+    while (true) {
+        demand?.awaitReader()
+        try {
+            return newCall(request).awaitResponse(read)
+        } catch (_: StreamNotSent) {
+            // The network interceptor rejected a queued lookup before its first
+            // exchange. Only a returning reader may send it. All other errors propagate.
+            checkNotNull(demand)
+        }
+    }
+}
+
 internal actual suspend fun fetchPlaybackAddonStreamsResponse(
     url: String,
     forceRefresh: Boolean,
@@ -430,19 +447,23 @@ internal actual suspend fun fetchPlaybackAddonStreamsResponse(
         scope.ensureCurrent()
         val preview = coroutineContext[LiveLookupKey] != null
         val freshness = coroutineContext[StreamFreshness]
+        val demand = freshness?.demand
+        demand?.supported?.value = true
         val request = Request.Builder().url(url).header("Accept", "application/json").apply {
+            if (demand != null) tag(StreamExchange::class.java, StreamExchange())
             if (preview) header("Cache-Control", "no-cache, no-store")
             else if (forceRefresh) header("Cache-Control", "no-cache")
         }.build()
         val client = installedAddonTraffic.protect(
             PlayerPlaybackNetworking.addonStreamsClient(scope),
             stream = true,
+            demand = demand,
             access = coroutineContext[AddonAccess] ?: AddonAccess.forRequest(url),
         ).newBuilder()
             .cache(AddonHttpClientProvider.get().cache)
             .build()
-        val (code, payload) = client.newCall(request)
-            .awaitResponse { response ->
+        val (code, payload) =
+            client.awaitStream(request, demand) { response ->
                 if (preview && response.code in listOf(429, 503)) {
                     val pause = com.nuvio.app.features.player.retryAfterDelayMs(
                         response.header("Retry-After"), System.currentTimeMillis(),

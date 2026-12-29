@@ -326,6 +326,7 @@ internal fun ContentLogSettings(isTablet: Boolean) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text(stringResource(Res.string.content_log_scope)) }
                 item { Text(stringResource(Res.string.content_log_traffic, stats.sent, stats.avoided, stats.cancelled, stats.deferred)) }
+                item { Text(stringResource(Res.string.content_log_stream_searches, stats.streamRequests, stats.repeated, stats.resumed)) }
                 items(metadata) { sample ->
                     val reason = when (sample.outcome) {
                         MetadataOutcome.Complete -> Res.string.content_log_meta_complete

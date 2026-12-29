@@ -2820,6 +2820,7 @@
     <string name="detail_rewatch_update_failed">Não foi possível atualizar a nova sessão no Simkl.</string>
     <string name="settings_tracking_ratings_trakt_description">Avalie filmes, séries e episódios.</string>
     <string name="content_log_traffic">Addons · %1$d enviadas · %2$d evitadas · %3$d canceladas · %4$d adiadas</string>
+    <string name="content_log_stream_searches">Fontes · %1$d requisições · %2$d repetidas em até 5 s · %3$d buscas retomadas</string>
     <string name="content_log_meta">Metadados · %1$s · %2$d ms · episódios %3$d</string>
     <string name="content_log_meta_complete">Ficha completa</string>
     <string name="content_log_meta_partial">Ficha parcial</string>

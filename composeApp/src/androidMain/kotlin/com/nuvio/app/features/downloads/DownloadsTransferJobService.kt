@@ -15,13 +15,16 @@ import kotlinx.coroutines.launch
 @RequiresApi(34)
 class DownloadsTransferJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val runs = mutableMapOf<String, Job>()
+    private data class Run(val job: Job, val network: android.net.Network?)
+    private val runs = mutableMapOf<String, Run>()
 
     override fun onStartJob(params: JobParameters): Boolean = startTransfer(params)
 
     override fun onNetworkChanged(params: JobParameters) {
         val generation = params.extras.getString(AndroidDownloadScheduler.GENERATION) ?: return
-        if (runs[generation]?.isActive == true) startTransfer(params)
+        val current = runs[generation] ?: return
+        // Capability changes on the same network must not tear down an active HTTP response.
+        if (current.job.isActive && params.network != null && current.network != params.network) startTransfer(params)
     }
 
     private fun startTransfer(params: JobParameters): Boolean {
@@ -33,9 +36,10 @@ class DownloadsTransferJobService : JobService() {
         DownloadsLiveStatusPlatform.initialize(this)
         setNotification(params, DownloadsLiveStatusPlatform.notificationId(transfer.item.id),
             DownloadsLiveStatusPlatform.buildNotification(this, transfer.item), JOB_END_NOTIFICATION_POLICY_REMOVE)
+        val network = params.network
         val run = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val retry = scheduler.execute(transfer, params.network) { updated ->
+                val retry = scheduler.execute(transfer, network) { updated ->
                     updated.item.totalBytes?.let { updateEstimatedNetworkBytes(params, it, 0L) }
                     updateTransferredNetworkBytes(params, updated.item.downloadedBytes, 0L)
                     DownloadsLiveStatusPlatform.notifyTransfer(updated.item)
@@ -43,10 +47,10 @@ class DownloadsTransferJobService : JobService() {
                 jobFinished(params, retry)
                 scheduler.notifyCurrent(fileName)
             } finally {
-                if (runs[generation] === currentCoroutineContext()[Job]) runs.remove(generation)
+                if (runs[generation]?.job === currentCoroutineContext()[Job]) runs.remove(generation)
             }
         }
-        runs.put(generation, run)?.cancel()
+        runs.put(generation, Run(run, network))?.job?.cancel()
         run.start()
         return true
     }
@@ -55,7 +59,7 @@ class DownloadsTransferJobService : JobService() {
         val scheduler = DownloadsPlatformDownloader.scheduler(this)
         val fileName = params.extras.getString(AndroidDownloadScheduler.FILE_NAME) ?: return false
         val generation = params.extras.getString(AndroidDownloadScheduler.GENERATION) ?: return false
-        runs.remove(generation)?.cancel()
+        runs.remove(generation)?.job?.cancel()
         val transfer = scheduler.store.get(fileName)?.takeIf { it.generation == generation } ?: return false
         if (params.stopReason == JobParameters.STOP_REASON_USER) {
             scheduler.pause(fileName)

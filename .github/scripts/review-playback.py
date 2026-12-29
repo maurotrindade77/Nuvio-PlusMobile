@@ -192,8 +192,13 @@ def offline_valid(pair, paired, queue):
     expected = [line for line in queue if line.startswith("expected ")]
     if len(expected) != 1:
         return False
+    calls = "direct/missing/upgrade/target=[1, 1, 1, 1]"
+    if pair.candidate >= 27:
+        calls = "direct/missing/upgrade/target/denied=[1, 1, 1, 2, 2]"
+        if "queue end=denied state=Failed bytes=1200000" not in queue:
+            return False
     match = re.fullmatch(
-        r"expected bytes=([1-9]\d*) sha=([a-f0-9]{64}) GET direct/missing/upgrade/target=\[1, 1, 1, 1\]",
+        r"expected bytes=([1-9]\d*) sha=([a-f0-9]{64}) GET " + re.escape(calls),
         expected[0],
     )
     if not match:

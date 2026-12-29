@@ -55,7 +55,6 @@ data class DownloadItem(
     val errorMessage: String? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
-    val unmeteredOnly: Boolean = false,
     val httpConsent: Boolean = false,
     // Null keeps prior downloads compatible. An empty language disables external captions.
     val offlineLanguage: String? = null,

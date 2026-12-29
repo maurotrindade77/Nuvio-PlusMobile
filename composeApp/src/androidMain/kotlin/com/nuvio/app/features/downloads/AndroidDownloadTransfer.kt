@@ -4,7 +4,6 @@ import com.nuvio.app.core.network.withAppDns
 import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.player.sameMediaOrigin
-import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -68,6 +67,8 @@ internal suspend fun transferAndroidDownload(
     validator: String?,
     client: OkHttpClient = downloadHttpClient,
     checkAccess: () -> Unit = {},
+    quickReconnect: Boolean = false,
+    onReconnect: (Long, Long?) -> Unit = { _, _ -> },
     onHeaders: (totalBytes: Long?, validator: String?) -> Unit,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): File = coroutineScope {
@@ -79,6 +80,9 @@ internal suspend fun transferAndroidDownload(
             val partial = File(directory, "${item.fileName}.part")
             var offset = partial.takeIf(File::isFile)?.length() ?: 0L
             var restarted = false
+            var reconnectAvailable = quickReconnect
+            var resumeToken = validator
+            var expectedTotal = item.totalBytes
             var target = item.sourceUrl.toHttpUrl()
             val visited = mutableSetOf<HttpUrl>()
             var includePrivateHeaders = true
@@ -107,7 +111,7 @@ internal suspend fun transferAndroidDownload(
                     header("Accept-Encoding", "identity")
                     if (offset > 0L) {
                         header("Range", "bytes=$offset-")
-                        validator?.let { header("If-Range", it) }
+                        resumeToken?.let { header("If-Range", it) }
                     }
                 }.build()
                 val call = client.newCall(request)
@@ -156,7 +160,7 @@ internal suspend fun transferAndroidDownload(
                     }
                     val responseValidator = response.resumeValidator()
                     if (resumed && offset > 0L) {
-                        if (validator == null || responseValidator == null) {
+                        if (resumeToken == null || responseValidator == null) {
                             // A matching byte range cannot establish that the prefix is still valid.
                             // Keep the old prefix until we have a usable full response.
                             visited.remove(key)
@@ -164,7 +168,9 @@ internal suspend fun transferAndroidDownload(
                             restarted = true
                             return@use
                         }
-                        if (responseValidator != validator) throw InvalidOfflineVideo()
+                        if (responseValidator != resumeToken ||
+                            (expectedTotal != null && expectedTotal != totalBytes)
+                        ) throw InvalidOfflineVideo()
                     }
                     if (startingBytes == 0L && partial.length() > 0L) {
                         // The old prefix cannot be used when starting at byte zero.
@@ -175,14 +181,21 @@ internal suspend fun transferAndroidDownload(
                     onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
                     onProgress(downloaded, totalBytes)
-                    body.byteStream().use { input ->
-                        FileOutputStream(partial, resumed && offset > 0L).use { output ->
+                    var readError: IOException? = null
+                    val input = body.byteStream()
+                    FileOutputStream(partial, startingBytes > 0L).use { file ->
+                        file.buffered(128 * 1024).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var nextCheck = startingBytes
-                            var playbackBytes = 0
                             while (true) {
                                 ensureActive()
-                                val size = input.read(buffer)
+                                val size = try {
+                                    input.read(buffer)
+                                } catch (error: IOException) {
+                                    ensureActive()
+                                    readError = error
+                                    break
+                                }
                                 if (size == -1) break
                                 if (downloaded >= nextCheck) {
                                     checkAccess()
@@ -190,26 +203,32 @@ internal suspend fun transferAndroidDownload(
                                     requireSpace(totalBytes?.minus(downloaded))
                                     nextCheck = downloaded + 4L * 1024 * 1024
                                 }
-                                // Leave bandwidth and disk time for foreground playback.
-                                if (PlaybackPriority.inUse) {
-                                    playbackBytes += size
-                                    if (playbackBytes >= buffer.size) {
-                                        playbackBytes -= buffer.size
-                                        delay(65L)
-                                    }
-                                }
                                 output.write(buffer, 0, size)
+                                if (downloaded == startingBytes) output.flush()
                                 downloaded += size
                                 onProgress(downloaded, totalBytes)
                             }
-                            output.fd.sync()
+                            output.flush()
+                            file.fd.sync()
                         }
                     }
                     ensureActive()
-                    if (downloaded == 0L) throw InvalidOfflineVideo()
-                    if (totalBytes != null && downloaded != totalBytes) {
-                        throw IOException("Download ended before all bytes were received")
+                    if (totalBytes != null && downloaded > totalBytes) throw InvalidOfflineVideo()
+                    if (readError != null || (totalBytes != null && downloaded < totalBytes)) {
+                        // Only retry an interrupted body, once, at the already resolved URL.
+                        // Never replay a denial, a disk error, or private headers lost on redirect.
+                        if (!reconnectAvailable) {
+                            throw readError ?: IOException("Download ended before all bytes were received")
+                        }
+                        reconnectAvailable = false
+                        resumeToken = responseValidator
+                        expectedTotal = totalBytes
+                        offset = if (responseValidator != null) downloaded else 0L
+                        visited.remove(key)
+                        onReconnect(downloaded, totalBytes)
+                        return@use
                     }
+                    if (downloaded == 0L) throw InvalidOfflineVideo()
                     return@async partial
                 }
             }

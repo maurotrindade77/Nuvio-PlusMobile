@@ -133,8 +133,8 @@ for key,mutate,label in cases:
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
 
-# The actual ARM64 job uses the published beta.25 as its independent control.
-from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, BETA25, TRIAL, pair_for_revision
+# The actual ARM64 job uses the published beta.26 as its independent control.
+from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, BETA25, BETA26, TRIAL, pair_for_revision
 
 def trial_bundle():
     result = complete()
@@ -182,9 +182,10 @@ assert pair_for_revision(BETA22.revision) == BETA21
 assert pair_for_revision(BETA23.revision) == BETA22
 assert pair_for_revision(BETA24.revision) == BETA23
 assert pair_for_revision(BETA25.revision) == BETA24
-assert pair_for_revision(TRIAL.revision) == BETA25
+assert pair_for_revision(BETA26.revision) == BETA25
+assert pair_for_revision(TRIAL.revision) == BETA26
 assert pair_for_revision(revision) == TRIAL
-assert (TRIAL.control, TRIAL.candidate) == (25, 26)
+assert (TRIAL.control, TRIAL.candidate) == (26, 27)
 assert not review_trial(trial_bundle())
 for name, replacement, reason in [
     ("injected tierForcedLocal", "", "injection tierForcedLocal"),
@@ -274,7 +275,8 @@ paired = [
 queue = [
     "queue end=missing state=Failed bytes=0", "queue end=upgrade state=Completed bytes=500", "PASS queue",
     f"saved bytes=500 sha={'b' * 64}", "PASS saved position=3100",
-    f"expected bytes=500 sha={'b' * 64} GET direct/missing/upgrade/target=[1, 1, 1, 1]",
+    f"expected bytes=500 sha={'b' * 64} GET direct/missing/upgrade/target/denied=[1, 1, 1, 2, 2]",
+    "queue end=denied state=Failed bytes=1200000",
 ]
 offline = tools["offline_valid"]
 assert offline(TRIAL, paired, queue)
@@ -282,7 +284,8 @@ for index in range(len(paired)):
     assert not offline(TRIAL, paired[:index] + paired[index+1:], queue)
 for index in range(len(queue)):
     assert not offline(TRIAL, paired, queue[:index] + queue[index+1:])
-for index, old, new in ((3, "sha=b", "sha=f"), (4, "3100", "1"), (5, "[1,", "[2,")):
+for index, old, new in ((3, "sha=b", "sha=f"), (4, "3100", "1"), (5, "[1,", "[2,"),
+                        (5, "2, 2]", "1, 2]"), (5, "2, 2]", "2, 3]"), (6, "1200000", "0")):
     changed = queue.copy()
     changed[index] = changed[index].replace(old, new)
     assert not offline(TRIAL, paired, changed)

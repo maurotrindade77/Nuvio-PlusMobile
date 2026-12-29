@@ -14,17 +14,24 @@ internal fun rememberDownloadSpeeds(items: List<DownloadItem>): Map<String, Long
     return tracker.speeds
 }
 
-private class DownloadSpeedTracker {
+internal class DownloadSpeedTracker {
     private val samples = mutableMapOf<String, Sample>()
     val speeds = mutableStateMapOf<String, Long>()
 
     fun update(items: List<DownloadItem>) {
         val downloading = items.filter { it.status == DownloadStatus.Downloading }
         downloading.forEach { item ->
+            // Connection setup and backoff do not measure the rate of payload delivery.
+            if (item.stage != null || item.downloadedBytes == 0L) {
+                samples.remove(item.id)
+                speeds.remove(item.id)
+                return@forEach
+            }
             val previous = samples.put(item.id, Sample(item.downloadedBytes, item.updatedAtEpochMs)) ?: return@forEach
             val elapsedMs = item.updatedAtEpochMs - previous.atEpochMs
             val receivedBytes = item.downloadedBytes - previous.bytes
-            if (elapsedMs <= 0L || receivedBytes < 0L) return@forEach
+            if (receivedBytes < 0L) speeds.remove(item.id)
+            if (elapsedMs <= 0L || receivedBytes <= 0L) return@forEach
             val bytesPerSecond = receivedBytes * 1_000L / elapsedMs
             val current = speeds[item.id]
             speeds[item.id] = if (current == null) bytesPerSecond else (current * 7L + bytesPerSecond * 3L) / 10L

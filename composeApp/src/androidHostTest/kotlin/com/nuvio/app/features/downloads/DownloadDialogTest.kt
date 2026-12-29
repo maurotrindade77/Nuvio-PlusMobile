@@ -40,7 +40,7 @@ class DownloadDialogTest {
         try {
             compose.setContent {
                 OfflineDownloadDialog(choice.value, "Test", failed.parentMetaId, 2, 1, dismiss = {}) {
-                    _, _, _, consent, id ->
+                    _, _, consent, id ->
                     assertFalse(consent)
                     confirmedId = id
                 }
@@ -50,6 +50,8 @@ class DownloadDialogTest {
                 choice.value = StreamItem(url = "https://other.invalid/media", addonId = "second", addonName = "Second")
             }
             compose.onNodeWithText("HTTP 302").assertDoesNotExist()
+            compose.onNodeWithText("Apenas em redes sem franquia", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Os downloads também podem usar dados móveis.").assertExists()
             compose.onNodeWithText("Trocar fonte").assertIsDisplayed().performClick()
             compose.runOnIdle { assertEquals(failed.id, confirmedId) }
         } finally {

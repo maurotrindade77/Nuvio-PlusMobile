@@ -34,9 +34,8 @@ internal fun OfflineDownloadDialog(
     season: Int?,
     episode: Int?,
     dismiss: () -> Unit,
-    confirm: (unmetered: Boolean, language: String, replace: Boolean, httpConsent: Boolean, pendingId: String?) -> Unit,
+    confirm: (language: String, replace: Boolean, httpConsent: Boolean, pendingId: String?) -> Unit,
 ) {
-    var unmetered by remember(stream) { mutableStateOf(true) }
     var language by remember(stream) { mutableStateOf("") }
     val policy by PlaybackHttpPolicy.state.collectAsStateWithLifecycle()
     val http = stream.playableDirectUrl?.startsWith("http://", true) == true
@@ -99,12 +98,6 @@ internal fun OfflineDownloadDialog(
                     if (matches.any { it.status == DownloadStatus.Completed }) {
                         Text(stringResource(Res.string.vod_ready), color = MaterialTheme.colorScheme.primary)
                     }
-                    Row(Modifier.fillMaxWidth().clickable { unmetered = !unmetered }.heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(unmetered, onCheckedChange = null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(stringResource(Res.string.vod_network))
-                    }
                     if (http && policy.mode == PlaybackHttpMode.Block) {
                         Text(stringResource(Res.string.vod_http_block), color = MaterialTheme.colorScheme.error)
                     } else if (http && policy.mode == PlaybackHttpMode.Ask) {
@@ -123,6 +116,7 @@ internal fun OfflineDownloadDialog(
                         }
                     }
                     Text(stringResource(Res.string.vod_sub_hint), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(Res.string.vod_mobile_notice), style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(Res.string.vod_allowed), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -141,7 +135,7 @@ internal fun OfflineDownloadDialog(
                 }) { Text(stringResource(label)) }
             } else Button(
                 enabled = !lowSpace && allowed,
-                onClick = { confirm(unmetered, language, matches.isNotEmpty(), consent, pending?.id) },
+                onClick = { confirm(language, matches.isNotEmpty(), consent, pending?.id) },
             ) {
                 Text(stringResource(if (pending == null) Res.string.streams_download_file else Res.string.vod_switch))
             }

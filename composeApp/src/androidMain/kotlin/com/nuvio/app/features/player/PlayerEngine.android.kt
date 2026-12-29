@@ -3,7 +3,6 @@ package com.nuvio.app.features.player
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 
-import com.nuvio.app.features.downloads.PlaybackPriority
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -168,10 +167,6 @@ actual fun PlatformPlayerSurface(
             useYoutubeChunkedPlayback, initialPositionRequestKey.orEmpty())
     }
     val probe = LocalPlaybackProbe.current
-    DisposableEffect(Unit) {
-        PlaybackPriority.attach()
-        onDispose { PlaybackPriority.detach() }
-    }
     val requestedEngine = when {
         useYoutubeChunkedPlayback || sourceUrl.startsWith("rtsp:", true) -> AndroidPlaybackEngine.ExoPlayer
         sourceUrl.substringBefore(':').lowercase() in nativeMediaSchemes -> AndroidPlaybackEngine.Libmpv

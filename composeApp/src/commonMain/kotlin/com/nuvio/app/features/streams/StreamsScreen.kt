@@ -236,7 +236,7 @@ fun StreamsScreen(
     val unsupported = stringResource(Res.string.vod_disallowed)
     val vod = type.lowercase() !in setOf("tv", "channel", "live", "iptv", "radio")
     fun enqueue(
-        stream: StreamItem, unmetered: Boolean, language: String?, replace: Boolean,
+        stream: StreamItem, language: String?, replace: Boolean,
         consent: Boolean = false, replacePendingId: String? = null,
     ) {
         val result = DownloadsRepository.enqueueFromStream(
@@ -244,14 +244,14 @@ fun StreamsScreen(
             title = title, logo = logo, poster = poster, background = background,
             seasonNumber = seasonNumber, episodeNumber = episodeNumber,
             episodeTitle = episodeTitle, episodeThumbnail = episodeThumbnail, stream = stream,
-            unmeteredOnly = unmetered, offlineLanguage = language, replace = replace, httpConsent = consent,
+            offlineLanguage = language, replace = replace, httpConsent = consent,
             replacePendingId = replacePendingId,
         )
         NuvioToastController.show(result.toastMessage())
     }
     fun offer(stream: StreamItem) {
         when {
-            com.nuvio.app.isIos -> enqueue(stream, false, null, true)
+            com.nuvio.app.isIos -> enqueue(stream, null, true)
             !vod || !stream.canDownloadVideo() -> NuvioToastController.show(unsupported)
             else -> pending = stream
         }
@@ -271,9 +271,9 @@ fun StreamsScreen(
     pending?.let { stream ->
         OfflineDownloadDialog(
             stream, title, parentMetaId, seasonNumber, episodeNumber, dismiss = { pending = null },
-        ) { unmetered, language, replace, consent, replacePendingId ->
+        ) { language, replace, consent, replacePendingId ->
             pending = null
-            enqueue(stream, unmetered, language, replace, consent, replacePendingId)
+            enqueue(stream, language, replace, consent, replacePendingId)
         }
     }
 

@@ -57,9 +57,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } else {
                 val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
                     .setInputData(workDataOf(FILE_NAME to item.fileName, GENERATION to transfer.generation))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(
-                        if (item.unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
-                    ).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
                 val operation = WorkManager.getInstance(context).enqueueUniqueWork(
@@ -84,9 +82,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
     internal fun buildJob(transfer: AndroidDownloadTransfer): JobInfo =
         JobInfo.Builder(transfer.jobId, ComponentName(context, DownloadsTransferJobService::class.java))
             .setUserInitiated(true)
-            .setRequiredNetworkType(
-                if (transfer.item.unmeteredOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY,
-            )
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(true)
             .setEstimatedNetworkBytes(transfer.item.totalBytes ?: JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), 0L)
             .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
@@ -150,7 +146,12 @@ internal class AndroidDownloadScheduler(val context: Context) {
     ): Boolean = withContext(Dispatchers.IO) {
         // Queue transfers across JobScheduler and WorkManager. A stalled transfer
         // never holds this slot during OS backoff, or after a pause/cancellation.
-        transferSlot.withLock { executeOne(transfer, network, onProgress) }
+        transferSlot.withLock {
+            // A network handoff can finish writing the prefix after the next callback was dispatched.
+            val latest = store.get(transfer.item.fileName)
+                ?.takeIf { it.generation == transfer.generation } ?: return@withLock false
+            executeOne(latest, network, onProgress)
+        }
     }
 
     private suspend fun executeOne(
@@ -187,20 +188,28 @@ internal class AndroidDownloadScheduler(val context: Context) {
             }
             updateActive(transfer) { it.copy(waitUntilMs = 0L, item = it.item.copy(stage = DownloadStage.Connecting)) }
                 ?.let(onProgress)
-            var lastProgressAt = 0L
+            var lastProgressAt = -1_000L
             val partial = if (destination.isFile) destination else transferAndroidDownload(
                 item = transfer.item,
                 directory = directory,
                 validator = transfer.validator,
                 client = client,
                 checkAccess = ::checkAccess,
+                quickReconnect = transfer.retryCount == 0,
+                onReconnect = { bytes, total ->
+                    updateActive(transfer) {
+                        it.copy(item = it.item.copy(downloadedBytes = bytes, totalBytes = total, stage = DownloadStage.Retry))
+                    }?.let(onProgress)
+                },
                 onHeaders = { total, validator ->
+                    lastProgressAt = -1_000L
                     updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
                 },
                 onProgress = { bytes, total ->
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastProgressAt >= 1_000L || bytes == total) {
-                        lastProgressAt = now
+                        // Report the first bytes immediately, then persist at most once per second.
+                        if (bytes > 0L) lastProgressAt = now
                         updateActive(transfer) {
                             it.copy(item = it.item.copy(downloadedBytes = bytes, totalBytes = total,
                                 stage = if (bytes > 0L) null else DownloadStage.Connecting))
@@ -240,6 +249,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 File(directory, "$fileName.part").delete()
                 if (destination.isFile) destination.delete()
             }
+            // StateFlow may coalesce rapid updates. Always snapshot the actual partial on disk.
+            val savedBytes = File(directory, "$fileName.part").length()
             // A locally enforced deadline sent no request. Count actual server
             // responses, including redirects that repeatedly defer the transfer.
             val localWait = error is DownloadDeferred && !error.receivedRedirect
@@ -251,7 +262,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     it.copy(
                         waitUntilMs = backoff.waitUntilMs,
                         retryCount = if (localWait) it.retryCount else it.retryCount + 1,
-                        item = it.item.copy(stage = if (serverWait) DownloadStage.ServerWait else DownloadStage.Retry),
+                        item = it.item.copy(
+                            downloadedBytes = savedBytes,
+                            stage = if (serverWait) DownloadStage.ServerWait else DownloadStage.Retry,
+                        ),
                     )
                 }?.let(onProgress)
             } else fail(transfer, error)
@@ -271,6 +285,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 error.reason == DownloadRedirectException.Reason.Insecure
             it.copy(item = it.item.copy(
                 status = DownloadStatus.Failed,
+                downloadedBytes = File(directory, "${it.item.fileName}.part").length(),
                 stage = if (needsHttp) DownloadStage.HttpRedirect else null,
                 errorMessage = safeFailure(error),
             ))
@@ -292,7 +307,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     if (pt) "Redirecionamento para HTTP bloqueado" else "HTTP redirect blocked"
             }
             is DownloadDeferred -> if (pt) "Servidor adiou o download" else "Server deferred the download"
-            is DownloadHttpException -> "HTTP ${error.statusCode}"
+            is DownloadHttpException -> when (error.statusCode) {
+                403 -> if (pt) "HTTP 403 • Acesso negado. Troque a fonte." else "HTTP 403 • Access denied. Try another source."
+                else -> "HTTP ${error.statusCode}"
+            }
             else -> if (pt) "Falha no download" else "Download failed"
         }
     }

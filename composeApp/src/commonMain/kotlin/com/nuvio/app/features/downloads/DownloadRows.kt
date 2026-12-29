@@ -43,7 +43,6 @@ import nuvio.composeapp.generated.resources.details_actions_menu_label
 import nuvio.composeapp.generated.resources.downloads_downloading_count
 import nuvio.composeapp.generated.resources.downloads_episodes
 import nuvio.composeapp.generated.resources.downloads_speed
-import nuvio.composeapp.generated.resources.vod_unmetered
 import nuvio.composeapp.generated.resources.vod_wait_connecting
 import nuvio.composeapp.generated.resources.vod_wait_queued
 import nuvio.composeapp.generated.resources.vod_wait_retry
@@ -81,6 +80,7 @@ internal fun ActiveDownloadRow(
                 StatusText(
                     text = item.errorMessage ?: stringResource(Res.string.downloads_status_failed),
                     color = tokens.colors.danger,
+                    maxLines = 2,
                 )
             } else {
                 StatusText(text = activeStatusText(item, speedBytesPerSecond))
@@ -314,18 +314,19 @@ private fun MoreActionsButton(onClick: () -> Unit) {
 private fun StatusText(
     text: String,
     color: Color = MaterialTheme.nuvio.colors.textMuted,
+    maxLines: Int = 1,
 ) {
     Text(
         text = text,
         style = MaterialTheme.nuvioTypeScale.bodySm,
         color = color,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
 internal fun DownloadItem.waitLabel() = when (stage) {
-    DownloadStage.Queued -> if (unmeteredOnly) Res.string.vod_unmetered else Res.string.vod_wait_queued
+    DownloadStage.Queued -> Res.string.vod_wait_queued
     DownloadStage.Connecting -> Res.string.vod_wait_connecting
     DownloadStage.ServerWait -> Res.string.vod_wait_server
     DownloadStage.Retry -> Res.string.vod_wait_retry
@@ -343,7 +344,10 @@ private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): St
     if (item.status == DownloadStatus.Paused) {
         return stringResource(Res.string.downloads_status_paused, transferred)
     }
-    item.waitLabel()?.let { return stringResource(it) }
+    item.waitLabel()?.let {
+        val label = stringResource(it)
+        return if (item.downloadedBytes > 0L) "$label$DownloadTextSeparator${formatBytes(item.downloadedBytes)}" else label
+    }
     val percent = "${(item.progressFraction * 100f).toInt()}%"
     val speed = speedBytesPerSecond?.takeIf { it > 0L }
     if (speed == null) {

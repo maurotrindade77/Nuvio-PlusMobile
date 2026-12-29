@@ -280,12 +280,12 @@ jobs:
       ARM64_FULL: ${{ github.ref_name == 'android-dns-network-recovery' }}
       ARM64_INTERNAL: ${{ github.ref_name == 'android-dns-network-recovery' && github.event_name == 'workflow_dispatch' && inputs.verify_arm64_internally }}
       OPTIMIZED_APK: ${{ github.ref_name == 'android-dns-network-recovery' && ((!inputs.verify_arm64_internally) && 'nuvio-mobile-full-optimized-arm64-teste' || 'nuvio-mobile-full-optimized-arm64') || 'nuvio-mobile-full-optimized' }}
-      ARM64_VERSION_CODE: '184'
+      ARM64_VERSION_CODE: '185'
       IMDB_RATINGS_API_BASE_URL: https://seriesgraph.com
       IMDB_TAPFRAME_API_BASE_URL: https://imdb.tapframe.space
-      ARM64_VERSION_NAME: 1.1.0-beta.26
-      TRIAL_PACKAGE: com.nuvio.plus.performance.beta26
-      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 26
+      ARM64_VERSION_NAME: 1.1.0-beta.27
+      TRIAL_PACKAGE: com.nuvio.plus.performance.beta27
+      TRIAL_LABEL: Nuvio Plus Mobile Teste • Beta 27
       DISTRIBUTION: ${{ matrix.distribution }}
       OPTIMIZED_FULL: ${{ (github.ref_name == 'android-optimized-full' || github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-dns-')) }}
       RUN_ANDROID_REGRESSION_TESTS: ${{ (github.ref_name == 'android-optimized-full-no-updater' || startsWith(github.ref_name, 'android-cloudflare-') || startsWith(github.ref_name, 'android-navigation-') || github.ref_name == 'android-apk-install-fix' || startsWith(github.ref_name, 'android-dns-')) }}
@@ -353,7 +353,25 @@ jobs:
           artifact-ids: 16714738523
           path: ${{ runner.temp }}/beta9
 
-      - name: Retrieve signed beta.25 for installation and playback comparison
+      - name: Retrieve signed beta.26 for installation and playback comparison
+        if: env.SIDE_BY_SIDE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18181720513/zip" > beta26.zip; then
+              break
+            fi
+            [[ "$attempt" != 3 ]] || exit 1
+            sleep 5
+          done
+          echo '44da79e81436f4bae492e916356e26d224f6f56251250c280c41353f7e8a5eb3  beta26.zip' | sha256sum -c -
+          unzip -q beta26.zip -d beta26
+          test -s beta26/nuvio-mobile-full-optimized-arm64-teste.apk
+
+      - name: Retrieve signed beta.25 for coexistence
         if: env.SIDE_BY_SIDE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -632,7 +650,7 @@ jobs:
             -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1536m' \
             -Pkotlin.daemon.jvmargs=-Xmx5g --max-workers=3 --console=plain --stacktrace 2>&1 | tee "$RUNNER_TEMP/android-regression.log"
 
-      - name: Compare Home with the beta.25 scheduler
+      - name: Compare Home with the beta.26 scheduler
         if: env.ARM64_FULL == 'true'
         run: python3 .github/scripts/home-comparison.py
 
@@ -870,7 +888,7 @@ jobs:
           architectures=$(awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' "$RUNNER_TEMP/optimized-apk-entries.txt" | sort -u | paste -sd ' ')
           echo "::notice title=Optimized Full APK::R8 and baseline profile verified. Architectures: $architectures"
           if [[ "$ARM64_FULL" == true ]]; then
-            [[ "$ARM64_VERSION_CODE" -gt 183 && "$architectures" == arm64-v8a ]]
+            [[ "$ARM64_VERSION_CODE" -gt 184 && "$architectures" == arm64-v8a ]]
             grep -F "versionCode='$ARM64_VERSION_CODE' versionName='$ARM64_VERSION_NAME'" <<< "$badging"
             certificate=$("$tools/apksigner" verify --print-certs "$apk" |
               sed -n 's/^Signer #1 certificate SHA-256 digest: //p')

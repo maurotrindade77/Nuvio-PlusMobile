@@ -1102,7 +1102,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
 
     // An invalid response must release the slot before a different movie can use it.
     private suspend fun exerciseRedirectQueue() {
-        for (path in listOf("missing", "upgrade")) {
+        for (path in listOf("missing", "denied", "upgrade")) {
             val key = "fixture-offline-$path"
             val result = DownloadsRepository.enqueueFromStream(
                 "movie", key, key, "movie", "Local fixture", null, null, null, null, null, null, null,
@@ -1119,6 +1119,10 @@ class PlaybackFixtureActivity : ComponentActivity() {
             report("queue end=$path state=${item.status} bytes=${item.downloadedBytes}")
             if (path == "missing" && (item.status != DownloadStatus.Failed || item.downloadedBytes != 0L)) {
                 return report("FAIL queue accepted invalid redirect")
+            }
+            if (path == "denied" && (item.status != DownloadStatus.Failed ||
+                    item.downloadedBytes != 1_200_000L || "403" !in item.errorMessage.orEmpty())) {
+                return report("FAIL queue lost partial or unexpected denial")
             }
             if (path == "upgrade" && item.status != DownloadStatus.Completed) {
                 return report("FAIL queue upgrade")

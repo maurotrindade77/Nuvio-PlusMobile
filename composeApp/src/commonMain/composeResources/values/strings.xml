@@ -2868,14 +2868,13 @@
     <string name="vod_queued">Manage this item in Library → Downloads</string>
     <string name="vod_ready">Replace this download? The saved copy stays until the new one is verified.</string>
     <string name="vod_unknown">Size unavailable</string>
-    <string name="vod_network">Only on unmetered networks (usually Wi-Fi)</string>
+    <string name="vod_mobile_notice">Downloads can also use mobile data.</string>
     <string name="vod_subs">External subtitles</string>
     <string name="vod_none">None</string>
     <string name="vod_available">%1$s available</string>
     <string name="vod_no_space">Not enough storage</string>
     <string name="vod_allowed">Only download videos you have permission to save offline.</string>
     <string name="vod_status">Open Downloads in the Library to pause, resume or cancel.</string>
-    <string name="vod_unmetered">Waiting for an unmetered network or a free slot</string>
     <string name="vod_disallowed">Offline video requires a direct file from a compatible source.</string>
     <string name="vod_sub_hint">One track if available. Embedded tracks are kept.</string>
     <string name="vod_http_block">HTTP is blocked in playback settings.</string>

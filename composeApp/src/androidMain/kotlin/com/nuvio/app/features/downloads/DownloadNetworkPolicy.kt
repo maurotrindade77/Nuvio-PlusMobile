@@ -6,16 +6,8 @@ import com.nuvio.app.features.player.retryAfterDelayMs
 import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Interceptor
 import okhttp3.Response
-
-internal object PlaybackPriority {
-    private val surfaces = AtomicInteger()
-    val inUse get() = surfaces.get() > 0
-    fun attach() { surfaces.incrementAndGet() }
-    fun detach() { surfaces.decrementAndGet() }
-}
 
 internal class DownloadRevoked : IOException("Source disabled")
 internal class DownloadDeferred(val receivedRedirect: Boolean = false) : IOException("Server requested a delay")

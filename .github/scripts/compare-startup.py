@@ -203,8 +203,8 @@ def compare_offline():
     clip = fixture / "vod.mp4"
     size = clip.stat().st_size
     digest = sha256(clip.read_bytes()).hexdigest()
-    names = ("offline", "offline-missing.mp4", "offline-upgrade.mp4", "offline-target.mp4")
-    queue = run("offlineQueue", "queue", 135)
+    names = ("offline", "offline-missing.mp4", "offline-upgrade.mp4", "offline-target.mp4", "offline-denied.mp4")
+    queue = run("offlineQueue", "queue", 195)
     adb("shell", "am", "force-stop", candidate)
     for port in ("tcp:18080", "tcp:18443"):
         adb("reverse", "--remove", port)
@@ -217,7 +217,7 @@ def compare_offline():
     calls = [media["counts"][key] for key in names]
     with (fixture.parent / "offline-results.txt").open("w") as out:
         print(*queue, *saved, sep="\n", file=out)
-        print(f"expected bytes={size} sha={digest} GET direct/missing/upgrade/target={calls}", file=out)
+        print(f"expected bytes={size} sha={digest} GET direct/missing/upgrade/target/denied={calls}", file=out)
 
 
 compare_offline()

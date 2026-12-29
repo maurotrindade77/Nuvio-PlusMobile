@@ -99,7 +99,7 @@ class Beta25OfflineVideoTest {
         }
     }
 
-    @Test fun unmeteredAndRevokedProviderAreCheckedBeforeNetwork(): Unit = runBlocking {
+    @Test fun allNetworksAllowedButRevokedProviderIsCheckedBeforeNetwork(): Unit = runBlocking {
         MockWebServer().use { server ->
             val scheduler = AndroidDownloadScheduler(context)
             val manifest = server.url("/manifest.json").toString()
@@ -107,10 +107,10 @@ class Beta25OfflineVideoTest {
             AddonStorage.saveAddonEnabledStates(1, mapOf(manifest to false))
             server.enqueue(videoResponse())
             val item = downloadItem(server.url("/content").toString()).copy(
-                providerAddonId = "addon:test:$manifest", addonProfile = 1, unmeteredOnly = true,
+                providerAddonId = "addon:test:$manifest", addonProfile = 1,
             )
             val transfer = scheduler.store.begin(item)
-            assertTrue(scheduler.buildJob(transfer).requiredNetwork!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            assertFalse(scheduler.buildJob(transfer).requiredNetwork!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
             assertFalse(scheduler.execute(transfer) {})
             assertEquals(0, server.requestCount)
             assertEquals(DownloadStatus.Failed, scheduler.store.get(item.fileName)?.item?.status)

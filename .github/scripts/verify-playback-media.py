@@ -50,8 +50,37 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if tls and name in ("offline.mp4", "offline-target.mp4"):
-            counts["offline" if name == "offline.mp4" else name] += 1
+        if (tls and name == "offline-target.mp4") or (not tls and name == "offline-denied.mp4"):
+            # Lose the first connection after 1.2 MB. A single conditional GET must either
+            # finish the redirected download byte-for-byte, or stop on an explicit denial.
+            counts[name] += 1
+            data = (fixture / "vod.mp4").read_bytes()
+            cut, tag = 1_200_000, '"fixture-v1"'
+            if counts[name] == 1:
+                if "Range" in self.headers or len(data) <= cut:
+                    return self.send_error(400)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.close_connection = True
+                data = data[:cut]
+            else:
+                if (counts[name] != 2 or self.headers.get("Range") != f"bytes={cut}-"
+                        or self.headers.get("If-Range") != tag):
+                    return self.send_error(400)
+                if name == "offline-denied.mp4":
+                    return self.send_error(403)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {cut}-{len(data) - 1}/{len(data)}")
+                self.send_header("Content-Length", str(len(data) - cut))
+                data = data[cut:]
+            self.send_header("ETag", tag)
+            self.send_header("Content-Type", "video/mp4")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if tls and name == "offline.mp4":
+            counts["offline"] += 1
             clip = fixture / "vod.mp4"
             size = clip.stat().st_size
             self.send_response(200)
@@ -63,8 +92,7 @@ class Handler(BaseHTTPRequestHandler):
                 with clip.open("rb") as src:
                     while chunk := src.read(max(1, size // 80)):
                         self.wfile.write(chunk)
-                        if name == "offline.mp4":
-                            time.sleep(.25)
+                        time.sleep(.25)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return

@@ -2844,14 +2844,13 @@
     <string name="vod_queued">Gerencie este item em Biblioteca → Downloads</string>
     <string name="vod_ready">Substituir o download? O arquivo atual será mantido até a validação do novo.</string>
     <string name="vod_unknown">Tamanho desconhecido</string>
-    <string name="vod_network">Apenas em redes sem franquia (geralmente Wi-Fi)</string>
+    <string name="vod_mobile_notice">Os downloads também podem usar dados móveis.</string>
     <string name="vod_subs">Legendas externas</string>
     <string name="vod_none">Sem legendas externas</string>
     <string name="vod_available">%1$s livres</string>
     <string name="vod_no_space">Espaço insuficiente</string>
     <string name="vod_allowed">Baixe apenas vídeos com autorização para uso offline.</string>
     <string name="vod_status">Abra Downloads na Biblioteca para pausar, retomar ou cancelar.</string>
-    <string name="vod_unmetered">Aguardando rede sem franquia ou uma vaga na fila</string>
     <string name="vod_disallowed">Para assistir offline, escolha uma fonte com arquivo direto compatível.</string>
     <string name="vod_sub_hint">Uma faixa, se disponível. As faixas do vídeo são mantidas.</string>
     <string name="vod_http_block">HTTP bloqueado nas configurações de reprodução.</string>

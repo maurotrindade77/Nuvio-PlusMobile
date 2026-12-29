@@ -26,6 +26,24 @@ class AndroidDownloadTransferTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun speedExcludesConnectionAndRetryWaits() {
+        val tracker = DownloadSpeedTracker()
+        val item = downloadItem()
+        fun sample(at: Long, bytes: Long, stage: DownloadStage? = null): Long? {
+            tracker.update(listOf(item.copy(updatedAtEpochMs = at, downloadedBytes = bytes, stage = stage)))
+            return tracker.speeds[item.id]
+        }
+
+        assertNull(sample(1, 0, DownloadStage.Queued))
+        assertNull(sample(5_000, 0, DownloadStage.Connecting))
+        assertNull(sample(10_000, 100))
+        assertEquals(1_000_000L, sample(11_000, 1_000_100))
+        assertNull(sample(11_500, 1_000_100, DownloadStage.Retry))
+        assertNull(sample(40_000, 1_000_100))
+        assertEquals(2_000_000L, sample(41_000, 3_000_100))
+    }
+
+    @Test
     fun resumesPartialFileWithRangeAndValidator(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 5-10/11")

@@ -119,7 +119,7 @@ object StreamsRepository {
             activeRequestKey == requestKey &&
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
-            log.d { "Skipping stream reload for unchanged request type=$type id=$videoId" }
+            log.d { "Skipping stream reload for unchanged request" }
             return
         }
 
@@ -169,7 +169,7 @@ object StreamsRepository {
 
         val embeddedStreams = if (origin != null) emptyList() else MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
-            log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
+            log.d { "Using ${embeddedStreams.size} embedded streams" }
             val group = AddonStreamGroup(
                 addonName = embeddedStreams.first().addonName,
                 addonId = "embedded",
@@ -236,7 +236,7 @@ object StreamsRepository {
                 )
             }
 
-        log.d { "Found ${streamAddons.size} addons for stream type=$type id=$videoId" }
+        log.d { "Found ${streamAddons.size} addons for stream" }
 
         if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty() && serverSources.isEmpty() && usenetSource == null) {
             _uiState.value = StreamsUiState(

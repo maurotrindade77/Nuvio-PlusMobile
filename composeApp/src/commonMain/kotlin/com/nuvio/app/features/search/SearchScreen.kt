@@ -177,18 +177,31 @@ fun SearchScreen(
     }
     val addonManifestsLoading = addonsUiState.addons.hasPendingEnabledManifests()
 
-    ScreenActivityEffect(addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) { screenActive ->
-        if (!screenActive) return@ScreenActivityEffect
+    ScreenActivityEffect(query.isBlank(), addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) { screenActive ->
+        if (!screenActive || query.isNotBlank()) {
+            SearchRepository.stopDiscovery()
+            return@ScreenActivityEffect
+        }
         SearchRepository.refreshDiscover(addonsUiState.addons)
     }
 
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            SearchRepository.stopPendingSearch()
+            SearchRepository.stopDiscovery()
+        }
+    }
     ScreenActivityEffect(query, addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) { screenActive ->
-        if (!screenActive) return@ScreenActivityEffect
+        if (!screenActive) {
+            SearchRepository.stopPendingSearch()
+            return@ScreenActivityEffect
+        }
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) {
             lastRequestedQuery = null
             SearchRepository.clear()
         } else {
+            if (!lastRequestedQuery.equals(normalizedQuery, ignoreCase = true)) SearchRepository.stopPendingSearch()
             delay(350)
             lastRequestedQuery = normalizedQuery
             SearchRepository.search(

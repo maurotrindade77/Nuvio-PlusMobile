@@ -2843,4 +2843,16 @@
     <string name="detail_rewatch_too_soon">Simkl did not record this rewatch: the episode was watched less than 48 hours ago.</string>
     <string name="detail_rewatch_not_recorded">Simkl did not record this rewatch.</string>
     <string name="detail_rewatch_update_failed">Could not update the rewatch on Simkl.</string>
+    <string name="content_log_traffic">Add-ons · %1$d sent · %2$d avoided · %3$d cancelled · %4$d deferred</string>
+    <string name="content_log_meta">Metadata · %1$s · %2$d ms · episodes %3$d</string>
+    <string name="content_log_meta_complete">Complete</string>
+    <string name="content_log_meta_partial">Partial</string>
+    <string name="content_log_meta_recovered">Recovered</string>
+    <string name="content_log_meta_noprovider">No compatible provider</string>
+    <string name="content_log_meta_timeout">Timeout</string>
+    <string name="content_log_meta_unauthorized">Access denied</string>
+    <string name="content_log_meta_limited">Rate limited</string>
+    <string name="content_log_meta_unavailable">Unavailable</string>
+    <string name="content_log_meta_invalid">Invalid response</string>
+    <string name="content_log_meta_network">Network failure</string>
 </resources>

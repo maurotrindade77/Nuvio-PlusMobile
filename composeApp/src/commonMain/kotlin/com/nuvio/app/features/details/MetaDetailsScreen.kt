@@ -214,6 +214,9 @@ fun MetaDetailsScreen(
         if (active && shuffleWasInactive) shuffleVisit += 1
         shuffleWasInactive = !active
     }
+    ScreenActivityEffect(type, id, shuffleProfileId) { active ->
+        if (active) MetaDetailsRepository.followVisible(type, id)
+    }
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
     val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
         ?: MetaDetailsRepository.peek(type, id)
@@ -459,7 +462,7 @@ fun MetaDetailsScreen(
                 if (!observedOfflineState) return@LaunchedEffect
                 observedOfflineState = false
                 if (displayedMeta == null && !uiState.isLoading) {
-                    MetaDetailsRepository.load(type, id)
+                    MetaDetailsRepository.load(type, id, manualRetry = true)
                 }
             }
 
@@ -519,7 +522,7 @@ fun MetaDetailsScreen(
                     Button(
                         onClick = {
                             NetworkStatusRepository.requestRefresh(force = true)
-                            MetaDetailsRepository.load(type, id)
+                            MetaDetailsRepository.load(type, id, manualRetry = true)
                         },
                     ) {
                         Text(stringResource(Res.string.action_retry))

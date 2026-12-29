@@ -2819,4 +2819,16 @@
     <string name="detail_rewatch_not_recorded">O Simkl não registrou a nova sessão.</string>
     <string name="detail_rewatch_update_failed">Não foi possível atualizar a nova sessão no Simkl.</string>
     <string name="settings_tracking_ratings_trakt_description">Avalie filmes, séries e episódios.</string>
+    <string name="content_log_traffic">Addons · %1$d enviadas · %2$d evitadas · %3$d canceladas · %4$d adiadas</string>
+    <string name="content_log_meta">Metadados · %1$s · %2$d ms · episódios %3$d</string>
+    <string name="content_log_meta_complete">Ficha completa</string>
+    <string name="content_log_meta_partial">Ficha parcial</string>
+    <string name="content_log_meta_recovered">Ficha recuperada</string>
+    <string name="content_log_meta_noprovider">Sem provedor compatível</string>
+    <string name="content_log_meta_timeout">Tempo esgotado</string>
+    <string name="content_log_meta_unauthorized">Acesso negado</string>
+    <string name="content_log_meta_limited">Limite do servidor</string>
+    <string name="content_log_meta_unavailable">Serviço indisponível</string>
+    <string name="content_log_meta_invalid">Resposta inválida</string>
+    <string name="content_log_meta_network">Falha de rede</string>
 </resources>

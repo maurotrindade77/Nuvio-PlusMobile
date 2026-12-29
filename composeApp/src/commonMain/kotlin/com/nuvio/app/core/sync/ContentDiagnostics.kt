@@ -26,6 +26,16 @@ internal data class ServerWait(
 )
 
 /** Numeric, in-memory samples only. Reset invalidates timers owned by the previous session. */
+internal enum class MetadataOutcome {
+    Complete, Partial, Recovered, NoProvider, Timeout, Unauthorized, Limited, Unavailable, Invalid, Network
+}
+
+internal data class AddonStats(
+    val sent: Long = 0, val avoided: Long = 0, val cancelled: Long = 0, val deferred: Long = 0,
+)
+
+internal data class MetadataSample(val outcome: MetadataOutcome, val elapsedMs: Long, val episodes: Int)
+
 internal object ContentDiagnostics {
     class Timer(val generation: Long, private val mark: TimeMark) {
         fun elapsedMs() = mark.elapsedNow().inWholeMilliseconds
@@ -41,6 +51,22 @@ internal object ContentDiagnostics {
     private val waits = MutableStateFlow<List<ServerWait>>(emptyList())
     val serverWaits = waits.asStateFlow()
     private var nextServer = 1
+    private val counts = MutableStateFlow(AddonStats())
+    val addonStats = counts.asStateFlow()
+    private val results = MutableStateFlow<List<MetadataSample>>(emptyList())
+    val metadata = results.asStateFlow()
+
+    fun sent() = synchronized(lock) { counts.value = counts.value.copy(sent = counts.value.sent + 1) }
+    fun avoided(number: Int = 1) = synchronized(lock) {
+        counts.value = counts.value.copy(avoided = counts.value.avoided + number)
+    }
+    fun cancelled() = synchronized(lock) { counts.value = counts.value.copy(cancelled = counts.value.cancelled + 1) }
+    fun deferred() = synchronized(lock) { counts.value = counts.value.copy(deferred = counts.value.deferred + 1) }
+    fun metadata(timer: Timer, outcome: MetadataOutcome, episodes: Int = 0) = synchronized(lock) {
+        if (timer.generation == generation) {
+            results.value = listOf(MetadataSample(outcome, timer.elapsedMs(), episodes)) + results.value.take(19)
+        }
+    }
 
     fun queue(timer: Timer, origin: String, waitMs: Long, transport: Boolean) = synchronized(lock) {
         if (timer.generation != generation) return@synchronized
@@ -58,6 +84,8 @@ internal object ContentDiagnostics {
     fun clear() = synchronized(lock) {
         generation++
         history.value = emptyList()
+        counts.value = AddonStats()
+        results.value = emptyList()
         servers.clear()
         nextServer = 1
         waits.value = emptyList()

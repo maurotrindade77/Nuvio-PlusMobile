@@ -82,7 +82,7 @@ object TraktCommentsRepository {
                 body = "",
             )
         } catch (e: Exception) {
-            log.e(e) { "Failed to load comments from $url" }
+            log.e { "Failed to load Trakt comments" }
             throw e
         }
 

@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.MobileUsage
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.sync.ContentDiagnostics
+import com.nuvio.app.core.sync.MetadataOutcome
 import com.nuvio.app.core.sync.ContentOperation
 import com.nuvio.app.features.player.*
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -315,6 +316,8 @@ internal fun ContentLogSettings(isTablet: Boolean) {
     )
     if (!open) return
     val samples by ContentDiagnostics.recent.collectAsStateWithLifecycle()
+    val stats by ContentDiagnostics.addonStats.collectAsStateWithLifecycle()
+    val metadata by ContentDiagnostics.metadata.collectAsStateWithLifecycle()
     val waits by ContentDiagnostics.serverWaits.collectAsStateWithLifecycle()
     AlertDialog(
         onDismissRequest = { open = false },
@@ -322,6 +325,22 @@ internal fun ContentLogSettings(isTablet: Boolean) {
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text(stringResource(Res.string.content_log_scope)) }
+                item { Text(stringResource(Res.string.content_log_traffic, stats.sent, stats.avoided, stats.cancelled, stats.deferred)) }
+                items(metadata) { sample ->
+                    val reason = when (sample.outcome) {
+                        MetadataOutcome.Complete -> Res.string.content_log_meta_complete
+                        MetadataOutcome.Partial -> Res.string.content_log_meta_partial
+                        MetadataOutcome.Recovered -> Res.string.content_log_meta_recovered
+                        MetadataOutcome.NoProvider -> Res.string.content_log_meta_noprovider
+                        MetadataOutcome.Timeout -> Res.string.content_log_meta_timeout
+                        MetadataOutcome.Unauthorized -> Res.string.content_log_meta_unauthorized
+                        MetadataOutcome.Limited -> Res.string.content_log_meta_limited
+                        MetadataOutcome.Unavailable -> Res.string.content_log_meta_unavailable
+                        MetadataOutcome.Invalid -> Res.string.content_log_meta_invalid
+                        MetadataOutcome.Network -> Res.string.content_log_meta_network
+                    }
+                    Text(stringResource(Res.string.content_log_meta, stringResource(reason), sample.elapsedMs, sample.episodes))
+                }
                 if (waits.isNotEmpty()) {
                     item { Text(stringResource(Res.string.content_log_wait_scope)) }
                     items(waits) { wait ->
@@ -350,7 +369,7 @@ internal fun ContentLogSettings(isTablet: Boolean) {
             }
         },
         dismissButton = {
-            TextButton(onClick = { ContentDiagnostics.clear() }, enabled = samples.isNotEmpty()) {
+            TextButton(onClick = { ContentDiagnostics.clear() }, enabled = samples.isNotEmpty() || waits.isNotEmpty() || metadata.isNotEmpty() || stats != com.nuvio.app.core.sync.AddonStats()) {
                 Text(stringResource(Res.string.log_clear))
             }
         },

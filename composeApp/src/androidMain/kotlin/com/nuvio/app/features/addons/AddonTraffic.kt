@@ -3,16 +3,21 @@ package com.nuvio.app.features.addons
 import com.nuvio.app.core.sync.ContentDiagnostics
 import com.nuvio.app.features.home.CatalogWindow
 import com.nuvio.app.features.player.retryAfterDelayMs
+import java.io.InterruptedIOException
+import java.net.ProtocolException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
-import java.io.InterruptedIOException
-import java.net.ProtocolException
-import java.util.concurrent.TimeUnit
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 
-internal class AddonDeferred(val status: Int, val waitMs: Long) :
-    ProtocolException("Add-on HTTP $status. Retry later.")
+internal class AddonDeferred(override val status: Int, override val waitMs: Long) :
+    ProtocolException("Add-on HTTP $status. Retry later."), AddonPause
 
 /** Shared by installed add-on API calls only. The player, DNS, scrapers and images use separate clients. */
 internal val installedAddonTraffic = AddonTraffic()
@@ -38,6 +43,7 @@ internal class AddonTraffic(
         fun checkPause(time: Long) {
             if (deadline > time) {
                 deferred++
+                ContentDiagnostics.deferred()
                 throw AddonDeferred(status, deadline - time)
             }
         }
@@ -62,17 +68,30 @@ internal class AddonTraffic(
         Counts(w.sent, w.deferred, w.canceled, w.peak)
     }
 
-    fun protect(client: OkHttpClient, stream: Boolean) = client.newBuilder()
+    fun protect(client: OkHttpClient, stream: Boolean, access: AddonAccess? = null) = client.newBuilder()
         .addInterceptor { chain ->
+            if (access?.allowed() == false) {
+                ContentDiagnostics.cancelled()
+                throw ProtocolException("Add-on disabled")
+            }
             synchronized(windows) { windows[chain.request().url.origin()]?.checkPause(now()) }
-            chain.proceed(chain.request())
+            try {
+                chain.proceed(chain.request())
+            } catch (failure: java.io.IOException) {
+                if (chain.call().isCanceled()) ContentDiagnostics.cancelled()
+                throw failure
+            }
         }
         // Count real exchanges only, including cache revalidations and redirected requests.
-        .addNetworkInterceptor { chain -> exchange(chain, stream) }
+        .addNetworkInterceptor { chain -> exchange(chain, stream, access) }
         .build()
 
-    private fun exchange(chain: Interceptor.Chain, stream: Boolean): Response {
-        val window = acquire(chain, stream)
+    private fun exchange(chain: Interceptor.Chain, stream: Boolean, access: AddonAccess?): Response {
+        val window = acquire(chain, stream, access)
+        val released = AtomicBoolean(false)
+        fun release() {
+            if (released.compareAndSet(false, true)) synchronized(windows) { window.active-- }
+        }
         try {
             val response = chain.proceed(chain.request())
             val raw = response.header("Retry-After")
@@ -98,16 +117,37 @@ internal class AddonTraffic(
                 throw AddonDeferred(503, wait)
             }
             // OkHttp parses a numeric 503 Retry-After as Int. Preserve the actual deadline above.
-            if (response.code == 503 && !raw.isNullOrBlank() && raw.all { it.isDigit() } && raw.toIntOrNull() == null) {
-                return response.newBuilder().header("Retry-After", Int.MAX_VALUE.toString()).build()
+            val adjusted = if (response.code == 503 && !raw.isNullOrBlank() && raw.all { it.isDigit() } && raw.toIntOrNull() == null) {
+                response.newBuilder().header("Retry-After", Int.MAX_VALUE.toString()).build()
+            } else response
+            val body = adjusted.body
+            if (body.contentLength() == 0L) {
+                release()
+                return adjusted
             }
-            return response
-        } finally {
-            synchronized(windows) { window.active-- }
+            // Network interceptors return as soon as headers arrive. Retain the slot while
+            // OkHttp consumes the payload, including redirects, exceptions and early close.
+            return adjusted.newBuilder().body(object : ResponseBody() {
+                override fun contentType() = body.contentType()
+                override fun contentLength() = body.contentLength()
+                private val bufferedBody = object : ForwardingSource(body.source()) {
+                    override fun read(sink: Buffer, byteCount: Long): Long = try {
+                        super.read(sink, byteCount).also { if (it == -1L) release() }
+                    } catch (failure: Throwable) {
+                        release()
+                        throw failure
+                    }
+                    override fun close() = try { super.close() } finally { release() }
+                }.buffer()
+                override fun source() = bufferedBody
+            }).build()
+        } catch (failure: Throwable) {
+            release()
+            throw failure
         }
     }
 
-    private fun acquire(chain: Interceptor.Chain, stream: Boolean): Window {
+    private fun acquire(chain: Interceptor.Chain, stream: Boolean, access: AddonAccess?): Window {
         val timer = ContentDiagnostics.start()
         val ticket = Ticket(stream, now())
         val window = synchronized(windows) {
@@ -121,7 +161,8 @@ internal class AddonTraffic(
         try {
             while (true) {
                 synchronized(windows) {
-                    if (chain.call().isCanceled()) {
+                    if (chain.call().isCanceled() || access?.allowed() == false) {
+                        if (!chain.call().isCanceled()) ContentDiagnostics.cancelled()
                         window.canceled++
                         throw InterruptedIOException("Canceled")
                     }
@@ -135,6 +176,7 @@ internal class AddonTraffic(
                         window.starts.addLast(time)
                         window.active++
                         window.sent++
+                        ContentDiagnostics.sent()
                         window.peak = maxOf(window.peak, window.active)
                         return window
                     }

@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.features.debrid.DebridSettings
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
@@ -194,15 +195,14 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             return@launch
         }
 
-        PlayerStreamsRepository.loadEpisodeStreams(
-            type = type,
-            parentMetaId = parentMetaId,
-            videoId = nextVideo.id,
-            season = nextVideo.season,
-            episode = nextVideo.episode,
-        )
-
         if (effectiveMode == StreamAutoPlayMode.MANUAL) {
+            PlayerStreamsRepository.loadEpisodeStreams(
+                type = type,
+                parentMetaId = parentMetaId,
+                videoId = nextVideo.id,
+                season = nextVideo.season,
+                episode = nextVideo.episode,
+            )
             onSearchingChanged(false)
             onNextEpisodeCardVisibleChanged(false)
             onManualSelectionRequired(nextVideo)
@@ -268,23 +268,18 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         fun tryFinalSelect(groups: List<AddonStreamGroup>): StreamItem? =
             groups.selectNextEpisodeStream(watchedAddonId, ::trySelectStream)
 
-        fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
-            if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
-            return StreamAutoPlaySelector.selectAutoPlayStream(
-                streams = streams,
-                mode = effectiveMode,
-                regexPattern = effectiveRegex,
-                source = effectiveSource,
-                installedAddonNames = installedAddonNames,
-                selectedAddons = effectiveSelectedAddons,
-                selectedPlugins = effectiveSelectedPlugins,
-                preferredBingeGroup = preferredBingeGroup,
-                preferBingeGroupInSelection = true,
-                bingeGroupOnly = true,
-                debridEnabled = debridSettings.canResolvePlayableLinks,
-                activeResolverProviderId = debridSettings.activeResolverProviderId,
-            )
-        }
+        fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? =
+            settings.matchPreviousGroup(streams, preferredBingeGroup, installedAddonNames, debridSettings)
+
+        PlayerStreamsRepository.loadEpisodeStreams(
+            type = type,
+            parentMetaId = parentMetaId,
+            videoId = nextVideo.id,
+            season = nextVideo.season,
+            episode = nextVideo.episode,
+            preferredAddonId = watchedAddonId?.takeIf { holdForWatchedAddon && !preferredBingeGroup.isNullOrBlank() },
+            accepts = { streams -> tryBingeGroupOnly(streams) != null },
+        )
 
         val innerJob = launch {
             PlayerStreamsRepository.episodeStreamsState.collectLatest { state ->
@@ -410,6 +405,32 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     }
 }
 
+// Share the selector with preloading. A matching group must still pass the user's
+// filters and the same debrid checks as the eventual automatic selection.
+private fun PlayerSettingsUiState.matchPreviousGroup(
+    streams: List<StreamItem>,
+    group: String?,
+    installed: Set<String>,
+    debrid: DebridSettings,
+): StreamItem? {
+    if (!streamAutoPlayPreferBingeGroup || group.isNullOrBlank()) return null
+    val manual = streamAutoPlayMode == StreamAutoPlayMode.MANUAL
+    return StreamAutoPlaySelector.selectAutoPlayStream(
+        streams = streams,
+        mode = if (manual) StreamAutoPlayMode.FIRST_STREAM else streamAutoPlayMode,
+        regexPattern = if (manual) "" else streamAutoPlayRegex,
+        source = if (manual) StreamAutoPlaySource.ALL_SOURCES else streamAutoPlaySource,
+        installedAddonNames = installed,
+        selectedAddons = if (manual) emptySet() else streamAutoPlaySelectedAddons,
+        selectedPlugins = if (manual) emptySet() else streamAutoPlaySelectedPlugins,
+        preferredBingeGroup = group,
+        preferBingeGroupInSelection = true,
+        bingeGroupOnly = true,
+        debridEnabled = debrid.canResolvePlayableLinks,
+        activeResolverProviderId = debrid.activeResolverProviderId,
+    )
+}
+
 internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     if (nextEpisodePreloadTriggered) return
     val nextEp = nextEpisodeInfo ?: return
@@ -421,12 +442,23 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
     nextEpisodePreloadTriggered = true
     nextEpisodePreloadJob?.cancel()
     nextEpisodePreloadJob = scope.launch {
+        val settings = playerSettingsUiState
+        val group = currentStreamBingeGroup
+        val previous = (activeStream?.addonId ?: activeProviderAddonId)?.takeIf {
+            it.isNotBlank() && !group.isNullOrBlank() && settings.streamAutoPlayPreferBingeGroup &&
+                settings.streamAutoPlayTimeoutSeconds != 0
+        }
+        val installed = AddonRepository.uiState.value.addons.enabledAddons().map { it.displayTitle }.toSet() +
+            UsenetPlayback.autoPlayAddonNames()
+        val debrid = DebridSettingsRepository.snapshot()
         PlayerStreamsRepository.loadEpisodeStreams(
             type = type,
             parentMetaId = parentMetaId,
             videoId = nextEp.videoId,
             season = nextEp.season,
-            episode = nextEp.episode
+            episode = nextEp.episode,
+            preferredAddonId = previous,
+            accepts = { streams -> settings.matchPreviousGroup(streams, group, installed, debrid) != null },
         )
     }
 }

@@ -67,6 +67,7 @@ object AddonRepository {
     }
 
     private fun reset(target: AddonSync) {
+        AddonAccess.reset()
         scope.coroutineContext.cancelChildren()
         pushJob = null
         activeRefreshJobs.cancelAll()
@@ -128,6 +129,11 @@ object AddonRepository {
 
     private fun applyRows(rows: List<AddonRow>) {
         val unique = rows.distinctBy(AddonRow::manifestUrl)
+        val enabled = unique.filter { it.enabled }.mapTo(mutableSetOf()) { it.manifestUrl }
+        _uiState.value.addons.filter { it.enabled && it.manifestUrl !in enabled }.forEach {
+            AddonAccess.revoke(it.manifestUrl)
+            activeRefreshJobs.cancel(it.manifestUrl)
+        }
         val inFlight = _uiState.value.addons.filter { it.isRefreshing }.mapTo(mutableSetOf()) { it.manifestUrl }
         _uiState.update { current ->
             val existing = current.addons.associateBy(ManagedAddon::manifestUrl)
@@ -229,6 +235,8 @@ object AddonRepository {
 
     fun removeAddon(manifestUrl: String): Unit = synchronized(stateLock) {
         if (!canEdit() || _uiState.value.addons.none { it.manifestUrl == manifestUrl }) return
+        AddonAccess.revoke(manifestUrl)
+        activeRefreshJobs.cancel(manifestUrl)
         _uiState.update { state ->
             state.copy(addons = state.addons.filterNot { it.manifestUrl == manifestUrl })
         }
@@ -254,9 +262,13 @@ object AddonRepository {
         if (!canEdit()) return
         val existing = _uiState.value.addons.firstOrNull { it.manifestUrl == manifestUrl } ?: return
         if (existing.enabled == enabled) return
+        if (!enabled) {
+            AddonAccess.revoke(manifestUrl)
+            activeRefreshJobs.cancel(manifestUrl)
+        }
         _uiState.update { state ->
             state.copy(addons = state.addons.map {
-                if (it.manifestUrl == manifestUrl) it.copy(enabled = enabled) else it
+                if (it.manifestUrl == manifestUrl) it.copy(enabled = enabled, isRefreshing = false) else it
             })
         }
         edited(AddonEdit.SetEnabled(manifestUrl, enabled))
@@ -278,7 +290,10 @@ object AddonRepository {
         manifestUrl: String,
         forceRefresh: Boolean = false,
     ) {
+        val installed = _uiState.value.addons.firstOrNull { it.enabled && it.manifestUrl == manifestUrl } ?: return
+        val access = AddonAccess.capture(installed)
         val refreshJob = scope.launch(start = CoroutineStart.LAZY) {
+            if (!access.allowed()) return@launch
             val context = currentCoroutineContext()
             val job = context.job
             markRefreshing(manifestUrl, job)
@@ -294,6 +309,7 @@ object AddonRepository {
             }
 
             context.ensureActive()
+            if (!access.allowed()) return@launch
             _uiState.update { current ->
                 if (!activeRefreshJobs.isCurrent(manifestUrl, job)) return@update current
                 current.copy(
@@ -351,7 +367,7 @@ object AddonRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.e(error) { "Failed to sync add-on edits for profile ${target.profileId}" }
+                log.e { "Failed to sync add-on edits" }
             }
         }
     }
@@ -416,6 +432,10 @@ internal class AddonRefreshJobs {
     }
 
     fun isCurrent(manifestUrl: String, job: Job): Boolean = active.value[manifestUrl] === job
+
+    fun cancel(manifestUrl: String) {
+        active.getAndUpdate { it - manifestUrl }[manifestUrl]?.cancel()
+    }
 
     fun cancelAll() {
         val previous = active.getAndUpdate { emptyMap() }

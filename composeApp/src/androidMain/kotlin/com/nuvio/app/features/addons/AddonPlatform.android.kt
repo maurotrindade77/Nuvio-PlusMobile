@@ -16,6 +16,7 @@ import com.nuvio.app.features.player.PlaybackHttpScope
 import com.nuvio.app.features.player.PlaybackSourceRequest
 import com.nuvio.app.features.player.PlayerPlaybackNetworking
 import com.nuvio.app.features.player.label
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -135,7 +136,7 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient =
         .followRedirects(true)
         .followSslRedirects(true)
         .addInterceptor(NetworkErrorInterceptor())
-        .addInterceptor(SentryNetworkBreadcrumbInterceptor())
+        .addInterceptor(SentryNetworkBreadcrumbInterceptor(omitResource = true))
         .proxy(Proxy.NO_PROXY)
         .apply {
             if (cache != null) {
@@ -230,6 +231,7 @@ private suspend fun executeTextRequest(
     headers: Map<String, String> = emptyMap(),
     body: String = "",
     client: OkHttpClient = AddonHttpClientProvider.get(),
+    installed: Boolean = false,
 ): String = withContext(Dispatchers.IO) {
     val normalizedMethod = method.uppercase()
     val sanitizedHeaders = headers.withoutAcceptEncoding()
@@ -249,10 +251,19 @@ private suspend fun executeTextRequest(
     }.build()
 
     try {
-        val (code, payload) = client.newCall(request).awaitResponse { response ->
-            response.code to readResponseBody(response.body)
+        val (code, payload, pauseMs) = client.newCall(request).awaitResponse { response ->
+            val pause = if (installed && response.code in listOf(429, 503)) {
+                com.nuvio.app.features.player.retryAfterDelayMs(
+                    response.header("Retry-After"), System.currentTimeMillis(),
+                )
+            } else null
+            Triple(response.code, readResponseBody(response.body), pause ?: 0L)
         }
-        if (code !in 200..299) error(getString(Res.string.network_request_failed_http, code))
+        if (code !in 200..299) {
+            val message = getString(Res.string.network_request_failed_http, code)
+            if (installed) throw AddonHttpFailure(code, message, pauseMs)
+            error(message)
+        }
         if (payload.isBlank()) error(getString(Res.string.network_empty_response_body))
         payload
     } catch (error: IOException) {
@@ -268,7 +279,12 @@ internal actual suspend fun readInstalledAddon(url: String, forceRefresh: Boolea
             put("Accept", "application/json")
             if (forceRefresh) put("Cache-Control", "no-cache")
         },
-        client = installedAddonTraffic.protect(AddonHttpClientProvider.get(), stream = false),
+        installed = true,
+        client = installedAddonTraffic.protect(
+            AddonHttpClientProvider.get(),
+            stream = false,
+            access = coroutineContext[AddonAccess] ?: AddonAccess.forRequest(url),
+        ),
     )
 
 actual suspend fun httpGetText(url: String): String =
@@ -413,11 +429,16 @@ internal actual suspend fun fetchPlaybackAddonStreamsResponse(
     try {
         scope.ensureCurrent()
         val preview = coroutineContext[LiveLookupKey] != null
+        val freshness = coroutineContext[StreamFreshness]
         val request = Request.Builder().url(url).header("Accept", "application/json").apply {
             if (preview) header("Cache-Control", "no-cache, no-store")
             else if (forceRefresh) header("Cache-Control", "no-cache")
         }.build()
-        val client = installedAddonTraffic.protect(PlayerPlaybackNetworking.addonStreamsClient(scope), stream = true).newBuilder()
+        val client = installedAddonTraffic.protect(
+            PlayerPlaybackNetworking.addonStreamsClient(scope),
+            stream = true,
+            access = coroutineContext[AddonAccess] ?: AddonAccess.forRequest(url),
+        ).newBuilder()
             .cache(AddonHttpClientProvider.get().cache)
             .build()
         val (code, payload) = client.newCall(request)
@@ -430,6 +451,20 @@ internal actual suspend fun fetchPlaybackAddonStreamsResponse(
                 }
                 if (preview && (response.networkResponse?.code !in 200..299 || response.header("Retry-After") != null)) {
                     throw IOException("Live renewal requires a fresh response")
+                }
+                if (freshness != null && !preview && response.code == 200) {
+                    val policy = response.cacheControl
+                    val age = response.header("Age")?.toLongOrNull() ?: 0L
+                    if (!policy.noStore && !policy.noCache && policy.maxAgeSeconds > 0 &&
+                        response.header("Vary") == null && response.priorResponse == null &&
+                        age in 0L until policy.maxAgeSeconds.toLong()
+                    ) {
+                        val received = response.receivedResponseAtMillis
+                        val dated = response.headers.getDate("Date")?.time ?: received
+                        val ageMs = maxOf(age * 1000L, received - dated) +
+                            (received - response.sentRequestAtMillis).coerceAtLeast(0)
+                        freshness.freshUntilMs = received + minOf(15_000L, policy.maxAgeSeconds * 1000L - ageMs)
+                    }
                 }
                 response.code to readResponseBody(response.body)
             }

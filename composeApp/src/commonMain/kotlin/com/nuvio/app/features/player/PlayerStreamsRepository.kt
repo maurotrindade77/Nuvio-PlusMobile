@@ -15,6 +15,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.AddonStreamGroup
+import com.nuvio.app.features.streams.EpisodePreference
 import com.nuvio.app.features.streams.InstalledStreamAddonTarget
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.fetchInstalledAddonStreams
@@ -130,6 +131,8 @@ object PlayerStreamsRepository {
         episode: Int? = null,
         forceRefresh: Boolean = false,
         parentMetaId: String? = null,
+        preferredAddonId: String? = null,
+        accepts: ((List<StreamItem>) -> Boolean)? = null,
     ) {
         fetchStreams(
             type = type,
@@ -138,6 +141,7 @@ object PlayerStreamsRepository {
             episode = episode,
             forceRefresh = forceRefresh,
             parentMetaId = parentMetaId,
+            preference = if (preferredAddonId != null && accepts != null) EpisodePreference(preferredAddonId, accepts) else null,
             stateFlow = _episodeStreamsState,
             requestKeyHolder = { episodeStreamsRequestKey },
             setRequestKey = { episodeStreamsRequestKey = it },
@@ -228,6 +232,7 @@ object PlayerStreamsRepository {
         setRequestKey: (PanelRequest?) -> Unit,
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
+        preference: EpisodePreference? = null,
     ) {
         val origin = parentMetaId?.takeIf { type == "tv" && it.startsWith(com.nuvio.app.LIVE_PREFIX) }
             ?.removePrefix(com.nuvio.app.LIVE_PREFIX)?.substringBefore(':')
@@ -254,7 +259,7 @@ object PlayerStreamsRepository {
         val embeddedStreams = if (origin != null) emptyList() else MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
             beginRequest(PanelRequest(requestToken, "embedded"))
-            log.d { "Using ${embeddedStreams.size} embedded streams for type=$type id=$videoId" }
+            log.d { "Using ${embeddedStreams.size} embedded streams" }
             val group = AddonStreamGroup(
                 addonName = embeddedStreams.first().addonName,
                 addonId = "embedded",
@@ -322,11 +327,19 @@ object PlayerStreamsRepository {
             pluginProviderGroups = pluginProviderGroups,
             usenetSource = usenetSource,
         )
-        val sourceConfiguration = "${searchTargets.sourceConfiguration}|grouped:${pluginUiState.groupStreamsByRepository}"
+        val sourceConfiguration = "${searchTargets.sourceConfiguration}|grouped:${pluginUiState.groupStreamsByRepository}" +
+            if (preference != null) "|preferred" else ""
         if (!forceRefresh && type != "tv" && cachedRequest?.token == requestToken &&
-            cachedRequest.sourceConfiguration == sourceConfiguration &&
-            (current.groups.isNotEmpty() || current.emptyStateReason != null || current.isAnyLoading)
-        ) return
+            cachedRequest.sourceConfiguration == sourceConfiguration
+        ) {
+            if (preference == null && (current.groups.isNotEmpty() ||
+                    current.emptyStateReason != null || current.isAnyLoading)
+            ) return
+            if (preference != null && current.groups.any {
+                    it.addonId == preference.addonId && preference.accepts(it.streams)
+                }
+            ) return
+        }
 
         val request = PanelRequest(requestToken, sourceConfiguration)
         beginRequest(request)
@@ -421,6 +434,7 @@ object PlayerStreamsRepository {
             StreamSearchSessions.search(
                 profileId = profile,
                 targets = searchTargets,
+                preference = preference,
                 forceRefresh = forceRefresh,
             ).collect { completion ->
                 when (completion) {

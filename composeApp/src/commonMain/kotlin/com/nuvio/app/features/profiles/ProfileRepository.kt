@@ -198,6 +198,7 @@ object ProfileRepository {
         ContinueWatchingPreferencesRepository.onProfileChanged()
         com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
         EpisodeReleaseNotificationsRepository.onProfileChanged()
+        com.nuvio.app.features.details.MetaDetailsRepository.clear()
         TmdbSettingsRepository.onProfileChanged()
         DebridSettingsRepository.onProfileChanged()
         CloudLibraryRepository.onProfileChanged(profileIndex)

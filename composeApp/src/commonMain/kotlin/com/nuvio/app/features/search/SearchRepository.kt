@@ -2,40 +2,40 @@ package com.nuvio.app.features.search
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
+import com.nuvio.app.core.poster.withCustomPosterUrls
+import com.nuvio.app.core.sync.ContentDiagnostics
 import com.nuvio.app.features.addons.AddonCatalog
 import com.nuvio.app.features.addons.AddonExtraProperty
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
-import com.nuvio.app.features.servers.ServerCatalog
-import com.nuvio.app.features.servers.ServerMediaKind
-import com.nuvio.app.features.servers.serverMessage
-import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.catalog.CATALOG_PAGE_SIZE
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.catalog.CatalogTarget
-import com.nuvio.app.features.catalog.buildCatalogUrl
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.catalog.mergeCatalogItems
 import com.nuvio.app.features.catalog.nextCatalogPaginationState
 import com.nuvio.app.features.catalog.supportsPagination
-import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
-import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
-import com.nuvio.app.core.poster.withCustomPosterUrls
+import com.nuvio.app.features.servers.ServerCatalog
+import com.nuvio.app.features.servers.ServerMediaKind
+import com.nuvio.app.features.servers.ServerRepository
+import com.nuvio.app.features.servers.serverMessage
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import com.nuvio.app.playbackOwner
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -69,9 +69,21 @@ object SearchRepository {
     private val _discoverUiState = MutableStateFlow(DiscoverUiState())
     val discoverUiState: StateFlow<DiscoverUiState> = _discoverUiState.asStateFlow()
 
-    private var activeJob: Job? = null
+    private val lock = SynchronizedObject()
+    private class SectionWork {
+        var job: Job? = null
+        var section: HomeCatalogSection? = null
+        var error: String? = null
+        var done = false
+    }
+    private data class SearchScope(val owner: String, val term: String, val hideUnreleased: Boolean)
+    private data class AddonSection(
+        val manifest: String, val version: String, val id: String, val label: String, val catalog: AddonCatalog,
+    )
+    private var currentSearch: SearchScope? = null
+    private var work = linkedMapOf<Any, SectionWork>()
+    private var pendingManifests = false
     private var activeDiscoverJob: Job? = null
-    private var lastRequestKey: String? = null
     private var discoverSources: List<DiscoverCatalogOption> = emptyList()
     private var lastDiscoverRequestKey: DiscoverRequestKey? = null
 
@@ -92,8 +104,7 @@ object SearchRepository {
         val activeAddons = enabledAddons.filter { it.manifest != null }
         val serverSearches = ServerCatalog.searchTargets()
         if (activeAddons.isEmpty() && serverSearches.isEmpty()) {
-            activeJob?.cancel()
-            lastRequestKey = null
+            discardSearch()
             _uiState.value = SearchUiState(
                 isLoading = hasPendingAddonManifests,
                 emptyStateReason = when {
@@ -111,8 +122,7 @@ object SearchRepository {
             query = normalizedQuery,
         )
         if (requests.isEmpty() && serverSearches.isEmpty()) {
-            activeJob?.cancel()
-            lastRequestKey = null
+            discardSearch()
             _uiState.value = SearchUiState(
                 isLoading = hasPendingAddonManifests,
                 emptyStateReason = if (hasPendingAddonManifests) null else SearchEmptyStateReason.NoSearchCatalogs,
@@ -120,120 +130,111 @@ object SearchRepository {
             return
         }
 
-        val requestKey = buildString {
-            append(normalizedQuery.lowercase())
-            append('|')
-            append(HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent)
-            append('|')
-            append(hasPendingAddonManifests)
-            append('|')
-            append(
-                requests.joinToString(separator = "|") { request ->
-                    "${request.addon.manifestUrl}:${request.type}:${request.catalogId}"
-                },
+        val key = SearchScope(playbackOwner(), normalizedQuery.lowercase(), HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent)
+        val loaders = linkedMapOf<Any, suspend () -> HomeCatalogSection>()
+        requests.forEach { request ->
+            val manifest = requireNotNull(request.addon.manifest)
+            val section = AddonSection(
+                request.addon.manifestUrl, manifest.version, manifest.id, request.addon.displayTitle, request.catalog,
             )
-            serverSearches.forEach { ref ->
-                append("|server:${ref.connection.id}:${ref.kind.contentType}:")
-                append(ref.connection.selectedLibraries(ref.kind).joinToString(",") { it.id })
+            loaders[section] = { request.toSection(forceRefresh = forceRefresh) }
+        }
+        serverSearches.forEach { ref ->
+            loaders[ref] = {
+                ServerCatalog.searchSection(ref, normalizedQuery)
             }
         }
-        val loaders: List<suspend () -> HomeCatalogSection> =
-            requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
-                serverSearches.map { ref ->
-                    suspend {
-                        ServerCatalog.searchSection(ref, normalizedQuery).also { section ->
-                            require(section.items.isNotEmpty()) {
-                                getString(Res.string.search_error_no_results_for_catalog, section.title)
+
+        // A change in the manifest list is not a new query. Keep current sections and
+        // in-flight reads in the new order. Removed jobs can never publish into a later query.
+        synchronized(lock) {
+            if (forceRefresh || currentSearch != key) discardSearch()
+            currentSearch = key
+            pendingManifests = hasPendingAddonManifests
+            val old = work
+            work = linkedMapOf()
+            loaders.forEach { (source, read) ->
+                val retained = old.remove(source)
+                if (retained != null) {
+                    work[source] = retained
+                    if (source is AddonSection) ContentDiagnostics.avoided()
+                } else {
+                    val entry = SectionWork()
+                    work[source] = entry
+                    entry.job = scope.launch {
+                        val result = runCatching { read() }
+                        val error = result.exceptionOrNull()?.let {
+                            if (it is CancellationException) throw it
+                            it.serverMessage() ?: getString(Res.string.compose_search_empty_failed_message)
+                        }
+                        synchronized(lock) {
+                            if (work[source] === entry) {
+                                entry.section = result.getOrNull()?.takeIf { it.items.isNotEmpty() }
+                                entry.error = error
+                                entry.done = true
+                                publishSearch()
                             }
                         }
                     }
                 }
-        if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
-        lastRequestKey = requestKey
-
-        activeJob?.cancel()
-        _uiState.value = SearchUiState(isLoading = true)
-
-        activeJob = scope.launch {
-            val resultChannel = Channel<IndexedSearchResult>(Channel.UNLIMITED)
-            val jobs = loaders.mapIndexed { index, load ->
-                launch {
-                    runCatching { load() }
-                        .fold(
-                            onSuccess = { section ->
-                                resultChannel.trySend(
-                                    IndexedSearchResult(
-                                        index = index,
-                                        section = section,
-                                    ),
-                                )
-                            },
-                            onFailure = { error ->
-                                if (error is CancellationException) throw error
-                                resultChannel.trySend(
-                                    IndexedSearchResult(
-                                        index = index,
-                                        error = error,
-                                    ),
-                                )
-                            },
-                        )
-                }
             }
-            val closeChannelJob = launch {
-                jobs.joinAll()
-                resultChannel.close()
-            }
-            val results = arrayOfNulls<IndexedSearchResult>(loaders.size)
-
-            try {
-                for (result in resultChannel) {
-                    results[result.index] = result
-                    val sections = results.orderedSections()
-                    if (sections.isNotEmpty()) {
-                        _uiState.value = SearchUiState(
-                            isLoading = true,
-                            sections = sections,
-                        )
-                    }
-                }
-            } finally {
-                closeChannelJob.cancel()
-                resultChannel.close()
-            }
-
-            val completedResults = results.filterNotNull()
-            val sections = results.orderedSections()
-            val firstFailure = completedResults.firstNotNullOfOrNull { result -> result.error?.let { it.serverMessage() ?: it.message } }
-            val allFailed = completedResults.isNotEmpty() && completedResults.all { it.error != null }
-
-            _uiState.value = SearchUiState(
-                isLoading = sections.isEmpty() && hasPendingAddonManifests,
-                sections = sections,
-                emptyStateReason = when {
-                    sections.isNotEmpty() -> null
-                    hasPendingAddonManifests -> null
-                    allFailed -> SearchEmptyStateReason.RequestFailed
-                    else -> SearchEmptyStateReason.NoResults
-                },
-                errorMessage = if (allFailed) firstFailure else null,
-            )
+            old.values.forEach { it.job?.cancel() }
+            publishSearch()
         }
     }
 
+    private fun publishSearch() {
+        val entries = work.values
+        val sections = entries.mapNotNull { it.section }
+        val loading = entries.any { !it.done } || (sections.isEmpty() && pendingManifests)
+        val failed = entries.isNotEmpty() && entries.all { it.error != null }
+        _uiState.value = SearchUiState(
+            isLoading = loading,
+            sections = sections,
+            emptyStateReason = when {
+                sections.isNotEmpty() || loading -> null
+                failed -> SearchEmptyStateReason.RequestFailed
+                else -> SearchEmptyStateReason.NoResults
+            },
+            errorMessage = if (failed) entries.first().error else null,
+        )
+    }
+
+    private fun discardSearch() = synchronized(lock) {
+        val old = work
+        work = linkedMapOf()
+        currentSearch = null
+        old.values.forEach { it.job?.cancel() }
+    }
+
+    fun stopDiscovery() {
+        if (activeDiscoverJob?.isActive == true) {
+            activeDiscoverJob?.cancel()
+            activeDiscoverJob = null
+            lastDiscoverRequestKey = null
+            _discoverUiState.value = _discoverUiState.value.copy(isLoading = false)
+        }
+    }
+
+    fun stopPendingSearch() = synchronized(lock) {
+        val removed = work.filterValues { !it.done }
+        removed.forEach { (key, entry) ->
+            work.remove(key)
+            entry.job?.cancel()
+        }
+        _uiState.value = _uiState.value.copy(isLoading = false)
+    }
+
     fun clear() {
-        activeJob?.cancel()
-        lastRequestKey = null
+        discardSearch()
         _uiState.value = SearchUiState()
     }
 
     fun reset() {
-        activeJob?.cancel()
+        clear()
         activeDiscoverJob?.cancel()
-        lastRequestKey = null
         discoverSources = emptyList()
         lastDiscoverRequestKey = null
-        _uiState.value = SearchUiState()
         _discoverUiState.value = DiscoverUiState()
     }
 
@@ -283,10 +284,6 @@ object SearchRepository {
             hasPendingAddonManifests = hasPendingAddonManifests,
         )
         if (canReuseRequestState(forceRefresh, requestKey, lastDiscoverRequestKey)) {
-            log.d {
-                "Reusing discover state type=${current.selectedType} catalog=${current.selectedCatalogKey} " +
-                    "genre=${current.selectedGenre ?: "<all>"} items=${current.items.size} nextSkip=${current.nextSkip}"
-            }
             return
         }
 
@@ -330,10 +327,6 @@ object SearchRepository {
             errorMessage = null,
         )
 
-        log.d {
-            "Discover refresh prepared type=$selectedType catalog=${selectedCatalog.key} " +
-                "genre=${selectedGenre ?: "<all>"} sources=${sources.size}"
-        }
 
         loadDiscoverFeed(
             reset = true,
@@ -441,6 +434,7 @@ object SearchRepository {
                 .filter { catalog -> catalog.supportsSearch() }
                 .map { catalog ->
                     SearchCatalogRequest(
+                        catalog = catalog,
                         addon = addon,
                         catalogId = catalog.id,
                         catalogName = catalog.name,
@@ -488,9 +482,6 @@ object SearchRepository {
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
         }
         val items = page.items.withCustomPosterUrls(posterPattern)
-        require(items.isNotEmpty()) {
-            getString(Res.string.search_error_no_results_for_catalog, catalogName)
-        }
 
         return HomeCatalogSection(
             key = "${manifest.id}:search:$type:$catalogId:${query.lowercase()}",
@@ -517,25 +508,6 @@ object SearchRepository {
         val current = _discoverUiState.value
         val selectedCatalog = current.selectedCatalog ?: return
         val requestedSkip = if (reset) 0 else current.nextSkip ?: return
-        val requestUrl = if (selectedCatalog.server != null) {
-            selectedCatalog.key
-        } else {
-            buildCatalogUrl(
-                manifestUrl = selectedCatalog.manifestUrl,
-                type = selectedCatalog.type,
-                catalogId = selectedCatalog.catalogId,
-                genre = current.selectedGenre,
-                search = null,
-                skip = requestedSkip.takeIf { it > 0 },
-            )
-        }
-
-        log.d {
-            "Discover request reset=$reset addon=${selectedCatalog.addonName} type=${selectedCatalog.type} " +
-                "catalogId=${selectedCatalog.catalogId} catalogKey=${selectedCatalog.key} " +
-                "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip url=$requestUrl"
-        }
-
         _discoverUiState.value = current.copy(
             isLoading = true,
             items = if (reset) emptyList() else current.items,
@@ -586,11 +558,6 @@ object SearchRepository {
                         loadedNewItems = loadedNewItems,
                         consecutiveDuplicatePages = if (reset) 0 else latest.consecutiveDuplicatePages,
                     )
-                    log.d {
-                        "Discover response catalogKey=${selectedCatalog.key} returned=${page.items.size} " +
-                            "merged=${mergedItems.size} rawItemCount=${page.rawItemCount} nextSkip=${page.nextSkip} " +
-                            "sample=${page.items.previewNames()}"
-                    }
                     _discoverUiState.value = latest.copy(
                         items = mergedItems,
                         isLoading = false,
@@ -602,11 +569,6 @@ object SearchRepository {
                 },
                 onFailure = { error ->
                     if (error is CancellationException) {
-                        log.d {
-                            "Discover request cancelled catalogKey=${selectedCatalog.key} addon=${selectedCatalog.addonName} " +
-                                "type=${selectedCatalog.type} catalogId=${selectedCatalog.catalogId} " +
-                                "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip"
-                        }
                         return@fold
                     }
 
@@ -614,32 +576,18 @@ object SearchRepository {
                     if (latest.selectedCatalogKey != selectedCatalog.key || latest.selectedGenre != current.selectedGenre) {
                         return@fold
                     }
-                    log.e(error) {
-                        "Discover request failed catalogKey=${selectedCatalog.key} addon=${selectedCatalog.addonName} " +
-                            "type=${selectedCatalog.type} catalogId=${selectedCatalog.catalogId} " +
-                            "genre=${current.selectedGenre ?: "<all>"} skip=$requestedSkip url=$requestUrl"
-                    }
                     _discoverUiState.value = latest.copy(
                         items = if (reset) emptyList() else latest.items,
                         isLoading = false,
                         nextSkip = null,
                         emptyStateReason = DiscoverEmptyStateReason.RequestFailed,
-                        errorMessage = error.message ?: getString(Res.string.discover_empty_load_failed_message),
+                        errorMessage = error.serverMessage() ?: getString(Res.string.discover_empty_load_failed_message),
                     )
                 },
             )
         }
     }
 }
-
-private data class IndexedSearchResult(
-    val index: Int,
-    val section: HomeCatalogSection? = null,
-    val error: Throwable? = null,
-)
-
-private fun Array<IndexedSearchResult?>.orderedSections(): List<HomeCatalogSection> =
-    mapNotNull { result -> result?.section }
 
 private fun CatalogPage.withUnreleasedFilter(): CatalogPage {
     if (!HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent) return this
@@ -648,6 +596,7 @@ private fun CatalogPage.withUnreleasedFilter(): CatalogPage {
 }
 
 private data class SearchCatalogRequest(
+    val catalog: AddonCatalog,
     val addon: ManagedAddon,
     val catalogId: String,
     val catalogName: String,
@@ -686,12 +635,6 @@ private fun DiscoverCatalogOption.resolveGenreSelection(requestedGenre: String?)
         else -> null
     }
 
-private fun List<MetaPreview>.previewNames(limit: Int = 5): String {
-    if (isEmpty()) return "[]"
-    return take(limit).joinToString(prefix = "[", postfix = if (size > limit) ", ...]" else "]") { item ->
-        item.name
-    }
-}
 
 private fun String.displayLabel(): String =
     localizedMediaTypeLabel(this)

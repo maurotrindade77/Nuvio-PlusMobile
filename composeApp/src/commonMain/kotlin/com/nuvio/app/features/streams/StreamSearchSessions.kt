@@ -1,6 +1,9 @@
 package com.nuvio.app.features.streams
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.ContentDiagnostics
+import com.nuvio.app.features.addons.AddonAccess
+import com.nuvio.app.features.addons.StreamFreshness
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchPlaybackAddonStreamsResponse
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
@@ -10,6 +13,7 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
 import com.nuvio.app.features.usenet.UsenetStreamSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -28,9 +33,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.tv_switch_wait
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
+import nuvio.composeapp.generated.resources.tv_switch_wait
 import org.jetbrains.compose.resources.getString
 
 /** One source search: the same title, episode and source setup for the same profile. */
@@ -42,6 +51,12 @@ internal data class StreamSearchKey(
     val episode: Int?,
     val sourceConfiguration: String,
     val httpRevision: Long = 0L,
+    val preference: EpisodePreference? = null,
+)
+
+internal class EpisodePreference(
+    val addonId: String,
+    val accepts: (List<StreamItem>) -> Boolean,
 )
 
 /** The addons, servers and plugin scrapers one search queries. */
@@ -78,7 +93,7 @@ internal class StreamSearchTargets(
 }
 
 /**
- * Keeps source searches alive independently of the screens that show them, so the stream screen,
+ * Keeps a shared search while any consumer is interested, so the stream screen,
  * the player's sources panel and the next-episode search share one search per title and episode.
  * A search in progress is joined, and a finished one is reused for a short time. Results are
  * memory-only because addon links may expire.
@@ -88,7 +103,6 @@ internal object StreamSearchSessions {
     private const val LIVE_TTL_MS = 30_000L
     private const val MAX_SESSIONS = 12
 
-    private val log = Logger.withTag("StreamSearchSessions")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private val sessions = LinkedHashMap<StreamSearchKey, Session>()
@@ -115,7 +129,10 @@ internal object StreamSearchSessions {
         val progress = MutableStateFlow(Progress())
         var job: Job? = null
         var completedAtMs: Long? = null
-        var invalidated = false
+        var readers = 1
+        var retirement: Job? = null
+        val emptyUntil = MutableStateFlow(Long.MAX_VALUE)
+        var emptyExpiry: Long? = null
     }
 
     /**
@@ -127,6 +144,7 @@ internal object StreamSearchSessions {
         profileId: Int,
         targets: StreamSearchTargets,
         forceRefresh: Boolean,
+        preference: EpisodePreference? = null,
     ): Flow<StreamLoadCompletion> = flow {
         val key = StreamSearchKey(
             profileId = profileId,
@@ -136,22 +154,43 @@ internal object StreamSearchSessions {
             episode = targets.episode,
             sourceConfiguration = targets.sourceConfiguration,
             httpRevision = targets.httpConfiguration.revision,
+            preference = preference,
         )
         if (targets.httpConfiguration != PlaybackHttpPolicy.state.value) return@flow
-        val session = acquire(key, targets, forceRefresh)
-        var emitted = 0
-        emitAll(
-            session.progress.combine(PlaybackHttpPolicy.state) { progress, config -> progress to config }
-                .transformWhile { (progress, configuration) ->
-                    if (configuration != targets.httpConfiguration) return@transformWhile false
-                    while (emitted < progress.completions.size) {
-                        if (PlaybackHttpPolicy.state.value != configuration) return@transformWhile false
-                        emit(progress.completions[emitted])
-                        emitted++
+        val (heldKey, session) = acquire(key, targets, forceRefresh)
+        try {
+            var emitted = 0
+            emitAll(
+                session.progress.combine(PlaybackHttpPolicy.state) { progress, config -> progress to config }
+                    .transformWhile { (progress, configuration) ->
+                        if (configuration != targets.httpConfiguration) return@transformWhile false
+                        while (emitted < progress.completions.size) {
+                            if (PlaybackHttpPolicy.state.value != configuration) return@transformWhile false
+                            emit(progress.completions[emitted])
+                            emitted++
+                        }
+                        !progress.isComplete
+                    },
+            )
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    session.readers--
+                    if (sessions[heldKey] === session && session.readers == 0 && !session.progress.value.isComplete) {
+                        // Give navigation from the stream sheet to the player a chance to reattach.
+                        session.retirement = scope.launch {
+                            delay(200)
+                            mutex.withLock {
+                                if (sessions[heldKey] === session && session.readers == 0 && !session.progress.value.isComplete) {
+                                    sessions.remove(heldKey)
+                                    session.cancel()
+                                }
+                            }
+                        }
                     }
-                    !progress.isComplete
-                },
-        )
+                }
+            }
+        }
     }
 
     /** A rejected URL must not be offered again by the short-lived live result cache. */
@@ -178,7 +217,11 @@ internal object StreamSearchSessions {
         sessions.clear()
     }
 
-    private suspend fun acquire(key: StreamSearchKey, targets: StreamSearchTargets, forceRefresh: Boolean): Session {
+    private suspend fun acquire(
+        key: StreamSearchKey,
+        targets: StreamSearchTargets,
+        forceRefresh: Boolean,
+    ): Pair<StreamSearchKey, Session> {
         var created: Session? = null
         val selected = mutex.withLock {
             removeExpiredLocked()
@@ -186,38 +229,43 @@ internal object StreamSearchSessions {
             if (forceRefresh) {
                 sessions.remove(key)?.cancel()
             } else {
-                sessions[key]?.let { existing ->
-                    log.d { "Joining source search for ${key.type} ${key.videoId}" }
-                    return@withLock existing
+                // A full search also serves autoplay. A shortlist cannot serve the manual sheet.
+                val full = key.copy(preference = null)
+                val heldKey = if (full in sessions) full else key
+                sessions[heldKey]?.let { existing ->
+                    existing.retirement?.cancel()
+                    existing.readers++
+                    ContentDiagnostics.avoided(targets.streamAddons.size)
+                    return@withLock heldKey to existing
                 }
             }
-            Session(targets.totalTasks).also { session ->
+            val session = Session(targets.totalTasks).also { session ->
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            launchStreamSearchTasks(key.profileId, targets, forceRefresh) { completion ->
+                            launchStreamSearchTasks(key.profileId, targets, forceRefresh, key.preference, session.emptyUntil) { completion ->
                                 if (PlaybackHttpPolicy.state.value == targets.httpConfiguration) {
                                     session.progress.update { it.copy(completions = it.completions + completion) }
                                 }
                             }
                         }
                     } finally {
-                        complete(key, session)
+                        withContext(NonCancellable) { complete(key, session) }
                     }
                 }
                 sessions[key] = session
                 trimLocked()
                 created = session
             }
+            key to session
         }
         withContext(NonCancellable) { created?.job?.start() }
         return selected
     }
 
     private suspend fun complete(key: StreamSearchKey, session: Session) {
-        session.progress.update { it.copy(isComplete = true) }
-        if (session.invalidated) return
         mutex.withLock {
+            session.progress.update { it.copy(isComplete = true) }
             if (sessions[key] !== session) return@withLock
             val hasResults = session.progress.value.completions.any { completion ->
                 when (completion) {
@@ -225,7 +273,32 @@ internal object StreamSearchSessions {
                     is StreamLoadCompletion.PluginScraper -> completion.streams.isNotEmpty()
                 }
             }
-            if (hasResults) session.completedAtMs = epochMs() else sessions.remove(key)
+            val now = epochMs()
+            val deadline = session.emptyUntil.value
+            val results = session.progress.value.completions
+            if (key.preference != null) {
+                sessions.remove(key)
+                val full = key.copy(preference = null)
+                // If the preference missed, all installed sources ran. Reuse that complete result.
+                if (results.size == session.totalTasks && hasResults && full !in sessions &&
+                    results.all { it is StreamLoadCompletion.Addon && !it.group.isLoading }
+                ) {
+                    session.completedAtMs = now
+                    sessions[full] = session
+                }
+                return@withLock
+            }
+            when {
+                hasResults -> session.completedAtMs = now
+                key.type != "tv" && deadline in (now + 1) until Long.MAX_VALUE &&
+                    results.size == session.totalTasks && results.all {
+                        it is StreamLoadCompletion.Addon && it.group.error == null
+                    } -> {
+                        session.completedAtMs = now
+                        session.emptyExpiry = deadline
+                    }
+                else -> sessions.remove(key)
+            }
         }
     }
 
@@ -242,7 +315,7 @@ internal object StreamSearchSessions {
                 }
             }
             val ttl = if (live) LIVE_TTL_MS else COMPLETED_TTL_MS
-            if (expiredLink || now - completedAt !in 0L until ttl) {
+            if (expiredLink || now >= (session.emptyExpiry ?: Long.MAX_VALUE) || now - completedAt !in 0L until ttl) {
                 iterator.remove()
                 session.cancel()
             }
@@ -277,7 +350,7 @@ internal object StreamSearchSessions {
     }
 
     private fun Session.cancel() {
-        invalidated = true
+        retirement?.cancel()
         progress.update { it.copy(isComplete = true) }
         job?.cancel()
     }
@@ -297,8 +370,16 @@ internal suspend fun fetchInstalledAddonStreams(
         type = type,
         id = videoId,
     )
+    val payload = fetchPlaybackAddonStreamsResponse(url, forceRefresh, httpConfiguration)
+    val freshness = kotlin.coroutines.coroutineContext[StreamFreshness]
+    if (freshness != null && freshness.freshUntilMs > 0L) {
+        val obj = runCatching { Json.parseToJsonElement(payload) as? JsonObject }.getOrNull()
+        if ((obj?.get("streams") as? JsonArray)?.isEmpty() != true || obj.containsKey("error")) {
+            freshness.freshUntilMs = 0L
+        }
+    }
     return StreamParser.parse(
-        payload = fetchPlaybackAddonStreamsResponse(url, forceRefresh, httpConfiguration),
+        payload = payload,
         addonName = addon.addonName,
         addonId = addon.addonId,
         addonLogo = addon.manifest.logoUrl,
@@ -309,11 +390,26 @@ private fun CoroutineScope.launchStreamSearchTasks(
     profileId: Int,
     targets: StreamSearchTargets,
     forceRefresh: Boolean,
+    preference: EpisodePreference?,
+    emptyUntil: MutableStateFlow<Long>,
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
     val log = Logger.withTag("StreamSearch")
-    targets.streamAddons.forEach { addon ->
-        launch {
+    if (targets.streamAddons.size != targets.totalTasks) emptyUntil.value = 0L
+    val first = preference?.takeIf { pref ->
+        targets.type == "series" && !forceRefresh && targets.streamAddons.any { it.addonId == pref.addonId }
+    }
+    val decision = CompletableDeferred<Boolean>()
+    targets.streamAddons.sortedByDescending { it.addonId == first?.addonId }.forEach { addon ->
+        val freshness = StreamFreshness()
+        val access = AddonAccess.forRequest(addon.manifest.transportUrl)
+        launch(if (access == null) freshness else freshness + access) {
+            if (first != null && addon.addonId != first.addonId &&
+                withTimeoutOrNull(350L) { decision.await() } == true
+            ) {
+                ContentDiagnostics.avoided()
+                return@launch
+            }
             if (targets.type == "tv") {
                 val wait = tvChannelRequests.reserve(profileId, addon.manifest.transportUrl, targets.videoId)
                 if (wait > 0) {
@@ -325,20 +421,28 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 }
             }
             val group = runCatchingUnlessCancelled {
+                if (access?.allowed() == false) {
+                    ContentDiagnostics.cancelled()
+                    error("Add-on disabled")
+                }
                 fetchInstalledAddonStreams(
                     addon, targets.type, targets.videoId, forceRefresh || targets.type == "tv", targets.httpConfiguration,
                 )
             }.fold(
                 onSuccess = { streams ->
-                    log.d { "Got ${streams.size} streams from ${addon.addonName}" }
                     AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
                 },
                 onFailure = { error ->
-                    log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
+                    log.w { "Stream lookup failed" }
                     AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
                 },
             )
-            onCompletion(StreamLoadCompletion.Addon(group.withDebridAvailability()))
+            emptyUntil.update { minOf(it, freshness.freshUntilMs) }
+            val checked = group.withDebridAvailability()
+            if (first != null && addon.addonId == first.addonId) {
+                decision.complete(checked.streams.isNotEmpty() && first.accepts(checked.streams))
+            }
+            onCompletion(StreamLoadCompletion.Addon(checked))
         }
     }
 
@@ -380,7 +484,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                         )
                     },
                     onFailure = { error ->
-                        log.w(error) { "Plugin scraper failed: ${scraper.name}" }
+                        log.w { "Plugin scraper failed" }
                         StreamLoadCompletion.PluginScraper(
                             addonId = providerGroup.addonId,
                             streams = emptyList(),

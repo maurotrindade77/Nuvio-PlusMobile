@@ -71,9 +71,9 @@ internal actual object DownloadsPlatformDownloader {
 
     actual fun start(
         request: DownloadPlatformRequest,
-        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?, stage: DownloadStage?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String) -> Unit,
+        onFailure: (message: String, stage: DownloadStage?) -> Unit,
         onPaused: () -> Unit,
     ): DownloadsTaskHandle {
         val job = SupervisorJob()
@@ -96,7 +96,7 @@ internal actual object DownloadsPlatformDownloader {
                     resumeFromBytes = resumeFromBytes,
                     tempPath = tempPath,
                     handle = handle,
-                    onProgress = onProgress,
+                    onProgress = { bytes, total -> onProgress(bytes, total, null) },
                 )
 
                 if (attemptedRangeRequest && result.statusCode == 416) {
@@ -109,7 +109,7 @@ internal actual object DownloadsPlatformDownloader {
                         resumeFromBytes = 0L,
                         tempPath = tempPath,
                         handle = handle,
-                        onProgress = onProgress,
+                        onProgress = { bytes, total -> onProgress(bytes, total, null) },
                     )
                 }
 
@@ -142,7 +142,7 @@ internal actual object DownloadsPlatformDownloader {
             } catch (_: CancellationException) {
                 handle.cancelNativeTask()
             } catch (error: Throwable) {
-                onFailure(error.message ?: runBlocking { getString(Res.string.download_failed) })
+                onFailure(error.message ?: runBlocking { getString(Res.string.download_failed) }, null)
             }
         }
 

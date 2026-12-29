@@ -17,7 +17,8 @@ class DownloadsNotificationActionReceiver : BroadcastReceiver() {
         if (transfer != null) {
             when (action) {
                 actionPause -> scheduler.pause(transfer.item.fileName)
-                actionResume -> if (transfer.item.status == DownloadStatus.Paused || transfer.item.status == DownloadStatus.Failed) {
+                actionResume -> if (transfer.item.stage != DownloadStage.HttpRedirect &&
+                    (transfer.item.status == DownloadStatus.Paused || transfer.item.status == DownloadStatus.Failed)) {
                     scheduler.enqueue(transfer.item)
                     DownloadsRepository.reattachBackgroundDownload(downloadId)
                 }

@@ -39,9 +39,9 @@ internal actual object DownloadsPlatformDownloader {
 
     actual fun start(
         request: DownloadPlatformRequest,
-        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?, stage: DownloadStage?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String) -> Unit,
+        onFailure: (message: String, stage: DownloadStage?) -> Unit,
         onPaused: () -> Unit,
     ): DownloadsTaskHandle {
         val scheduler = checkNotNull(downloadScheduler) { "Downloads are not initialized" }
@@ -53,9 +53,9 @@ internal actual object DownloadsPlatformDownloader {
                     if (current == null || current.generation != transfer.generation) return@takeWhile false
                     val item = current.item
                     when (item.status) {
-                        DownloadStatus.Downloading -> onProgress(item.downloadedBytes, item.totalBytes)
+                        DownloadStatus.Downloading -> onProgress(item.downloadedBytes, item.totalBytes, item.stage)
                         DownloadStatus.Completed -> onSuccess(checkNotNull(item.localFileUri), item.totalBytes)
-                        DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed")
+                        DownloadStatus.Failed -> onFailure(item.errorMessage ?: "Download failed", item.stage)
                         DownloadStatus.Paused -> onPaused()
                     }
                     item.status == DownloadStatus.Downloading

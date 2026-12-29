@@ -166,7 +166,8 @@ internal actual object DownloadsLiveStatusPlatform {
                         },
                     )
                     .setProgress(0, 0, false)
-                    .addAction(
+                if (item.stage != DownloadStage.HttpRedirect) {
+                    notificationBuilder.addAction(
                         0,
                         runBlocking { getString(Res.string.action_resume) },
                         buildActionPendingIntent(
@@ -176,6 +177,7 @@ internal actual object DownloadsLiveStatusPlatform {
                             fileName = item.fileName,
                         ),
                     )
+                }
             }
         }
 
@@ -186,6 +188,7 @@ internal actual object DownloadsLiveStatusPlatform {
         val detail = item.displaySubtitle
         return when (item.status) {
             DownloadStatus.Downloading -> {
+                item.waitLabel()?.let { return runBlocking { getString(it) } }
                 val downloaded = formatBytes(item.downloadedBytes)
                 val total = item.totalBytes?.let(::formatBytes)
                 if (total != null) {

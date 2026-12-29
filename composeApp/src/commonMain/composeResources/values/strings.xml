@@ -2856,6 +2856,15 @@
     <string name="content_log_meta_unavailable">Unavailable</string>
     <string name="content_log_meta_invalid">Invalid response</string>
     <string name="content_log_meta_network">Network failure</string>
+    <string name="vod_switch">Switch source</string>
+    <string name="vod_switch_warning">Switching will discard the incomplete download from %1$s and start over.</string>
+    <string name="vod_pause_to_switch">Pause the download from %1$s to use this source.</string>
+    <string name="vod_wait_queued">Waiting in the download queue</string>
+    <string name="vod_wait_connecting">Connecting to the source…</string>
+    <string name="vod_wait_server">Waiting as requested by the server</string>
+    <string name="vod_wait_retry">Waiting to retry</string>
+    <string name="vod_http_redirect">The source redirects to unencrypted HTTP. Traffic can be read or modified in transit. Allow it for this download only?</string>
+    <string name="vod_http_redirect_title">HTTP redirect</string>
     <string name="vod_queued">Manage this item in Library → Downloads</string>
     <string name="vod_ready">Replace this download? The saved copy stays until the new one is verified.</string>
     <string name="vod_unknown">Size unavailable</string>

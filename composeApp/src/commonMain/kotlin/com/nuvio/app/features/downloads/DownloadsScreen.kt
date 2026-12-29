@@ -13,10 +13,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,10 +41,16 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.features.player.PlaybackHttpMode
+import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.vod_http_block
+import nuvio.composeapp.generated.resources.vod_http_once
+import nuvio.composeapp.generated.resources.vod_http_redirect
+import nuvio.composeapp.generated.resources.vod_http_redirect_title
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_delete_confirm_message
 import nuvio.composeapp.generated.resources.compose_settings_root_downloads_title
@@ -104,6 +112,30 @@ fun DownloadsScreen(
         }
     }
     val onOpenActions: (DownloadItem) -> Unit = { actionsItemId = it.id }
+    var redirectId by remember { mutableStateOf<String?>(null) }
+    val onToggle: (DownloadItem) -> Unit = { item ->
+        if (item.stage == DownloadStage.HttpRedirect) redirectId = item.id else item.toggleTransfer()
+    }
+    uiState.items.firstOrNull { it.id == redirectId && it.stage == DownloadStage.HttpRedirect }?.let { item ->
+        val policy by PlaybackHttpPolicy.state.collectAsStateWithLifecycle()
+        val blocked = policy.mode == PlaybackHttpMode.Block
+        AlertDialog(
+            onDismissRequest = { redirectId = null },
+            title = { Text(stringResource(Res.string.vod_http_redirect_title)) },
+            text = { Text(stringResource(if (blocked) Res.string.vod_http_block else Res.string.vod_http_redirect)) },
+            confirmButton = {
+                if (!blocked) TextButton(onClick = {
+                    redirectId = null
+                    DownloadsRepository.resumeDownload(item.id, approveRedirect = true)
+                }) { Text(stringResource(Res.string.vod_http_once)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { redirectId = null }) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
+        )
+    }
 
     PlatformBackHandler(enabled = selectedShowId != null && onBackFromShow == null) {
         selectedShowId = null
@@ -151,6 +183,7 @@ fun DownloadsScreen(
                 onOpenShow = { item ->
                     onNavigateToShow?.invoke(item.parentMetaId, item.title) ?: run { selectedShowId = item.parentMetaId }
                 },
+                onToggle = onToggle,
                 onOpenActions = onOpenActions,
             )
         } else {
@@ -161,6 +194,7 @@ fun DownloadsScreen(
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
+                onToggle = onToggle,
                 onOpenActions = onOpenActions,
             )
         }
@@ -172,7 +206,7 @@ fun DownloadsScreen(
         watchStatus = actionsItem?.let(watchStatusOf) ?: DownloadWatchStatus(),
         onDismiss = { actionsItemId = null },
         onPlay = { actionsItem?.let(onOpenDownload) },
-        onToggleTransfer = { actionsItem?.toggleTransfer() },
+        onToggleTransfer = { actionsItem?.let(onToggle) },
         onOpenDetails = { actionsItem?.let(onOpenDetails) },
         onDelete = { deleteItemId = actionsItem?.id },
     )
@@ -196,6 +230,7 @@ private fun LazyListScope.downloadsRootContent(
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
     onOpenShow: (DownloadItem) -> Unit,
+    onToggle: (DownloadItem) -> Unit,
     onOpenActions: (DownloadItem) -> Unit,
 ) {
     if (items.isEmpty()) {
@@ -247,7 +282,7 @@ private fun LazyListScope.downloadsRootContent(
                 item = item,
                 speedBytesPerSecond = speeds[item.id],
                 inShowPage = false,
-                onToggle = item::toggleTransfer,
+                onToggle = { onToggle(item) },
                 onOpenActions = { onOpenActions(item) },
             )
         }
@@ -282,6 +317,7 @@ private fun LazyListScope.downloadsShowContent(
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
+    onToggle: (DownloadItem) -> Unit,
     onOpenActions: (DownloadItem) -> Unit,
 ) {
     if (episodes.isEmpty()) {
@@ -333,7 +369,7 @@ private fun LazyListScope.downloadsShowContent(
                         item = item,
                         speedBytesPerSecond = speeds[item.id],
                         inShowPage = true,
-                        onToggle = item::toggleTransfer,
+                        onToggle = { onToggle(item) },
                         onOpenActions = { onOpenActions(item) },
                     )
                 }

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.player.PlaybackHttpMode
+import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
@@ -128,6 +130,7 @@ object DownloadsRepository {
         httpConsent: Boolean = false,
         offlineLanguage: String? = null,
         replace: Boolean = false,
+        replacePendingId: String? = null,
     ): DownloadEnqueueResult {
         ensureLoaded()
 
@@ -149,10 +152,14 @@ object DownloadsRepository {
 
         val currentItems = _uiState.value.items.toMutableList()
         val matches = currentItems.filter { it.logicalContentKey == logicalKey }
-        if (matches.any { it.status != DownloadStatus.Completed } || (!replace && matches.isNotEmpty())) {
+        val existing = matches.firstOrNull { it.status == DownloadStatus.Completed }
+        val pending = matches.firstOrNull { it.status != DownloadStatus.Completed }
+        // Only an explicit switch may discard an unfinished file. Guard against a
+        // stale dialog, a restarted job and two taps on the same episode.
+        if ((existing != null && !replace) || pending?.id != replacePendingId ||
+            (pending != null && (pending.status == DownloadStatus.Downloading || pending.usesSource(stream)))) {
             return DownloadEnqueueResult.AlreadyQueued
         }
-        val existing = matches.firstOrNull()
 
         val downloadId = nextDownloadId(now)
         val fileName = buildFileName(
@@ -207,12 +214,17 @@ object DownloadsRepository {
             updatedAtEpochMs = now,
         )
 
+        pending?.let { currentItems.remove(it) }
         currentItems.add(0, item)
         publish(currentItems)
         persist()
+        pending?.let {
+            activeHandles.remove(it.id)?.cancel()
+            DownloadsPlatformDownloader.removePartialFile(it.fileName)
+        }
         startDownload(item)
 
-        return if (existing != null) {
+        return if (existing != null || pending != null) {
             DownloadEnqueueResult.Replaced
         } else {
             DownloadEnqueueResult.Started
@@ -227,7 +239,7 @@ object DownloadsRepository {
         activeHandles.remove(downloadId)?.cancel()
         mutateItem(downloadId) { current ->
             current.copy(
-                status = DownloadStatus.Paused,
+                status = DownloadStatus.Paused, stage = null,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                 errorMessage = null,
             )
@@ -258,12 +270,16 @@ object DownloadsRepository {
             .forEach(::resumeDownload)
     }
 
-    fun resumeDownload(downloadId: String) {
+    fun resumeDownload(downloadId: String, approveRedirect: Boolean = false) {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
+        val needsConsent = item.stage == DownloadStage.HttpRedirect
+        if (needsConsent && (!approveRedirect || PlaybackHttpPolicy.state.value.mode == PlaybackHttpMode.Block)) return
         val reset = item.copy(
+            httpConsent = item.httpConsent || needsConsent,
+            stage = null,
             status = DownloadStatus.Downloading,
             errorMessage = null,
             localFileUri = null,
@@ -338,7 +354,7 @@ object DownloadsRepository {
 
         val handle = DownloadsPlatformDownloader.start(
             request = request,
-            onProgress = { downloadedBytes, totalBytes ->
+            onProgress = { downloadedBytes, totalBytes, stage ->
                 // Android already persists transfer progress in its background store.
                 // Avoid encoding the entire profile or notifying Android twice per tick.
                 mutateItem(item.id, progressOnly = !com.nuvio.app.isIos) { current ->
@@ -346,6 +362,7 @@ object DownloadsRepository {
                         current
                     } else {
                         current.copy(
+                            stage = stage,
                             downloadedBytes = downloadedBytes.coerceAtLeast(0L),
                             totalBytes = totalBytes?.takeIf { it > 0L },
                             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
@@ -373,7 +390,7 @@ object DownloadsRepository {
                 }
                 _uiState.value.items.firstOrNull { it.id == item.id && it.isPlayable }?.let(::finishReplacement)
             },
-            onFailure = { message ->
+            onFailure = { message, stage ->
                 activeHandles.remove(item.id)
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) {
@@ -381,6 +398,7 @@ object DownloadsRepository {
                     } else {
                         current.copy(
                             status = DownloadStatus.Failed,
+                            stage = stage,
                             errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
                             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                         )
@@ -391,7 +409,7 @@ object DownloadsRepository {
                 activeHandles.remove(item.id)
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(status = DownloadStatus.Paused, errorMessage = null)
+                    current.copy(status = DownloadStatus.Paused, stage = null, errorMessage = null)
                 }
             },
         )
@@ -510,6 +528,10 @@ private object DownloadsCodec {
             ),
         )
 }
+
+internal fun DownloadItem.usesSource(stream: StreamItem): Boolean =
+    sourceUrl == stream.playableDirectUrl?.trim() && providerAddonId == stream.addonId &&
+        sourceHeaders == sanitizeRequestHeaders(stream.behaviorHints.proxyHeaders?.request)
 
 private fun sanitizeRequestHeaders(headers: Map<String, String>?): Map<String, String> =
     headers

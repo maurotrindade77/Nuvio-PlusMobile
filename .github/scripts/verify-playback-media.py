@@ -42,8 +42,16 @@ class Handler(BaseHTTPRequestHandler):
         tls = isinstance(self.connection, ssl.SSLSocket)
         url = urlsplit(self.path)
         name = url.path.lstrip("/")
-        if tls and name == "offline.mp4":
-            counts["offline"] += 1
+        if not tls and name in ("offline-missing.mp4", "offline-upgrade.mp4"):
+            counts[name] += 1
+            self.send_response(302)
+            if name == "offline-upgrade.mp4":
+                self.send_header("Location", "https://localhost:18443/offline-target.mp4")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if tls and name in ("offline.mp4", "offline-target.mp4"):
+            counts["offline" if name == "offline.mp4" else name] += 1
             clip = fixture / "vod.mp4"
             size = clip.stat().st_size
             self.send_response(200)
@@ -55,7 +63,8 @@ class Handler(BaseHTTPRequestHandler):
                 with clip.open("rb") as src:
                     while chunk := src.read(max(1, size // 80)):
                         self.wfile.write(chunk)
-                        time.sleep(.25)
+                        if name == "offline.mp4":
+                            time.sleep(.25)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return

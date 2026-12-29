@@ -44,6 +44,10 @@ import nuvio.composeapp.generated.resources.downloads_downloading_count
 import nuvio.composeapp.generated.resources.downloads_episodes
 import nuvio.composeapp.generated.resources.downloads_speed
 import nuvio.composeapp.generated.resources.vod_unmetered
+import nuvio.composeapp.generated.resources.vod_wait_connecting
+import nuvio.composeapp.generated.resources.vod_wait_queued
+import nuvio.composeapp.generated.resources.vod_wait_retry
+import nuvio.composeapp.generated.resources.vod_wait_server
 import nuvio.composeapp.generated.resources.downloads_status_downloading
 import nuvio.composeapp.generated.resources.downloads_status_failed
 import nuvio.composeapp.generated.resources.downloads_status_paused
@@ -320,6 +324,14 @@ private fun StatusText(
     )
 }
 
+internal fun DownloadItem.waitLabel() = when (stage) {
+    DownloadStage.Queued -> if (unmeteredOnly) Res.string.vod_unmetered else Res.string.vod_wait_queued
+    DownloadStage.Connecting -> Res.string.vod_wait_connecting
+    DownloadStage.ServerWait -> Res.string.vod_wait_server
+    DownloadStage.Retry -> Res.string.vod_wait_retry
+    else -> null
+}
+
 @Composable
 private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): String {
     val total = item.totalBytes?.takeIf { it > 0L }
@@ -331,9 +343,7 @@ private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): St
     if (item.status == DownloadStatus.Paused) {
         return stringResource(Res.string.downloads_status_paused, transferred)
     }
-    if (item.unmeteredOnly && item.downloadedBytes == 0L && total == null) {
-        return stringResource(Res.string.vod_unmetered)
-    }
+    item.waitLabel()?.let { return stringResource(it) }
     val percent = "${(item.progressFraction * 100f).toInt()}%"
     val speed = speedBytesPerSecond?.takeIf { it > 0L }
     if (speed == null) {

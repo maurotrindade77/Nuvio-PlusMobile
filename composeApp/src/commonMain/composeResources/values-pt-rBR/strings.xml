@@ -2832,6 +2832,15 @@
     <string name="content_log_meta_unavailable">Serviço indisponível</string>
     <string name="content_log_meta_invalid">Resposta inválida</string>
     <string name="content_log_meta_network">Falha de rede</string>
+    <string name="vod_switch">Trocar fonte</string>
+    <string name="vod_switch_warning">A troca descarta o download incompleto de %1$s e começa do zero.</string>
+    <string name="vod_pause_to_switch">Pause o download de %1$s para usar esta fonte.</string>
+    <string name="vod_wait_queued">Na fila de downloads</string>
+    <string name="vod_wait_connecting">Conectando à fonte…</string>
+    <string name="vod_wait_server">Aguardando o prazo do servidor</string>
+    <string name="vod_wait_retry">Aguardando nova tentativa</string>
+    <string name="vod_http_redirect">A fonte redireciona para HTTP sem criptografia. Os dados podem ser lidos ou alterados no caminho. Permitir só para este download?</string>
+    <string name="vod_http_redirect_title">Redirecionamento para HTTP</string>
     <string name="vod_queued">Gerencie este item em Biblioteca → Downloads</string>
     <string name="vod_ready">Substituir o download? O arquivo atual será mantido até a validação do novo.</string>
     <string name="vod_unknown">Tamanho desconhecido</string>

@@ -20,6 +20,10 @@ import coil3.decode.DataSource
 import coil3.request.SuccessResult
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.home.components.continueWatchingRequest
+import com.nuvio.app.features.downloads.DownloadStatus
+import com.nuvio.app.features.downloads.DownloadsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.nuvio.app.features.addons.fetchPlaybackAddonStreamsResponse
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.StreamItem
@@ -31,6 +35,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** Private CI entry point. Disabled in the separate trial, absent in the original edition. */
 class PlaybackFixtureActivity : ComponentActivity() {
@@ -47,7 +52,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
         val mode = when (scenario) {
             "roundHls", "roundDash", "roundLive", "roundProgressive", "roundIncident", "roundLate",
             "mpvNone", "mpvOff", "mpvSrt", "mpvAss", "mpvNoneLong", "mpvOffLong", "mpvSrtLong", "mpvAssLong",
-            "captionPaused", "captionImmediate",
+            "offlineQueue", "offlineSaved", "captionPaused", "captionImmediate",
             "file-avc", "file-hevc", "file-main10", "file-eac3",
             "range-avc", "range-hevc", "range-main10", "range-eac3",
             "manifestBrief", "manifestTwice", "manifestDash", "manifestDown",
@@ -67,6 +72,14 @@ class PlaybackFixtureActivity : ComponentActivity() {
             else -> "initial"
         }
         setContent {
+            if (scenario == "offlineQueue") {
+                LaunchedEffect(Unit) { exerciseRedirectQueue() }
+                return@setContent
+            }
+            if (scenario == "offlineSaved") {
+                SavedDownloadFixture()
+                return@setContent
+            }
             if (scenario.startsWith("mpv")) {
                 ImmediateFixture(scenario)
                 return@setContent
@@ -1084,6 +1097,83 @@ class PlaybackFixtureActivity : ComponentActivity() {
             }
             if (item.status == com.nuvio.app.features.downloads.DownloadStatus.Completed ||
                 item.status == com.nuvio.app.features.downloads.DownloadStatus.Failed) return
+        }
+    }
+
+    // An invalid response must release the slot before a different movie can use it.
+    private suspend fun exerciseRedirectQueue() {
+        for (path in listOf("missing", "upgrade")) {
+            val key = "fixture-offline-$path"
+            val result = DownloadsRepository.enqueueFromStream(
+                "movie", key, key, "movie", "Local fixture", null, null, null, null, null, null, null,
+                StreamItem(url = "http://127.0.0.1:18080/offline-$path.mp4",
+                    name = "Offline fixture", addonName = "Local", addonId = "embedded"),
+                httpConsent = true, offlineLanguage = "",
+            )
+            report("queue start=$path result=$result")
+            val item = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                DownloadsRepository.uiState.first { state ->
+                    state.items.any { it.videoId == key && it.status != DownloadStatus.Downloading }
+                }.items.single { it.videoId == key }
+            } ?: return report("FAIL queue timeout=$path")
+            report("queue end=$path state=${item.status} bytes=${item.downloadedBytes}")
+            if (path == "missing" && (item.status != DownloadStatus.Failed || item.downloadedBytes != 0L)) {
+                return report("FAIL queue accepted invalid redirect")
+            }
+            if (path == "upgrade" && item.status != DownloadStatus.Completed) {
+                return report("FAIL queue upgrade")
+            }
+        }
+        report("PASS queue")
+    }
+
+    // The host has stopped the process and removed both reverse ports. Reopen the persisted item.
+    @Composable
+    private fun SavedDownloadFixture() {
+        var source by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            DownloadsRepository.ensureLoaded()
+            val item = DownloadsRepository.uiState.value.items.singleOrNull { it.videoId == "fixture-offline-upgrade" }
+                ?: return@LaunchedEffect report("FAIL saved missing")
+            val uri = DownloadsRepository.playableLocalFileUri(item)
+                ?: return@LaunchedEffect report("FAIL saved not playable")
+            if (!uri.startsWith("file:")) return@LaunchedEffect report("FAIL saved not local")
+            val file = java.io.File(java.net.URI(uri))
+            val digest = withContext(Dispatchers.IO) {
+                val hash = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        hash.update(buffer, 0, n)
+                    }
+                }
+                hash.digest().joinToString("") { "%02x".format(it) }
+            }
+            report("saved bytes=${file.length()} sha=$digest")
+            source = androidx.core.content.FileProvider.getUriForFile(
+                this@PlaybackFixtureActivity, "$packageName.fileprovider", file,
+            ).toString()
+            repeat(120) {
+                delay(250)
+                if (failed) return@LaunchedEffect report("FAIL saved playback")
+                val trace = PlaybackAttemptTrace.recent().firstOrNull()?.samples.orEmpty().map { it.event }
+                if (snapshot.isPlaying && snapshot.positionMs >= 3000 && snapshot.videoWidth > 0 &&
+                    PlaybackTraceEvent.FIRST_FRAME in trace && PlaybackTraceEvent.AUDIO_ADVANCES in trace &&
+                    controller?.getAudioTracks()?.any { it.isSelected } == true
+                ) return@LaunchedEffect report("PASS saved position=${snapshot.positionMs}")
+            }
+            report("FAIL saved timeout")
+        }
+        source?.let { url ->
+            NuvioTheme {
+                PlatformPlayerSurface(
+                    sourceUrl = url, modifier = Modifier.fillMaxSize(), playbackEngine = AndroidPlaybackEngine.ExoPlayer,
+                    onControllerReady = { controller = it }, onSnapshot = { snapshot = it },
+                    onError = { if (it != null) failed = true },
+                )
+            }
         }
     }
 

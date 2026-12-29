@@ -178,6 +178,37 @@ def signed(revision, digest=None, pair=None):
     return failures
 
 
+def offline_valid(pair, paired, queue):
+    # Timeouts, absent transfers and a stale local copy must all fail independently.
+    headers = [line for line in paired if line.startswith("app=")]
+    if len(headers) != 3:
+        return False
+    digest = re.search(r" media=([a-f0-9]{64}) ", headers[0])
+    if not digest or headers != [
+        f"app={pair.package(control)} transfer={load} media={digest[1]} start=247000 reached=True completed={load}"
+        for control, load in ((True, False), (False, False), (False, True))
+    ]:
+        return False
+    expected = [line for line in queue if line.startswith("expected ")]
+    if len(expected) != 1:
+        return False
+    match = re.fullmatch(
+        r"expected bytes=([1-9]\d*) sha=([a-f0-9]{64}) GET direct/missing/upgrade/target=\[1, 1, 1, 1\]",
+        expected[0],
+    )
+    if not match:
+        return False
+    size, sha = match.groups()
+    return (
+        f"offline state=Completed bytes={size}" in paired
+        and "queue end=missing state=Failed bytes=0" in queue
+        and f"queue end=upgrade state=Completed bytes={size}" in queue
+        and "PASS queue" in queue and f"saved bytes={size} sha={sha}" in queue
+        and not any(line.startswith("FAIL") for line in queue + paired)
+        and any(int(m[1]) >= 3000 for line in queue if (m := re.fullmatch(r"PASS saved position=(\d+)", line)))
+    )
+
+
 def review():
     mode = sys.argv[1]
     if mode == "manifest":
@@ -197,6 +228,11 @@ def review():
         revision = sys.argv[2] if len(sys.argv) > 2 else os.environ["GITHUB_SHA"]
         failures = signed(revision, digest, pair_for_revision(revision) if mode == "arm64" else None)
     if mode == "arm64":
+        pair = pair_for_revision(revision)
+        if pair.candidate >= 26 and not offline_valid(
+            pair, read("paired-vod-samples.txt").splitlines(), read("offline-results.txt").splitlines()
+        ):
+            failures.append("missing or incomplete offline redirect and local playback")
         Path("acceptance.json").write_text(json.dumps({"failed":failures,
             "state":"failed" if failures else "passed measured cases",
             "physical":"not executed"}, indent=2))

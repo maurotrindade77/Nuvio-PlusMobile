@@ -17,9 +17,9 @@ internal expect object DownloadsPlatformDownloader {
 
     fun start(
         request: DownloadPlatformRequest,
-        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?, stage: DownloadStage?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String) -> Unit,
+        onFailure: (message: String, stage: DownloadStage?) -> Unit,
         onPaused: () -> Unit,
     ): DownloadsTaskHandle
 

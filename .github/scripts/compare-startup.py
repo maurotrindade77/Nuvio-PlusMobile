@@ -183,3 +183,41 @@ def compare_main10():
 
 
 compare_main10()
+
+
+def compare_offline():
+    """Run outside the paired window so redirects cannot affect its timing."""
+    def run(scenario, label, timeout):
+        adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "-n", candidate + "/com.nuvio.app.launcher.AppIconDefault")
+        time.sleep(2)
+        adb("shell", "am", "start", "-W", "-n", candidate + component, "--es", "scenario", scenario)
+        deadline = time.monotonic() + timeout
+        while True:
+            lines = [line for line in media["events"]() if line.startswith(
+                (label + " ", "PASS " + label, "FAIL " + label))]
+            if any(line.startswith(("PASS ", "FAIL ")) for line in lines) or time.monotonic() >= deadline:
+                return lines
+            time.sleep(1)
+
+    clip = fixture / "vod.mp4"
+    size = clip.stat().st_size
+    digest = sha256(clip.read_bytes()).hexdigest()
+    names = ("offline", "offline-missing.mp4", "offline-upgrade.mp4", "offline-target.mp4")
+    queue = run("offlineQueue", "queue", 135)
+    adb("shell", "am", "force-stop", candidate)
+    for port in ("tcp:18080", "tcp:18443"):
+        adb("reverse", "--remove", port)
+    try:
+        saved = run("offlineSaved", "saved", 45)
+    finally:
+        adb("shell", "am", "force-stop", candidate)
+        for port in ("tcp:18080", "tcp:18443"):
+            adb("reverse", port, port)
+    calls = [media["counts"][key] for key in names]
+    with (fixture.parent / "offline-results.txt").open("w") as out:
+        print(*queue, *saved, sep="\n", file=out)
+        print(f"expected bytes={size} sha={digest} GET direct/missing/upgrade/target={calls}", file=out)
+
+
+compare_offline()

@@ -18,7 +18,7 @@ internal object PlaybackPriority {
 }
 
 internal class DownloadRevoked : IOException("Source disabled")
-internal class DownloadDeferred : IOException("Server requested a delay")
+internal class DownloadDeferred(val receivedRedirect: Boolean = false) : IOException("Server requested a delay")
 
 internal fun DownloadItem.allowsDownload(manifest: String? = null): Boolean {
     if (sourceUrl.startsWith("http://", true)) {
@@ -41,10 +41,17 @@ internal fun DownloadItem.allowsDownload(manifest: String? = null): Boolean {
 // Only the host and expiry are stored, never a path, query or authorization value.
 internal class DownloadBackoff(context: Context, private val now: () -> Long = System::currentTimeMillis) : Interceptor {
     private val deadlines = context.getSharedPreferences("vod_wait", Context.MODE_PRIVATE)
+    // Each transfer attempt has its own interceptor. The per-host store is shared.
+    var waitUntilMs: Long = 0L
+        private set
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val host = chain.request().url.host
         val until = deadlines.getLong(host, 0L)
-        if (until > now()) throw DownloadDeferred()
+        if (until > now()) {
+            waitUntilMs = until
+            throw DownloadDeferred()
+        }
         if (until > 0L) deadlines.edit().remove(host).apply()
         val response = chain.proceed(chain.request())
         if (response.code == 429 || response.code == 503 || response.isRedirect) {
@@ -53,10 +60,11 @@ internal class DownloadBackoff(context: Context, private val now: () -> Long = S
                 ?: if (response.isRedirect) 0L else 30_000L
             if (wait > 0L) {
                 val end = start + wait.coerceAtMost(Long.MAX_VALUE - start)
+                waitUntilMs = end
                 deadlines.edit().putLong(host, end).apply()
                 if (response.isRedirect) {
                     response.close()
-                    throw DownloadDeferred()
+                    throw DownloadDeferred(receivedRedirect = true)
                 }
             }
         }

@@ -7,9 +7,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.downloads.*
 import com.nuvio.app.features.player.normalizeLanguageCode
@@ -34,7 +34,7 @@ internal fun OfflineDownloadDialog(
     season: Int?,
     episode: Int?,
     dismiss: () -> Unit,
-    confirm: (unmetered: Boolean, language: String, replace: Boolean, httpConsent: Boolean) -> Unit,
+    confirm: (unmetered: Boolean, language: String, replace: Boolean, httpConsent: Boolean, pendingId: String?) -> Unit,
 ) {
     var unmetered by remember(stream) { mutableStateOf(true) }
     var language by remember(stream) { mutableStateOf("") }
@@ -44,7 +44,11 @@ internal fun OfflineDownloadDialog(
     val allowed = !http || policy.mode == PlaybackHttpMode.AlwaysAllow || (policy.mode == PlaybackHttpMode.Ask && consent)
     val existing by DownloadsRepository.uiState.collectAsStateWithLifecycle()
     val matches = existing.items.filter { it.logicalContentKey == buildLogicalKey(parentId, season, episode) }
-    val queued = matches.firstOrNull { it.status != DownloadStatus.Completed }
+    val pending = matches.firstOrNull { it.status != DownloadStatus.Completed }
+    val differentSource = pending != null && !pending.usesSource(stream)
+    val queued = pending?.takeIf { !differentSource || it.status == DownloadStatus.Downloading }
+    val needsConsent = queued?.stage == DownloadStage.HttpRedirect
+    val blockHttp = policy.mode == PlaybackHttpMode.Block
     val size = stream.behaviorHints.videoSize?.takeIf { it > 0 }
     val available by produceState<Long?>(null, stream) {
         value = withContext(Dispatchers.Default) { DownloadsPlatformDownloader.availableSpace() }
@@ -75,12 +79,26 @@ internal fun OfflineDownloadDialog(
                     val total = queued.totalBytes?.takeIf { it > 0L }
                     val transferred = formatBytes(queued.downloadedBytes)
                     Text(if (total == null) transferred else "$transferred / ${formatBytes(total)}")
-                    queued.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    Text(stringResource(Res.string.vod_status))
+                    if (differentSource) {
+                        Text(stringResource(Res.string.vod_pause_to_switch, queued.providerName))
+                    } else {
+                        queued.waitLabel()?.let { Text(stringResource(it)) }
+                        queued.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                    if (needsConsent) {
+                        if (blockHttp) Text(stringResource(Res.string.vod_http_block))
+                        else {
+                            Text(stringResource(Res.string.vod_http_redirect))
+                            HttpConsentRow(consent) { consent = !consent }
+                        }
+                    } else Text(stringResource(Res.string.vod_status))
                 } else {
                     available?.let { Text(stringResource(Res.string.vod_available, formatBytes(it))) }
                     if (lowSpace) Text(stringResource(Res.string.vod_no_space), color = MaterialTheme.colorScheme.error)
-                    if (matches.isNotEmpty()) Text(stringResource(Res.string.vod_ready), color = MaterialTheme.colorScheme.primary)
+                    if (pending != null) Text(stringResource(Res.string.vod_switch_warning, pending.providerName))
+                    if (matches.any { it.status == DownloadStatus.Completed }) {
+                        Text(stringResource(Res.string.vod_ready), color = MaterialTheme.colorScheme.primary)
+                    }
                     Row(Modifier.fillMaxWidth().clickable { unmetered = !unmetered }.heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(unmetered, onCheckedChange = null)
@@ -90,12 +108,7 @@ internal fun OfflineDownloadDialog(
                     if (http && policy.mode == PlaybackHttpMode.Block) {
                         Text(stringResource(Res.string.vod_http_block), color = MaterialTheme.colorScheme.error)
                     } else if (http && policy.mode == PlaybackHttpMode.Ask) {
-                        Row(Modifier.fillMaxWidth().clickable { consent = !consent }.heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(consent, onCheckedChange = null)
-                            Spacer(Modifier.width(12.dp))
-                            Text(stringResource(Res.string.vod_http_once))
-                        }
+                        HttpConsentRow(consent) { consent = !consent }
                     }
                     Text(stringResource(Res.string.vod_subs), style = MaterialTheme.typography.labelLarge)
                     var expanded by remember { mutableStateOf(false) }
@@ -121,16 +134,28 @@ internal fun OfflineDownloadDialog(
                     DownloadStatus.Failed -> Res.string.action_retry
                     else -> Res.string.action_resume
                 }
-                Button(onClick = {
+                Button(enabled = !needsConsent || (!blockHttp && consent), onClick = {
                     if (queued.status == DownloadStatus.Downloading) DownloadsRepository.pauseDownload(queued.id)
-                    else DownloadsRepository.resumeDownload(queued.id)
-                    dismiss()
+                    else DownloadsRepository.resumeDownload(queued.id, approveRedirect = needsConsent && consent)
+                    if (!differentSource) dismiss()
                 }) { Text(stringResource(label)) }
             } else Button(
                 enabled = !lowSpace && allowed,
-                onClick = { confirm(unmetered, language, matches.isNotEmpty(), consent) },
-            ) { Text(stringResource(Res.string.streams_download_file)) }
+                onClick = { confirm(unmetered, language, matches.isNotEmpty(), consent, pending?.id) },
+            ) {
+                Text(stringResource(if (pending == null) Res.string.streams_download_file else Res.string.vod_switch))
+            }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.action_cancel)) } },
     )
+}
+
+@Composable
+private fun HttpConsentRow(checked: Boolean, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked, onCheckedChange = null)
+        Spacer(Modifier.width(12.dp))
+        Text(stringResource(Res.string.vod_http_once))
+    }
 }

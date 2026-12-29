@@ -21,6 +21,9 @@ enum class DownloadStatus {
 }
 
 @Serializable
+enum class DownloadStage { Queued, Connecting, ServerWait, Retry, HttpRedirect }
+
+@Serializable
 data class DownloadItem(
     val id: String,
     val contentType: String,
@@ -58,9 +61,10 @@ data class DownloadItem(
     val offlineLanguage: String? = null,
     val addonProfile: Int? = null,
     val replacesId: String? = null,
+    val stage: DownloadStage? = null,
 ) {
     internal fun withoutCredentials() = copy(
-        sourceUrl = "", httpConsent = false, sourceHeaders = emptyMap(), sourceResponseHeaders = emptyMap(),
+        sourceUrl = "", stage = null, httpConsent = false, sourceHeaders = emptyMap(), sourceResponseHeaders = emptyMap(),
         sourceSubtitles = emptyList(), subtitleRequests = emptyList(),
         providerAddonId = providerAddonId?.takeUnless { it.startsWith("addon:") },
     )

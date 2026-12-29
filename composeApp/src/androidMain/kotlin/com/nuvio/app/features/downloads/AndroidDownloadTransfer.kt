@@ -1,6 +1,9 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.network.withAppDns
+import com.nuvio.app.features.player.PlaybackHttpMode
+import com.nuvio.app.features.player.PlaybackHttpPolicy
+import com.nuvio.app.features.player.sameMediaOrigin
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileOutputStream
@@ -12,34 +15,50 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 internal val downloadHttpClient = OkHttpClient.Builder().withAppDns()
-    .connectTimeout(60, TimeUnit.SECONDS)
+    .connectTimeout(20, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
-    .followRedirects(true)
+    .followRedirects(false)
     .followSslRedirects(false)
     .retryOnConnectionFailure(false)
-    .addNetworkInterceptor { chain ->
-        // OkHttp retains custom source headers across redirects. Never forward
-        // private tokens, cookies or a signed Referer to another origin.
-        val initial = chain.call().request().url
-        val request = chain.request()
-        val target = request.url
-        val safe = if (initial.host == target.host && initial.port == target.port && initial.scheme == target.scheme) {
-            request
-        } else request.newBuilder().apply {
-            for (key in request.headers.names()) {
-                if (key.lowercase() !in setOf("host", "connection", "accept", "accept-encoding", "range", "if-range")) {
-                    removeHeader(key)
-                }
-            }
-        }.build()
-        chain.proceed(safe)
-    }
     .build()
+
+internal class DownloadRedirectException(val reason: Reason) : IOException(reason.name) {
+    enum class Reason { Invalid, LoopOrLimit, Insecure }
+}
+
+// The media player has its own session policy. A background download may
+// switch to cleartext only with a decision for this specific transfer.
+private fun DownloadItem.checkRedirectAccess() {
+    if (!httpConsent || PlaybackHttpPolicy.state.value.mode == PlaybackHttpMode.Block) {
+        throw DownloadRedirectException(DownloadRedirectException.Reason.Insecure)
+    }
+}
+
+private val controlledHeaders = setOf(
+    "host", "content-length", "connection", "transfer-encoding", "proxy-authorization",
+    "range", "if-range", "accept-encoding",
+)
+private const val MAX_REDIRECTS = 8
+
+// RFC 9110 §8.8.2.2: a last-modified date alone is not a strong validator.
+private fun Response.resumeValidator(): String? {
+    val tag = headers("ETag").singleOrNull()
+    if (tag != null && tag.length >= 2 && tag.first() == '"' && tag.last() == '"' &&
+        tag.substring(1, tag.lastIndex).none { it == '"' || it <= ' ' || it.code == 127 }
+    ) return tag
+    if (headers("ETag").isNotEmpty()) return null
+    val modified = headers.getDate("Last-Modified") ?: return null
+    val date = headers.getDate("Date") ?: return null
+    return headers("Last-Modified").singleOrNull()?.takeIf { date.time - modified.time >= 60_000L }
+}
 
 internal class DownloadHttpException(val statusCode: Int) : IOException("Download failed: HTTP $statusCode")
 
@@ -60,6 +79,10 @@ internal suspend fun transferAndroidDownload(
             val partial = File(directory, "${item.fileName}.part")
             var offset = partial.takeIf(File::isFile)?.length() ?: 0L
             var restarted = false
+            var target = item.sourceUrl.toHttpUrl()
+            val visited = mutableSetOf<HttpUrl>()
+            var includePrivateHeaders = true
+            var downgraded = false
             fun requireSpace(remaining: Long?) {
                 val free = directory.usableSpace
                 if (free < 32L * 1024 * 1024 || (remaining ?: 0L) > free - 32L * 1024 * 1024) {
@@ -71,10 +94,15 @@ internal suspend fun transferAndroidDownload(
                 ensureActive()
                 checkAccess()
                 requireSpace(null)
-                val request = Request.Builder().url(item.sourceUrl).apply {
-                    item.sourceHeaders.forEach { (key, value) ->
-                        if (!key.equals("Range", true) && !key.equals("If-Range", true) &&
-                            !key.equals("Accept-Encoding", true)) header(key, value)
+                val key = target.newBuilder().fragment(null).build()
+                if (!visited.add(key) || visited.size > MAX_REDIRECTS + 1) {
+                    throw DownloadRedirectException(DownloadRedirectException.Reason.LoopOrLimit)
+                }
+                if (downgraded && !target.isHttps) item.checkRedirectAccess()
+                val request = Request.Builder().url(target).apply {
+                    // Even Accept may have source-specific parameters. Only carry transport headers.
+                    if (includePrivateHeaders) item.sourceHeaders.forEach { (name, value) ->
+                        if (name.lowercase() !in controlledHeaders) header(name, value)
                     }
                     header("Accept-Encoding", "identity")
                     if (offset > 0L) {
@@ -86,7 +114,21 @@ internal suspend fun transferAndroidDownload(
                 activeCall.set(call)
                 ensureActive()
                 call.execute().use { response ->
+                    if (response.isRedirect) {
+                        val next = response.headers("Location").singleOrNull()?.trim()
+                            ?.takeIf { it.isNotEmpty() }?.let(target::resolve)
+                        if (next == null || next.username.isNotEmpty() || next.password.isNotEmpty()) {
+                            throw DownloadRedirectException(DownloadRedirectException.Reason.Invalid)
+                        }
+                        // Once we leave the origin never restore private headers in this chain.
+                        includePrivateHeaders = includePrivateHeaders && target.sameMediaOrigin(next)
+                        if (target.isHttps && !next.isHttps) downgraded = true
+                        target = next
+                        return@use
+                    }
                     if (response.code == 416 && offset > 0L && !restarted) {
+                        // Retry this final URL without a range, without re-requesting the resolver.
+                        visited.remove(key)
                         offset = 0L
                         restarted = true
                         return@use
@@ -112,17 +154,25 @@ internal suspend fun transferAndroidDownload(
                             (contentLength != null && contentLength != totalBytes - startingBytes))) {
                         throw InvalidOfflineVideo()
                     }
-                    val responseValidator = response.header("ETag")?.takeUnless { it.startsWith("W/") }
-                        ?: response.header("Last-Modified")
-                    if (resumed && offset > 0L && validator != null && responseValidator != null &&
-                        responseValidator != validator) throw InvalidOfflineVideo()
-                    if (!resumed && partial.length() > 0L) {
-                        // The old prefix cannot be used after a full 200 response.
+                    val responseValidator = response.resumeValidator()
+                    if (resumed && offset > 0L) {
+                        if (validator == null || responseValidator == null) {
+                            // A matching byte range cannot establish that the prefix is still valid.
+                            // Keep the old prefix until we have a usable full response.
+                            visited.remove(key)
+                            offset = 0L
+                            restarted = true
+                            return@use
+                        }
+                        if (responseValidator != validator) throw InvalidOfflineVideo()
+                    }
+                    if (startingBytes == 0L && partial.length() > 0L) {
+                        // The old prefix cannot be used when starting at byte zero.
                         // Truncate it before storing a validator for the new representation.
                         FileOutputStream(partial, false).use { it.fd.sync() }
                     }
                     requireSpace(totalBytes?.minus(startingBytes))
-                    onHeaders(totalBytes, responseValidator ?: validator.takeIf { resumed })
+                    onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
                     onProgress(downloaded, totalBytes)
                     body.byteStream().use { input ->
@@ -136,6 +186,7 @@ internal suspend fun transferAndroidDownload(
                                 if (size == -1) break
                                 if (downloaded >= nextCheck) {
                                     checkAccess()
+                                    if (downgraded && !target.isHttps) item.checkRedirectAccess()
                                     requireSpace(totalBytes?.minus(downloaded))
                                     nextCheck = downloaded + 4L * 1024 * 1024
                                 }

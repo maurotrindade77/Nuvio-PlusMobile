@@ -85,7 +85,7 @@ class AndroidDownloadLifecycleTest {
     fun backgroundExecutionDoesNotNeedRepositoryOrActivityCallbacks(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("complete video"))
+            server.enqueue(videoResponse())
             val scheduler = AndroidDownloadScheduler(context)
             val item = downloadItem(server.url("/video").toString(), "background").copy(fileName = "background.mkv")
             val transfer = scheduler.store.begin(item)
@@ -95,8 +95,8 @@ class AndroidDownloadLifecycleTest {
             val recreated = AndroidDownloadScheduler(context)
             val restored = recreated.restore(item)
             assertEquals(DownloadStatus.Completed, restored.status)
-            assertEquals("complete video", File(recreated.directory, item.fileName).readText())
-            assertEquals(14L, restored.downloadedBytes)
+            kotlin.test.assertContentEquals(testClip(), File(recreated.directory, item.fileName).readBytes())
+            assertEquals(testClip().size.toLong(), restored.downloadedBytes)
             assertNotNull(restored.localFileUri)
         }
     }
@@ -119,11 +119,11 @@ class AndroidDownloadLifecycleTest {
         val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
         val transfer = scheduler.store.begin(downloadItem().copy(fileName = "finalized.mkv"))
         scheduler.directory.mkdirs()
-        File(scheduler.directory, transfer.item.fileName).writeText("final data")
+        File(scheduler.directory, transfer.item.fileName).writeBytes(testClip())
 
         assertFalse(scheduler.execute(transfer) { })
 
         assertEquals(DownloadStatus.Completed, scheduler.store.get(transfer.item.fileName)?.item?.status)
-        assertEquals(10L, scheduler.store.get(transfer.item.fileName)?.item?.downloadedBytes)
+        assertEquals(testClip().size.toLong(), scheduler.store.get(transfer.item.fileName)?.item?.downloadedBytes)
     }
 }

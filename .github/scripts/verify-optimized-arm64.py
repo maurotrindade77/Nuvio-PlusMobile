@@ -11,10 +11,11 @@ from zipfile import ZipFile
 
 prefix = "lib/arm64-v8a/"
 inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_text())
-from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, TRIAL
+from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, TRIAL
 
 controls = {
-    "beta23": (TRIAL.package(True), 181, TRIAL.digest),
+    "beta24": (TRIAL.package(True), 182, TRIAL.digest),
+    "beta23": (BETA24.package(True), 181, BETA24.digest),
     "beta22": (BETA23.package(True), 180, BETA23.digest),
     "beta21": (BETA22.package(True), 179, BETA22.digest),
     "beta20": (BETA21.package(True), 178, BETA21.digest),
@@ -112,6 +113,9 @@ def references(root):
         if folder == "beta12":
             assert apk.stat().st_size == 68364035
             assert cert == "40c80a8f525871bf75a15e547360a1f05e69ab232bf12fae8053933227da7979"
+        if folder == "beta24":
+            assert apk.stat().st_size == 68610559
+            assert cert == "b59c417670ac66bb1fb047ecea94cb064780b5b54dfcdf12f57eec330a9750d0"
         if folder == "beta23":
             assert apk.stat().st_size == 68610711
             assert cert == "914e511b95ff685bb5cab75f981aa60ce221bb34d9cbff859a7cc2c0b459c901"

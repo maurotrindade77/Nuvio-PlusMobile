@@ -400,7 +400,9 @@ private fun HomeContinueWatchingSectionContent(
             val context = coil3.compose.LocalPlatformContext.current
             val baseWidth = rememberPosterCardStyleUiState().widthDp
             LaunchedEffect(listState, displayEntries, style, layout, useEpisodeThumbnails, density, baseWidth) {
-                snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }.collectLatest { last ->
+                snapshotFlow {
+                    if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                }.collectLatest { last ->
                     if (last == null) return@collectLatest
                     val item = displayEntries.getOrNull(last + 1)?.item ?: return@collectLatest
                     delay(250) // Skip intermediate cards while the user flings the row.

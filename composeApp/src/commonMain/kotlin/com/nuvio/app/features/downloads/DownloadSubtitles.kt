@@ -3,6 +3,7 @@ package com.nuvio.app.features.downloads
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.player.PlayerSubtitleCueParser
 import com.nuvio.app.features.player.loadAddonSubtitles
+import com.nuvio.app.features.player.normalizeLanguageCode
 import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -20,22 +21,38 @@ import kotlinx.serialization.json.Json
 internal object DownloadSubtitles {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun prepare(item: DownloadItem, localVideoUri: String): Unit = withContext(Dispatchers.Default) {
+    suspend fun prepare(
+        item: DownloadItem,
+        localVideoUri: String,
+        allowed: (String?) -> Boolean = { true },
+    ): Unit = withContext(Dispatchers.Default) {
+        if (item.offlineLanguage == "" || !allowed(null)) return@withContext
         val storage = DownloadSubtitleStorage(localVideoUri)
         val manifest = readManifest(storage)
         val saved = manifest.tracks.filter { storage.localFileUri(it.fileName) != null }.toMutableList()
         if (manifest.complete && saved.size == manifest.tracks.size) return@withContext
         var nextFileIndex = (saved.maxOfOrNull { it.fileName.substringBefore('.').toIntOrNull() ?: -1 } ?: -1) + 1
-        val addonSubtitles = loadAddonSubtitles(item.subtitleRequests).map {
-            StreamSubtitle(url = it.url, language = it.language, name = it.display)
-        }
-        val pending = (item.sourceSubtitles + addonSubtitles)
-            .distinctBy { it.url }
-            .filter { subtitle ->
-                (subtitle.url.startsWith("https://", true) || subtitle.url.startsWith("http://", true)) &&
-                    saved.none { it.sourceUrl == subtitle.url }
+        val language = item.offlineLanguage
+        fun StreamSubtitle.matches(): Boolean = language == null ||
+            normalizeLanguageCode(this.language)?.substringBefore('-') == language
+        val available = item.sourceSubtitles.filter { it.matches() }.toMutableList()
+        if (language == null || available.isEmpty()) {
+            for (request in item.subtitleRequests.distinctBy { it.url }) {
+                if (!allowed(request.sourceManifest)) continue
+                val matches = loadAddonSubtitles(listOf(request)).map {
+                    StreamSubtitle(url = it.url, language = it.language, name = it.display)
+                }.filter { it.matches() }
+                if (!allowed(request.sourceManifest)) continue
+                available.addAll(matches)
+                if (language != null && matches.isNotEmpty()) break
             }
+        }
+        val pending = available.distinctBy { it.url }.filter { subtitle ->
+            (subtitle.url.startsWith("https://", true) || subtitle.url.startsWith("http://", true)) &&
+                saved.none { it.sourceUrl == subtitle.url }
+        }.let { if (language == null) it else it.take(if (saved.isEmpty()) 1 else 0) }
         for (batch in pending.chunked(4)) {
+            if (!allowed(null)) return@withContext
             val fetched = coroutineScope {
                 batch.map { subtitle ->
                     async {
@@ -67,7 +84,7 @@ internal object DownloadSubtitles {
         }
         currentCoroutineContext().ensureActive()
         runCatching {
-            storage.write("manifest.json", json.encodeToString(SubtitleManifest(complete = true, tracks = saved)))
+            storage.write("manifest.json", json.encodeToString(SubtitleManifest(complete = true, tracks = saved.map { it.copy(sourceUrl = "") })))
         }
         Unit
     }

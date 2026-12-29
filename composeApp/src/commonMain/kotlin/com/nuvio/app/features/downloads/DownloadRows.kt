@@ -43,6 +43,7 @@ import nuvio.composeapp.generated.resources.details_actions_menu_label
 import nuvio.composeapp.generated.resources.downloads_downloading_count
 import nuvio.composeapp.generated.resources.downloads_episodes
 import nuvio.composeapp.generated.resources.downloads_speed
+import nuvio.composeapp.generated.resources.vod_unmetered
 import nuvio.composeapp.generated.resources.downloads_status_downloading
 import nuvio.composeapp.generated.resources.downloads_status_failed
 import nuvio.composeapp.generated.resources.downloads_status_paused
@@ -329,6 +330,9 @@ private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): St
     }
     if (item.status == DownloadStatus.Paused) {
         return stringResource(Res.string.downloads_status_paused, transferred)
+    }
+    if (item.unmeteredOnly && item.downloadedBytes == 0L && total == null) {
+        return stringResource(Res.string.vod_unmetered)
     }
     val percent = "${(item.progressFraction * 100f).toInt()}%"
     val speed = speedBytesPerSecond?.takeIf { it > 0L }

@@ -32,6 +32,7 @@ data class SubtitleAddonRequest(
     val addonId: String,
     val addonName: String,
     val requestedVideoId: String? = null,
+    val sourceManifest: String? = null,
 )
 
 data class SubtitleRequestExtras(
@@ -106,6 +107,7 @@ internal fun addonSubtitleRequests(
             addonId = manifest.id,
             addonName = addon.displayTitle,
             requestedVideoId = videoId,
+            sourceManifest = addon.manifestUrl,
         )
     }
 }

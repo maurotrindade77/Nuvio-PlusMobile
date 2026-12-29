@@ -1966,7 +1966,7 @@
     <string name="details_videos">Vídeos</string>
     <string name="details_episode_badge_file">ARQUIVO</string>
     <string name="downloads_enqueue_missing_url">Nenhum link direto de stream disponível</string>
-    <string name="downloads_enqueue_replaced">Download anterior substituído</string>
+    <string name="downloads_enqueue_replaced">Novo download na fila. O arquivo anterior será mantido até a validação.</string>
     <string name="downloads_enqueue_started">Download iniciado</string>
     <string name="downloads_enqueue_unsupported_format">Formato de stream incompatível com downloads.</string>
     <string name="downloads_error_empty_body">Corpo da resposta vazio</string>
@@ -2832,4 +2832,19 @@
     <string name="content_log_meta_unavailable">Serviço indisponível</string>
     <string name="content_log_meta_invalid">Resposta inválida</string>
     <string name="content_log_meta_network">Falha de rede</string>
+    <string name="vod_queued">Gerencie este item em Biblioteca → Downloads</string>
+    <string name="vod_ready">Substituir o download? O arquivo atual será mantido até a validação do novo.</string>
+    <string name="vod_unknown">Tamanho desconhecido</string>
+    <string name="vod_network">Apenas em redes sem franquia (geralmente Wi-Fi)</string>
+    <string name="vod_subs">Legendas externas</string>
+    <string name="vod_none">Sem legendas externas</string>
+    <string name="vod_available">%1$s livres</string>
+    <string name="vod_no_space">Espaço insuficiente</string>
+    <string name="vod_allowed">Baixe apenas vídeos com autorização para uso offline.</string>
+    <string name="vod_status">Abra Downloads na Biblioteca para pausar, retomar ou cancelar.</string>
+    <string name="vod_unmetered">Aguardando rede sem franquia ou uma vaga na fila</string>
+    <string name="vod_disallowed">Para assistir offline, escolha uma fonte com arquivo direto compatível.</string>
+    <string name="vod_sub_hint">Uma faixa, se disponível. As faixas do vídeo são mantidas.</string>
+    <string name="vod_http_block">HTTP bloqueado nas configurações de reprodução.</string>
+    <string name="vod_http_once">Permitir HTTP sem criptografia só para este download</string>
 </resources>

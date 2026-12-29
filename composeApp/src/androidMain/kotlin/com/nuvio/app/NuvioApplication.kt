@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import coil3.ImageLoader
+import coil3.memory.MemoryCache
+import kotlinx.coroutines.Dispatchers
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
@@ -52,8 +54,12 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {
+        val lowRam = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
         return ImageLoader.Builder(context)
-            .crossfade(true)
+            // Avoid parallel bitmap spikes on large shelves and leave room for the decoder.
+            .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(if (lowRam) 1 else 3))
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, if (lowRam) 0.12 else 0.20).build() }
+            .crossfade(if (lowRam) 0 else 120)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .components {

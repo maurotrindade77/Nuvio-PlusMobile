@@ -29,7 +29,7 @@ class DownloadsTransferWorkerTest {
         val context = RuntimeEnvironment.getApplication()
         val scheduler = DownloadsPlatformDownloader.scheduler(context)
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("complete video"))
+            server.enqueue(videoResponse())
             val id = UUID.randomUUID().toString()
             val item = downloadItem(server.url("/video").toString(), id).copy(fileName = "$id.mkv")
             val transfer = scheduler.store.begin(item)
@@ -49,8 +49,8 @@ class DownloadsTransferWorkerTest {
 
             val completed = assertNotNull(scheduler.store.get(item.fileName)).item
             assertEquals(DownloadStatus.Completed, completed.status)
-            assertEquals("complete video", File(scheduler.directory, item.fileName).readText())
-            assertEquals(14L, completed.downloadedBytes)
+            kotlin.test.assertContentEquals(testClip(), File(scheduler.directory, item.fileName).readBytes())
+            assertEquals(testClip().size.toLong(), completed.downloadedBytes)
             assertEquals("Bearer test", server.takeRequest().getHeader("Authorization"))
             assertEquals(if (AppFeaturePolicy.downloadForegroundServiceEnabled) 1 else 0, promotions.size)
             promotions.singleOrNull()?.let { info ->

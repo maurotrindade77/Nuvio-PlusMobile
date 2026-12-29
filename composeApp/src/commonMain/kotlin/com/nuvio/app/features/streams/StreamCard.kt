@@ -26,6 +26,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.streams_download_file
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -192,6 +200,15 @@ internal fun StreamCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        val download = LocalDownloadAction.current
+        if (download != null && enabled && onLongClick != null && stream.canDownloadVideo()) {
+            IconButton(onClick = { download(stream) }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.Download, stringResource(Res.string.streams_download_file),
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            // The surrounding card remains the playback touch target.
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
         }
     }
 }

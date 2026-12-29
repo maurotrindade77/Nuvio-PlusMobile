@@ -11,7 +11,7 @@ for line in ElementTree.parse(report).findtext("system-out", "").splitlines():
     if line.startswith("HOME_PAIR "):
         name, *values = line.removeprefix("HOME_PAIR ").strip().split(",")
         data.append([name, *map(int, values)])
-expected = {(case, i, v) for case in ("single", "split", "slow", "busy") for i in range(3) for v in (23, 24)}
+expected = {(case, i, v) for case in ("single", "split", "slow", "busy") for i in range(3) for v in (24, 25)}
 assert len(data) == len(expected) and {tuple(row[:3]) for row in data} == expected
 with (Path(os.environ["RUNNER_TEMP"]) / "home-comparison.csv").open("w", newline="") as output:
     writer = csv.writer(output)
@@ -22,7 +22,7 @@ with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
     print("| Scenario | Beta | First row (ms) | Initial load (ms) | Initial rows | All rows (ms) | Requests | First from B (ms) |", file=summary)
     print("|---|---|---|---|---|---|---|---|", file=summary)
     for name in ("single", "split", "slow", "busy"):
-        for version in (23, 24):
+        for version in (24, 25):
             rows = [row for row in data if row[0] == name and row[2] == version]
             metrics = [median(col) for col in list(zip(*rows))[3:]]
             assert metrics[2] == 4

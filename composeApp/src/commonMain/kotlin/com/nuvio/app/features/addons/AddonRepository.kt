@@ -131,7 +131,7 @@ object AddonRepository {
         val unique = rows.distinctBy(AddonRow::manifestUrl)
         val enabled = unique.filter { it.enabled }.mapTo(mutableSetOf()) { it.manifestUrl }
         _uiState.value.addons.filter { it.enabled && it.manifestUrl !in enabled }.forEach {
-            AddonAccess.revoke(it.manifestUrl)
+            revokeAccess(it.manifestUrl)
             activeRefreshJobs.cancel(it.manifestUrl)
         }
         val inFlight = _uiState.value.addons.filter { it.isRefreshing }.mapTo(mutableSetOf()) { it.manifestUrl }
@@ -235,7 +235,7 @@ object AddonRepository {
 
     fun removeAddon(manifestUrl: String): Unit = synchronized(stateLock) {
         if (!canEdit() || _uiState.value.addons.none { it.manifestUrl == manifestUrl }) return
-        AddonAccess.revoke(manifestUrl)
+        revokeAccess(manifestUrl)
         activeRefreshJobs.cancel(manifestUrl)
         _uiState.update { state ->
             state.copy(addons = state.addons.filterNot { it.manifestUrl == manifestUrl })
@@ -263,7 +263,7 @@ object AddonRepository {
         val existing = _uiState.value.addons.firstOrNull { it.manifestUrl == manifestUrl } ?: return
         if (existing.enabled == enabled) return
         if (!enabled) {
-            AddonAccess.revoke(manifestUrl)
+            revokeAccess(manifestUrl)
             activeRefreshJobs.cancel(manifestUrl)
         }
         _uiState.update { state ->
@@ -401,6 +401,17 @@ object AddonRepository {
             addons.associate { it.manifestUrl to it.enabled },
         )
     }
+
+    private fun revokeAccess(manifest: String) {
+        AddonAccess.revoke(manifest)
+        val profile = storageProfile()
+        val downloads = com.nuvio.app.features.downloads.DownloadsRepository
+        if (downloads.uiState.value.items.any { it.status == com.nuvio.app.features.downloads.DownloadStatus.Downloading }) {
+            scope.launch(Dispatchers.Main.immediate) { downloads.pauseFromAddon(manifest, profile) }
+        }
+    }
+
+    internal fun storageProfile(): Int = resolveEffectiveProfileId(ProfileRepository.activeProfileId)
 
     private fun resolveEffectiveProfileId(profileId: Int): Int {
         val active = ProfileRepository.state.value.activeProfile

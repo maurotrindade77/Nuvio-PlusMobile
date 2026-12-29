@@ -94,6 +94,20 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         }
     }
 
+    // A hint, never a forced display-mode change. Reapply after rotation.
+    private var hintedSurface: Surface? = null
+    private var hintedRate = 0f
+    protected fun hintVideoRate(rate: Float) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val surface = bound?.takeIf { it === desired && it.isValid } ?: return
+        if (hintedSurface === surface && hintedRate == rate) return
+        runCatching {
+            surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            hintedSurface = surface
+            hintedRate = rate
+        }
+    }
+
     private fun attach(surface: Surface) {
         if (released.get()) return
         desired = surface
@@ -129,6 +143,7 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     private fun detachSurface() {
         if (bound == null) return
+        hintedSurface = null
         bound = null
         ready.value = Output(closed = released.get())
         runCatching {

@@ -18,6 +18,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.nuvio.app.core.network.AppDns
+import com.nuvio.app.features.addons.AddonStorage
+import java.util.Locale
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -36,6 +38,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 
 internal class AndroidDownloadScheduler(val context: Context) {
+    init { AddonStorage.initialize(context.applicationContext) }
+    private val backoff = DownloadBackoff(context)
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
     val directory = File(context.filesDir, "downloads")
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -54,7 +58,9 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } else {
                 val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
                     .setInputData(workDataOf(FILE_NAME to item.fileName, GENERATION to transfer.generation))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(
+                        if (item.unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
+                    ).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
                 val operation = WorkManager.getInstance(context).enqueueUniqueWork(
@@ -79,7 +85,9 @@ internal class AndroidDownloadScheduler(val context: Context) {
     internal fun buildJob(transfer: AndroidDownloadTransfer): JobInfo =
         JobInfo.Builder(transfer.jobId, ComponentName(context, DownloadsTransferJobService::class.java))
             .setUserInitiated(true)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetworkType(
+                if (transfer.item.unmeteredOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY,
+            )
             .setPersisted(true)
             .setEstimatedNetworkBytes(transfer.item.totalBytes ?: JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), 0L)
             .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
@@ -140,21 +148,35 @@ internal class AndroidDownloadScheduler(val context: Context) {
         transfer: AndroidDownloadTransfer,
         network: Network? = null,
         onProgress: (AndroidDownloadTransfer) -> Unit,
+    ): Boolean = withContext(Dispatchers.IO) {
+        // Queue transfers across JobScheduler and WorkManager. A stalled transfer
+        // never holds this slot during OS backoff, or after a pause/cancellation.
+        transferSlot.withLock { executeOne(transfer, network, onProgress) }
+    }
+
+    private suspend fun executeOne(
+        transfer: AndroidDownloadTransfer,
+        network: Network?,
+        onProgress: (AndroidDownloadTransfer) -> Unit,
     ): Boolean = lock(transfer.item.fileName).withLock {
         val fileName = transfer.item.fileName
         if (!isActive(transfer)) return@withLock false
         val destination = File(directory, fileName)
+        val base = downloadHttpClient.newBuilder().addNetworkInterceptor(backoff).build()
         val client = if (network != null) {
-            downloadHttpClient.newBuilder()
+            base.newBuilder()
                 .socketFactory(network.socketFactory)
                 .apply {
                     if (!AppDns.activeCloudflare) dns { network.getAllByName(it).toList() }
                 }
                 .connectionPool(ConnectionPool())
                 .build()
-        } else downloadHttpClient
+        } else base
         try {
-            DownloadSubtitles.prepare(transfer.item, destination.toURI().toString())
+            fun checkAccess() {
+                if (!isActive(transfer) || !transfer.item.allowsDownload()) throw DownloadRevoked()
+            }
+            checkAccess()
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
             var lastProgressAt = 0L
@@ -163,6 +185,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 directory = directory,
                 validator = transfer.validator,
                 client = client,
+                checkAccess = ::checkAccess,
                 onHeaders = { total, validator ->
                     updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
                 },
@@ -177,12 +200,20 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 },
             )
             currentCoroutineContext().ensureActive()
+            checkAccess()
+            if (!hasOfflineVideo(partial)) throw InvalidOfflineVideo()
+            currentCoroutineContext().ensureActive()
+            DownloadSubtitles.prepare(transfer.item, destination.toURI().toString()) { manifest ->
+                isActive(transfer) && transfer.item.allowsDownload(manifest)
+            }
+            currentCoroutineContext().ensureActive()
+            checkAccess()
             updateActive(transfer) { current ->
                 if (partial != destination && !partial.renameTo(destination)) {
                     throw IOException("Could not finalize the downloaded file")
                 }
                 val bytes = destination.length()
-                current.copy(item = current.item.copy(
+                current.copy(item = current.item.withoutCredentials().copy(
                     status = DownloadStatus.Completed,
                     localFileUri = destination.toURI().toString(),
                     downloadedBytes = bytes,
@@ -196,6 +227,11 @@ internal class AndroidDownloadScheduler(val context: Context) {
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
+            if (error is InvalidOfflineVideo) {
+                File(directory, "$fileName.part").delete()
+                if (destination.isFile) destination.delete()
+            }
+            if (error is DownloadDeferred) return@withLock true
             val retry = shouldRetryAndroidDownload(error, transfer.retryCount)
             if (retry) updateActive(transfer) { it.copy(retryCount = it.retryCount + 1) }
             else fail(transfer, error)
@@ -211,7 +247,18 @@ internal class AndroidDownloadScheduler(val context: Context) {
 
     fun fail(transfer: AndroidDownloadTransfer, error: Exception) {
         updateActive(transfer) {
-            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = error.message ?: "Download failed"))
+            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = safeFailure(error)))
+        }
+    }
+
+    private fun safeFailure(error: Exception): String {
+        val pt = Locale.getDefault().language == "pt"
+        return when (error) {
+            is InvalidOfflineVideo -> if (pt) "Vídeo inválido ou incompatível" else "Invalid or unsupported video"
+            is InsufficientStorage -> if (pt) "Espaço insuficiente" else "Insufficient storage"
+            is DownloadRevoked -> if (pt) "Fonte desativada" else "Source disabled"
+            is DownloadHttpException -> "HTTP ${error.statusCode}"
+            else -> if (pt) "Falha no download" else "Download failed"
         }
     }
 
@@ -232,6 +279,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
     private fun workName(transfer: AndroidDownloadTransfer) = "nuvio-download-${transfer.jobId}"
 
     companion object {
+        private val transferSlot = Mutex()
         const val FILE_NAME = "download_file_name"
         const val GENERATION = "download_generation"
         const val JOB_NAMESPACE = "nuvio-downloads"
@@ -240,6 +288,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
 
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {
+        is InvalidOfflineVideo, is InsufficientStorage, is DownloadRevoked -> false
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
         is IOException -> true
         else -> false

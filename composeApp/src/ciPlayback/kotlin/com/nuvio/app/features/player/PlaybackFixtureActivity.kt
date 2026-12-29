@@ -92,6 +92,9 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 return@setContent
             }
             if (scenario in listOf("avcLocal", "screenDirectLocal", "tierForcedLocal", "screenLocal", "screenRemote", "screenRedirect", "screenTorrent", "tierLocal", "tierRemote", "tierSaved", "tierRedirect", "tierTorrent", "tierEac3")) {
+                if (scenario == "screenLocal" && intent.getBooleanExtra("offlineTransfer", false)) {
+                    LaunchedEffect(Unit) { exerciseOfflineTransfer() }
+                }
                 Main10Fixture(requireNotNull(scenario))
                 return@setContent
             }
@@ -1057,6 +1060,30 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     onError = { if (it != null) failed = true },
                 )
             }
+        }
+    }
+
+    // Emulator-only exercise, fixed loopback media. No configurable URL or account.
+    private suspend fun exerciseOfflineTransfer() {
+        val repo = com.nuvio.app.features.downloads.DownloadsRepository
+        val key = "fixture-vod-comparison"
+        val result = repo.enqueueFromStream(
+            "movie", key, key, "movie", "Offline fixture", null, null, null, null, null, null, null,
+            com.nuvio.app.features.streams.StreamItem(url = "https://localhost:18443/offline.mp4",
+                name = "Offline fixture", addonName = "Local", addonId = "embedded"),
+            offlineLanguage = "",
+        )
+        report("offline start=$result")
+        var progress = -1L
+        repeat(100) {
+            delay(500L)
+            val item = repo.uiState.value.items.firstOrNull { it.videoId == key } ?: return
+            if (progress != item.downloadedBytes || item.status.name != "Downloading") {
+                progress = item.downloadedBytes
+                report("offline state=${item.status} bytes=$progress")
+            }
+            if (item.status == com.nuvio.app.features.downloads.DownloadStatus.Completed ||
+                item.status == com.nuvio.app.features.downloads.DownloadStatus.Failed) return
         }
     }
 

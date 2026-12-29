@@ -42,6 +42,23 @@ class Handler(BaseHTTPRequestHandler):
         tls = isinstance(self.connection, ssl.SSLSocket)
         url = urlsplit(self.path)
         name = url.path.lstrip("/")
+        if tls and name == "offline.mp4":
+            counts["offline"] += 1
+            clip = fixture / "vod.mp4"
+            size = clip.stat().st_size
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            try:
+                # Extend a short local fixture across the opening of the player.
+                with clip.open("rb") as src:
+                    while chunk := src.read(max(1, size // 80)):
+                        self.wfile.write(chunk)
+                        time.sleep(.25)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         if name == "continuous.ts":
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t")

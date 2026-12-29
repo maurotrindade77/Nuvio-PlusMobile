@@ -132,3 +132,54 @@ for (package, cold), attempts in samples.items():
     with output.open("a") as report:
         print(f"::notice title=HLS 2.6s checkpoint::{package} forceStop={cold} n={len(valid)} failures={attempts.count(None)} {metrics} ms raw={attempts}", file=report)
     adb("shell", "am", "force-stop", package)
+
+# Isolated A/B window on the same emulator, fixture and 247 s start point.
+# Keep the extra transfer separate from the unloaded pair and long-run evidence.
+def compare_main10():
+    clip = fixture / "main10.mkv"
+    digest = sha256()
+    with clip.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    sha = digest.hexdigest()
+    output = fixture.parent / "paired-vod-samples.txt"
+    for app in (baseline, candidate):
+        dest = f"/data/user/0/{app}/files/downloads"
+        if app == candidate:
+            uid = int(adb("shell", "stat", "-c", "%u", f"/data/user/0/{app}"))
+            adb("shell", "mkdir", "-p", dest)
+            subprocess.run(["adb", "push", str(clip), dest + "/main10.mkv"], check=True, timeout=180)
+            adb("shell", f"chown -R {uid}:{uid} {dest} && restorecon -R {dest}")
+        assert adb("shell", "sha256sum", dest + "/main10.mkv").decode().split()[0] == sha
+        adb("shell", "am", "force-stop", app)
+    for app, transfer in ((baseline, False), (candidate, False), (candidate, True)):
+        try:
+            adb("logcat", "-c")
+            adb("shell", "am", "start", "-W", "-n", app + "/com.nuvio.app.launcher.AppIconDefault")
+            time.sleep(2)
+            adb("shell", "am", "start", "-W", "-n", app + component, "--es", "scenario",
+                "screenLocal", "--ez", "offlineTransfer", str(transfer).lower())
+            end = time.monotonic() + 86
+            while True:
+                lines = [line for line in media["events"]() if line.startswith(
+                    ("sample screenLocal ", "origin screenLocal ", "linked screenLocal ",
+                     "codec screenLocal ", "offline ", "FAIL screenLocal"))]
+                positions = [int(m[1]) for line in lines if (m := re.search(r"position=(\d+)", line))]
+                completed = any(line == "offline state=Completed bytes=" + str((fixture / "vod.mp4").stat().st_size)
+                                for line in lines)
+                reached = max(positions, default=0) >= 277000
+                if reached and (not transfer or completed):
+                    break
+                if time.monotonic() >= end or any(line.startswith("FAIL") for line in lines):
+                    break
+                time.sleep(1)
+            with output.open("a") as out:
+                print(f"app={app} transfer={transfer} media={sha} start=247000 reached={reached} completed={completed}", file=out)
+                print(*lines, sep="\n", file=out)
+            if not reached or transfer and not completed:
+                print(f"::warning title=Offline comparison::Incomplete sample for {app}, transfer={transfer}")
+        finally:
+            adb("shell", "am", "force-stop", app)
+
+
+compare_main10()

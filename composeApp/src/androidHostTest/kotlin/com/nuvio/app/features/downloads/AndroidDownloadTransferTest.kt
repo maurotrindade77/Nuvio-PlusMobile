@@ -139,9 +139,17 @@ internal fun downloadItem(url: String = "https://example.com/video.mkv", id: Str
     streamTitle = "Test video",
     providerName = "Test",
     sourceUrl = url,
+    httpConsent = true,
     sourceHeaders = mapOf("Authorization" to "Bearer test"),
     fileName = "video.mkv",
     status = DownloadStatus.Downloading,
     createdAtEpochMs = 1L,
     updatedAtEpochMs = 1L,
 )
+
+// Silent, synthetic 64x36 H.264 test pattern with MP4 and Matroska containers.
+internal fun testClip(ext: String = "mp4") = checkNotNull(
+    AndroidDownloadTransferTest::class.java.getResourceAsStream("/vod/test.$ext"),
+).use { it.readBytes() }
+
+internal fun videoResponse() = MockResponse().setBody(okio.Buffer().write(testClip()))

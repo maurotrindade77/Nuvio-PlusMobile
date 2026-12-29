@@ -42,7 +42,7 @@ class DownloadSubtitlesTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun backgroundDownloadSavesAddonAndStreamSubtitlesBeforeVideo(): Unit = runBlocking {
+    fun backgroundDownloadSavesAddonAndStreamSubtitlesAfterVideo(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val paths = Collections.synchronizedList(mutableListOf<String>())
         val playerSubtitles = SubtitleRepository.addonSubtitles.value
@@ -61,7 +61,7 @@ class DownloadSubtitlesTest {
                     "/french" -> if (request.getHeader("Authorization") == "Bearer subtitle") {
                         MockResponse().setBody("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nBonjour\n")
                     } else MockResponse().setResponseCode(401)
-                    "/video" -> MockResponse().setBody("complete video")
+                    "/video" -> videoResponse()
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -90,7 +90,7 @@ class DownloadSubtitlesTest {
         val tracks = DownloadSubtitles.localSubtitles(uri)
         assertEquals(DownloadStatus.Completed, restored.status)
         assertEquals(setOf("en", "fr"), tracks.map { it.language }.toSet())
-        assertEquals("/video", paths.last())
+        assertEquals("/video", paths.first())
         assertEquals(1, paths.count { it == "/english" })
         assertEquals(1, paths.count { it == "/french" })
         assertTrue(tracks.single { it.language == "en" }.name.orEmpty().contains("OpenSubtitles"))
@@ -117,7 +117,7 @@ class DownloadSubtitlesTest {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                     "/valid.srt" -> MockResponse().setBody(srt)
                     "/invalid.srt" -> MockResponse().setBody("<html>Access denied</html>")
-                    "/video" -> MockResponse().setBody("video")
+                    "/video" -> videoResponse()
                     else -> MockResponse().setResponseCode(503)
                 }
             }

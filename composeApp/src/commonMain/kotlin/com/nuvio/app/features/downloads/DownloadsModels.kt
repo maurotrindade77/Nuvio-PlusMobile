@@ -4,6 +4,7 @@ import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.vod_queued
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_enqueue_missing_url
 import nuvio.composeapp.generated.resources.downloads_enqueue_replaced
@@ -51,7 +52,19 @@ data class DownloadItem(
     val errorMessage: String? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
+    val unmeteredOnly: Boolean = false,
+    val httpConsent: Boolean = false,
+    // Null keeps prior downloads compatible. An empty language disables external captions.
+    val offlineLanguage: String? = null,
+    val addonProfile: Int? = null,
+    val replacesId: String? = null,
 ) {
+    internal fun withoutCredentials() = copy(
+        sourceUrl = "", httpConsent = false, sourceHeaders = emptyMap(), sourceResponseHeaders = emptyMap(),
+        sourceSubtitles = emptyList(), subtitleRequests = emptyList(),
+        providerAddonId = providerAddonId?.takeUnless { it.startsWith("addon:") },
+    )
+
     val isEpisode: Boolean
         get() = seasonNumber != null && episodeNumber != null
 
@@ -90,11 +103,13 @@ data class DownloadsUiState(
 enum class DownloadEnqueueResult {
     Started,
     Replaced,
+    AlreadyQueued,
     MissingUrl,
     UnsupportedFormat;
 
     fun toastMessage(): String = runBlocking {
         when (this@DownloadEnqueueResult) {
+            AlreadyQueued -> getString(Res.string.vod_queued)
             Started -> getString(Res.string.downloads_enqueue_started)
             Replaced -> getString(Res.string.downloads_enqueue_replaced)
             MissingUrl -> getString(Res.string.downloads_enqueue_missing_url)

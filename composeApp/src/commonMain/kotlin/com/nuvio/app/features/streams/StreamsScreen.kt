@@ -232,178 +232,170 @@ fun StreamsScreen(
 
     if (showLoadingScreen) return
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        val isTabletLayout = maxWidth >= 768.dp
-
-        if (isTabletLayout) {
-            TabletStreamsLayout(
-                isEpisode = isEpisode,
-                title = title,
-                logo = logo,
-                poster = poster,
-                background = background,
-                episodeThumbnail = episodeThumbnail,
-                seasonNumber = seasonNumber,
-                episodeNumber = episodeNumber,
-                episodeTitle = episodeTitle,
-                uiState = uiState,
-                debridEnabled = debridSettings.canResolvePlayableLinks,
-                appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
-                resumePositionMs = effectiveResumePositionMs,
-                resumeProgressFraction = effectiveResumeProgressFraction,
-                onStreamSelected = { stream, positionMs, progressFraction ->
-                    onStreamSelected(stream, positionMs, progressFraction)
-                },
-                onStreamLongPress = { stream -> streamActionsTarget = stream },
-                onRefresh = reloadStreams,
-            )
-        } else {
-            MobileStreamsLayout(
-                isEpisode = isEpisode,
-                backgroundMode = streamDisplaySettings.backgroundMode,
-                title = title,
-                logo = logo,
-                heroArtwork = heroArtwork,
-                seasonNumber = seasonNumber,
-                episodeNumber = episodeNumber,
-                episodeTitle = episodeTitle,
-                blurEpisodeThumbnail = blurEpisodeThumbnail,
-                uiState = uiState,
-                debridEnabled = debridSettings.canResolvePlayableLinks,
-                appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
-                resumePositionMs = effectiveResumePositionMs,
-                resumeProgressFraction = effectiveResumeProgressFraction,
-                onStreamSelected = { stream, positionMs, progressFraction ->
-                    onStreamSelected(stream, positionMs, progressFraction)
-                },
-                onStreamLongPress = { stream -> streamActionsTarget = stream },
-                onRefresh = reloadStreams,
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(LocalVerticalBarPadding.current)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .padding(start = 12.dp, top = if (useNativeNavigation) 52.dp else 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            NuvioBackButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(40.dp),
-                containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
-                contentColor = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-
-
-        StreamActionsSheet(
-            stream = streamActionsTarget,
-            externalPlayerEnabled = playerSettings.externalPlayerEnabled,
-            onDismiss = { streamActionsTarget = null },
-            onCopyLink = { stream ->
-                val directUrl = stream.playableDirectUrl ?: stream.externalOpenUrl
-                if (!directUrl.isNullOrBlank()) {
-                    clipboardManager.setText(AnnotatedString(directUrl))
-                    NuvioToastController.show(streamLinkCopiedText)
-                } else if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
-                    downloadScope.launch {
-                        val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
-                            stream = stream,
-                            season = seasonNumber,
-                            episode = episodeNumber,
-                        )
-                        when (resolved) {
-                            is DirectDebridPlayableResult.Success -> {
-                                val resolvedUrl = resolved.stream.playableDirectUrl
-                                if (!resolvedUrl.isNullOrBlank()) {
-                                    clipboardManager.setText(AnnotatedString(resolvedUrl))
-                                    NuvioToastController.show(streamLinkCopiedText)
-                                } else {
-                                    NuvioToastController.show(noDirectStreamLinkText)
-                                }
-                            }
-                            else -> {
-                                val message = resolved.toastMessage()
-                                if (message != null) {
-                                    NuvioToastController.show(message)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    NuvioToastController.show(noDirectStreamLinkText)
-                }
-            },
-            onDownload = { stream ->
-                if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
-                    downloadScope.launch {
-                        val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
-                            stream = stream,
-                            season = seasonNumber,
-                            episode = episodeNumber,
-                        )
-                        when (resolved) {
-                            is DirectDebridPlayableResult.Success -> {
-                                val result = DownloadsRepository.enqueueFromStream(
-                                    contentType = type,
-                                    videoId = videoId,
-                                    parentMetaId = parentMetaId,
-                                    parentMetaType = parentMetaType,
-                                    title = title,
-                                    logo = logo,
-                                    poster = poster,
-                                    background = background,
-                                    seasonNumber = seasonNumber,
-                                    episodeNumber = episodeNumber,
-                                    episodeTitle = episodeTitle,
-                                    episodeThumbnail = episodeThumbnail,
-                                    stream = resolved.stream,
-                                )
-                                NuvioToastController.show(result.toastMessage())
-                            }
-                            else -> {
-                                val message = resolved.toastMessage()
-                                if (message != null) {
-                                    NuvioToastController.show(message)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val result = DownloadsRepository.enqueueFromStream(
-                        contentType = type,
-                        videoId = videoId,
-                        parentMetaId = parentMetaId,
-                        parentMetaType = parentMetaType,
-                        title = title,
-                        logo = logo,
-                        poster = poster,
-                        background = background,
-                        seasonNumber = seasonNumber,
-                        episodeNumber = episodeNumber,
-                        episodeTitle = episodeTitle,
-                        episodeThumbnail = episodeThumbnail,
-                        stream = stream,
-                    )
-                    NuvioToastController.show(result.toastMessage())
-                }
-            },
-            onOpen = { stream, openExternally ->
-                onStreamActionOpen(
-                    stream,
-                    openExternally,
-                    effectiveResumePositionMs,
-                    effectiveResumeProgressFraction,
-                )
-            },
+    var pending by remember(videoId) { mutableStateOf<StreamItem?>(null) }
+    val unsupported = stringResource(Res.string.vod_disallowed)
+    val vod = type.lowercase() !in setOf("tv", "channel", "live", "iptv", "radio")
+    fun enqueue(stream: StreamItem, unmetered: Boolean, language: String?, replace: Boolean, consent: Boolean = false) {
+        val result = DownloadsRepository.enqueueFromStream(
+            contentType = type, videoId = videoId, parentMetaId = parentMetaId, parentMetaType = parentMetaType,
+            title = title, logo = logo, poster = poster, background = background,
+            seasonNumber = seasonNumber, episodeNumber = episodeNumber,
+            episodeTitle = episodeTitle, episodeThumbnail = episodeThumbnail, stream = stream,
+            unmeteredOnly = unmetered, offlineLanguage = language, replace = replace, httpConsent = consent,
         )
+        NuvioToastController.show(result.toastMessage())
+    }
+    fun offer(stream: StreamItem) {
+        when {
+            com.nuvio.app.isIos -> enqueue(stream, false, null, true)
+            !vod || !stream.canDownloadVideo() -> NuvioToastController.show(unsupported)
+            else -> pending = stream
+        }
+    }
+    val requestDownload: (StreamItem) -> Unit = { stream ->
+        if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
+            downloadScope.launch {
+                when (val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
+                    stream = stream, season = seasonNumber, episode = episodeNumber,
+                )) {
+                    is DirectDebridPlayableResult.Success -> offer(resolved.stream)
+                    else -> resolved.toastMessage()?.let { NuvioToastController.show(it) }
+                }
+            }
+        } else offer(stream)
+    }
+    pending?.let { stream ->
+        OfflineDownloadDialog(
+            stream, title, parentMetaId, seasonNumber, episodeNumber, dismiss = { pending = null },
+        ) { unmetered, language, replace, consent ->
+            pending = null
+            enqueue(stream, unmetered, language, replace, consent)
+        }
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDownloadAction provides requestDownload.takeIf { vod && !com.nuvio.app.isIos },
+    ) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            val isTabletLayout = maxWidth >= 768.dp
+
+            if (isTabletLayout) {
+                TabletStreamsLayout(
+                    isEpisode = isEpisode,
+                    title = title,
+                    logo = logo,
+                    poster = poster,
+                    background = background,
+                    episodeThumbnail = episodeThumbnail,
+                    seasonNumber = seasonNumber,
+                    episodeNumber = episodeNumber,
+                    episodeTitle = episodeTitle,
+                    uiState = uiState,
+                    debridEnabled = debridSettings.canResolvePlayableLinks,
+                    appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
+                    resumePositionMs = effectiveResumePositionMs,
+                    resumeProgressFraction = effectiveResumeProgressFraction,
+                    onStreamSelected = { stream, positionMs, progressFraction ->
+                        onStreamSelected(stream, positionMs, progressFraction)
+                    },
+                    onStreamLongPress = { stream -> streamActionsTarget = stream },
+                    onRefresh = reloadStreams,
+                )
+            } else {
+                MobileStreamsLayout(
+                    isEpisode = isEpisode,
+                    backgroundMode = streamDisplaySettings.backgroundMode,
+                    title = title,
+                    logo = logo,
+                    heroArtwork = heroArtwork,
+                    seasonNumber = seasonNumber,
+                    episodeNumber = episodeNumber,
+                    episodeTitle = episodeTitle,
+                    blurEpisodeThumbnail = blurEpisodeThumbnail,
+                    uiState = uiState,
+                    debridEnabled = debridSettings.canResolvePlayableLinks,
+                    appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
+                    resumePositionMs = effectiveResumePositionMs,
+                    resumeProgressFraction = effectiveResumeProgressFraction,
+                    onStreamSelected = { stream, positionMs, progressFraction ->
+                        onStreamSelected(stream, positionMs, progressFraction)
+                    },
+                    onStreamLongPress = { stream -> streamActionsTarget = stream },
+                    onRefresh = reloadStreams,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(LocalVerticalBarPadding.current)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(start = 12.dp, top = if (useNativeNavigation) 52.dp else 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NuvioBackButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(40.dp),
+                    containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+
+
+            StreamActionsSheet(
+                stream = streamActionsTarget,
+                externalPlayerEnabled = playerSettings.externalPlayerEnabled,
+                onDismiss = { streamActionsTarget = null },
+                onCopyLink = { stream ->
+                    val directUrl = stream.playableDirectUrl ?: stream.externalOpenUrl
+                    if (!directUrl.isNullOrBlank()) {
+                        clipboardManager.setText(AnnotatedString(directUrl))
+                        NuvioToastController.show(streamLinkCopiedText)
+                    } else if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
+                        downloadScope.launch {
+                            val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
+                                stream = stream,
+                                season = seasonNumber,
+                                episode = episodeNumber,
+                            )
+                            when (resolved) {
+                                is DirectDebridPlayableResult.Success -> {
+                                    val resolvedUrl = resolved.stream.playableDirectUrl
+                                    if (!resolvedUrl.isNullOrBlank()) {
+                                        clipboardManager.setText(AnnotatedString(resolvedUrl))
+                                        NuvioToastController.show(streamLinkCopiedText)
+                                    } else {
+                                        NuvioToastController.show(noDirectStreamLinkText)
+                                    }
+                                }
+                                else -> {
+                                    val message = resolved.toastMessage()
+                                    if (message != null) {
+                                        NuvioToastController.show(message)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        NuvioToastController.show(noDirectStreamLinkText)
+                    }
+                },
+                onDownload = requestDownload,
+                onOpen = { stream, openExternally ->
+                    onStreamActionOpen(
+                        stream,
+                        openExternally,
+                        effectiveResumePositionMs,
+                        effectiveResumeProgressFraction,
+                    )
+                },
+            )
+        }
     }
 }
 

@@ -124,6 +124,10 @@ object DownloadsRepository {
         episodeTitle: String?,
         episodeThumbnail: String?,
         stream: StreamItem,
+        unmeteredOnly: Boolean = false,
+        httpConsent: Boolean = false,
+        offlineLanguage: String? = null,
+        replace: Boolean = false,
     ): DownloadEnqueueResult {
         ensureLoaded()
 
@@ -143,16 +147,12 @@ object DownloadsRepository {
             episodeNumber = episodeNumber,
         )
 
-        var replacedExisting = false
         val currentItems = _uiState.value.items.toMutableList()
-        val existing = currentItems.firstOrNull { it.logicalContentKey == logicalKey }
-        if (existing != null) {
-            replacedExisting = true
-            activeHandles.remove(existing.id)?.cancel()
-            DownloadsPlatformDownloader.removeFile(playableLocalFileUri(existing) ?: existing.localFileUri)
-            DownloadsPlatformDownloader.removePartialFile(existing.fileName)
-            currentItems.removeAll { it.id == existing.id }
+        val matches = currentItems.filter { it.logicalContentKey == logicalKey }
+        if (matches.any { it.status != DownloadStatus.Completed } || (!replace && matches.isNotEmpty())) {
+            return DownloadEnqueueResult.AlreadyQueued
         }
+        val existing = matches.firstOrNull()
 
         val downloadId = nextDownloadId(now)
         val fileName = buildFileName(
@@ -186,12 +186,17 @@ object DownloadsRepository {
             sourceUrl = sourceUrl,
             sourceHeaders = sanitizeRequestHeaders(stream.behaviorHints.proxyHeaders?.request),
             sourceResponseHeaders = sanitizeResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
-            subtitleRequests = addonSubtitleRequests(
+            unmeteredOnly = unmeteredOnly,
+            httpConsent = httpConsent,
+            offlineLanguage = offlineLanguage,
+            replacesId = existing?.id,
+            addonProfile = com.nuvio.app.features.addons.AddonRepository.storageProfile(),
+            subtitleRequests = if (offlineLanguage == "") emptyList() else addonSubtitleRequests(
                 type = contentType,
                 videoId = videoId,
                 extras = SubtitleRequestExtras.from(stream.behaviorHints, sourceUrl),
             ),
-            sourceSubtitles = stream.externalSubtitles,
+            sourceSubtitles = if (offlineLanguage == "") emptyList() else stream.externalSubtitles,
             localFileUri = null,
             fileName = fileName,
             status = DownloadStatus.Downloading,
@@ -207,7 +212,7 @@ object DownloadsRepository {
         persist()
         startDownload(item)
 
-        return if (replacedExisting) {
+        return if (existing != null) {
             DownloadEnqueueResult.Replaced
         } else {
             DownloadEnqueueResult.Started
@@ -227,6 +232,14 @@ object DownloadsRepository {
                 errorMessage = null,
             )
         }
+    }
+
+    internal fun pauseFromAddon(manifest: String, profile: Int) {
+        if (!hasLoaded) return
+        _uiState.value.items.filter {
+            it.addonProfile == profile && it.status == DownloadStatus.Downloading &&
+                (it.providerAddonId?.endsWith(":$manifest") == true || it.subtitleRequests.any { req -> req.sourceManifest == manifest })
+        }.forEach { pauseDownload(it.id) }
     }
 
     fun pauseActiveDownloads() {
@@ -311,6 +324,7 @@ object DownloadsRepository {
             }
 
         _uiState.value = DownloadsUiState(normalized)
+        normalized.filter { it.isPlayable && it.replacesId != null }.forEach(::finishReplacement)
         notifyLiveStatusPlatform()
         if (shouldPersistNormalized) {
             persist()
@@ -325,7 +339,9 @@ object DownloadsRepository {
         val handle = DownloadsPlatformDownloader.start(
             request = request,
             onProgress = { downloadedBytes, totalBytes ->
-                mutateItem(item.id) { current ->
+                // Android already persists transfer progress in its background store.
+                // Avoid encoding the entire profile or notifying Android twice per tick.
+                mutateItem(item.id, progressOnly = !com.nuvio.app.isIos) { current ->
                     if (current.status != DownloadStatus.Downloading) {
                         current
                     } else {
@@ -342,7 +358,7 @@ object DownloadsRepository {
                 activeHandles.remove(item.id)
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(
+                    current.withoutCredentials().copy(
                         status = DownloadStatus.Completed,
                         localFileUri = localFileUri,
                         downloadedBytes = if (totalBytes != null && totalBytes > 0L) {
@@ -355,6 +371,7 @@ object DownloadsRepository {
                         updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                     )
                 }
+                _uiState.value.items.firstOrNull { it.id == item.id && it.isPlayable }?.let(::finishReplacement)
             },
             onFailure = { message ->
                 activeHandles.remove(item.id)
@@ -382,7 +399,16 @@ object DownloadsRepository {
         activeHandles[item.id] = handle
     }
 
-    private fun mutateItem(downloadId: String, transform: (DownloadItem) -> DownloadItem) {
+    // Keep the old file playable through failure, cancellation and process recreation.
+    private fun finishReplacement(completed: DownloadItem) {
+        val old = _uiState.value.items.firstOrNull {
+            it.id == completed.replacesId && it.isPlayable && it.logicalContentKey == completed.logicalContentKey
+        } ?: return
+        if (old.id != completed.id && old.fileName != completed.fileName &&
+            playableLocalFileUri(completed) != null) cancelDownload(old.id)
+    }
+
+    private fun mutateItem(downloadId: String, progressOnly: Boolean = false, transform: (DownloadItem) -> DownloadItem) {
         var changed = false
         val updated = _uiState.value.items.map { item ->
             if (item.id == downloadId) {
@@ -393,7 +419,9 @@ object DownloadsRepository {
             }
         }
 
-        if (changed) {
+        if (changed && progressOnly) {
+            _uiState.value = DownloadsUiState(updated)
+        } else if (changed) {
             publish(updated)
             persist()
         }
@@ -516,7 +544,7 @@ private fun sanitizeResponseHeaders(headers: Map<String, String>?): Map<String, 
         }
         .toMap()
 
-private fun buildLogicalKey(
+internal fun buildLogicalKey(
     parentMetaId: String,
     seasonNumber: Int?,
     episodeNumber: Int?,
@@ -577,11 +605,8 @@ private fun String.fileExtensionFromUrl(): String {
     }
 }
 
-private fun String.isSupportedDownloadUrl(): Boolean {
-    val normalized = trim().lowercase()
-    if (normalized.startsWith("magnet:")) return false
-    if (normalized.endsWith(".m3u8") || normalized.contains(".m3u8?")) return false
-    if (normalized.endsWith(".mpd") || normalized.contains(".mpd?")) return false
-    if (normalized.endsWith(".torrent") || normalized.contains(".torrent?")) return false
-    return normalized.startsWith("http://") || normalized.startsWith("https://")
+internal fun String.isSupportedDownloadUrl(): Boolean {
+    val path = trim().substringBefore('?').substringBefore('#').lowercase()
+    if (!path.startsWith("http://") && !path.startsWith("https://")) return false
+    return path.substringAfterLast('.', "") !in setOf("m3u", "m3u8", "mpd", "torrent", "ism", "isml")
 }

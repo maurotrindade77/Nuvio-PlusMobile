@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 
+import com.nuvio.app.features.downloads.PlaybackPriority
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -160,16 +161,17 @@ actual fun PlatformPlayerSurface(
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState.value
     }
-    val playerSourceKey = listOf(
-        sourceUrl,
-        sourceAudioUrl.orEmpty(),
-        sanitizePlaybackHeaders(sourceHeaders),
-        sanitizePlaybackResponseHeaders(sourceResponseHeaders),
-        normalizeStreamType(streamType).orEmpty(),
-        useYoutubeChunkedPlayback,
-        initialPositionRequestKey.orEmpty(),
-    )
+    val playerSourceKey = remember(sourceUrl, sourceAudioUrl, sourceHeaders, sourceResponseHeaders,
+        streamType, useYoutubeChunkedPlayback, initialPositionRequestKey) {
+        listOf(sourceUrl, sourceAudioUrl.orEmpty(), sanitizePlaybackHeaders(sourceHeaders),
+            sanitizePlaybackResponseHeaders(sourceResponseHeaders), normalizeStreamType(streamType).orEmpty(),
+            useYoutubeChunkedPlayback, initialPositionRequestKey.orEmpty())
+    }
     val probe = LocalPlaybackProbe.current
+    DisposableEffect(Unit) {
+        PlaybackPriority.attach()
+        onDispose { PlaybackPriority.detach() }
+    }
     val requestedEngine = when {
         useYoutubeChunkedPlayback || sourceUrl.startsWith("rtsp:", true) -> AndroidPlaybackEngine.ExoPlayer
         sourceUrl.substringBefore(':').lowercase() in nativeMediaSchemes -> AndroidPlaybackEngine.Libmpv
@@ -1630,12 +1632,22 @@ private fun ExoPlayerSurface(
                 liveTrace.event(LiveTraceEvent.AudioUnderrun, detail = elapsedSinceLastFeedMs.coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
             }
 
+            private fun observeHevc(format: Format?) {
+                val report = hevc.playing(format) ?: return
+                playbackDiagnostics.trace.hevc(report)
+                // Prepare packaged assets only. Hardware keeps the first attempt and
+                // no network or second decoder is started by this optimization.
+                if (report.profile == 2 && report.compatible == 0 && !MpvAssets.ready) {
+                    coroutineScope.launch(Dispatchers.IO) { runCatching { MpvAssets.ensure(context) } }
+                }
+            }
+
             override fun onVideoInputFormatChanged(
                 eventTime: AnalyticsListener.EventTime,
                 format: Format,
                 decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
             ) {
-                if (currentSession()) hevc.playing(format)?.let(playbackDiagnostics.trace::hevc)
+                if (currentSession()) observeHevc(format)
             }
 
             override fun onVideoDecoderInitialized(
@@ -1647,7 +1659,7 @@ private fun ExoPlayerSurface(
                 if (!currentSession()) return
                 val format = exoPlayer.videoFormat
                 hevc.initialized = decoderName
-                hevc.playing(format)?.let(playbackDiagnostics.trace::hevc)
+                observeHevc(format)
                 val name = decoderName.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,96}")) } ?: "vídeo"
                 playbackDiagnostics.trace.detail(PlaybackTraceEvent.DECODER,
                     "$name • ${format?.sampleMimeType} • ${format?.width}×${format?.height}")
@@ -2303,18 +2315,21 @@ private fun LibmpvPlayerSurface(
 
     DisposableEffect(playerViewRef, nowPlayingController) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
-            coroutineScope.launch(Dispatchers.Main.immediate) {
-                val snapshot = view.snapshot()
-                latestOnSnapshot.value(snapshot)
-                nowPlayingController?.syncPlayback(snapshot)
-                if (updateKeepScreenOn) {
-                    view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-                }
-            }
-        }
         val errorLog = MpvErrorLog()
         val observing = AtomicBoolean(true)
+        // A burst of cache, track and seek notifications needs only the newest
+        // state. Keep a trailing read when an event arrives during a native poll.
+        val requests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val snapshots = coroutineScope.launch(Dispatchers.Main.immediate) {
+            for (request in requests) {
+                val snapshot = view.snapshot()
+                if (!observing.get() || view !== playerViewRef) break
+                latestOnSnapshot.value(snapshot)
+                nowPlayingController?.syncPlayback(snapshot)
+                view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
+            }
+        }
+        fun dispatchSnapshot() { requests.trySend(Unit) }
         val observer = object : MPV.EventObserver {
             override fun eventProperty(property: String) {
                 if (!observing.get()) return
@@ -2324,7 +2339,7 @@ private fun LibmpvPlayerSurface(
                 if (!observing.get()) return
                 if (property == "sid") view.updateStyledSubtitle()
                 if (property == "cache-buffering-state") {
-                    dispatchSnapshot(updateKeepScreenOn = true)
+                    dispatchSnapshot()
                 }
             }
             override fun eventProperty(property: String, value: Boolean) {
@@ -2349,7 +2364,7 @@ private fun LibmpvPlayerSurface(
                     "pause" -> if (value && view.hasLoadedFile()) playbackDiagnostics.trace.record(PlaybackTraceEvent.PAUSE)
                 }
                 if (property == "eof-reached" || property == "pause" || property == "paused-for-cache" || property == "seeking") {
-                    dispatchSnapshot(updateKeepScreenOn = true)
+                    dispatchSnapshot()
                 }
             }
             override fun eventProperty(property: String, value: String) {
@@ -2361,11 +2376,6 @@ private fun LibmpvPlayerSurface(
                 if (property == "demuxer-cache-duration" && !view.hasLoadedFile() && value.isFinite()) {
                     view.startupCacheSeconds = value
                 }
-                if (property == "time-pos" && value > 0.0 && !mpvPaused.get()) {
-                    playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES, (value * 1000).toLong())
-                }
-                // time-pos can arrive every frame. The periodic snapshot below already reads the
-                // clock, tracks and cache. Avoid queuing synchronous JNI reads for every frame.
                 if (property == "duration" || property == "speed") {
                     dispatchSnapshot()
                 }
@@ -2506,6 +2516,8 @@ private fun LibmpvPlayerSurface(
         view.mpv.addLogObserver(logObserver)
         onDispose {
             observing.set(false)
+            requests.close()
+            snapshots.cancel()
             view.mpv.removeObserver(observer)
             view.mpv.removeLogObserver(logObserver)
         }
@@ -2614,6 +2626,8 @@ private fun LibmpvPlayerSurface(
                 // The native observer can miss the initial cue when sid and codec change together.
                 if (view.subtitleStyle.usesStyledOverlay) view.updateStyledSubtitle()
                 val snapshot = view.snapshot(measureTerminal)
+                if (snapshot.isPlaying && snapshot.positionMs > 0L)
+                    playbackDiagnostics.trace.record(PlaybackTraceEvent.POSITION_ADVANCES, snapshot.positionMs)
                 if (snapshot.isPlaying && snapshot.audioPtsMs != null && snapshot.audioPtsMs > 0)
                     playbackDiagnostics.trace.record(PlaybackTraceEvent.AUDIO_ADVANCES, snapshot.positionMs)
                 withContext(Dispatchers.Main.immediate) {
@@ -2621,8 +2635,12 @@ private fun LibmpvPlayerSurface(
                     nowPlayingController?.syncPlayback(snapshot)
                     view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
                 }
-                delay(if (measureTerminal && snapshot.durationMs > 0 &&
-                    snapshot.durationMs - snapshot.positionMs in 0..3500L) 50L else 250L)
+                delay(when {
+                    measureTerminal && snapshot.durationMs > 0 && snapshot.durationMs - snapshot.positionMs in 0..3500L -> 50L
+                    snapshot.isOpening -> 125L
+                    !snapshot.isPlaying && !snapshot.isLoading && mpvPaused.get() -> 750L
+                    else -> 250L
+                })
             }
         }
     }
@@ -2699,7 +2717,7 @@ private fun LibmpvPlayerSurface(
                     layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                     keepScreenOn = false
                     runCatching {
-                        Utils.copyAssets(viewContext)
+                        MpvAssets.ensure(viewContext)
                         initialize(viewContext.filesDir.path, viewContext.cacheDir.path)
                     }.onFailure { error ->
                         Log.e(TAG, "Failed to initialize libmpv", error)
@@ -2731,6 +2749,17 @@ private tailrec fun Context.findActivity(): Activity? =
         is ContextWrapper -> baseContext.findActivity()
         else -> null
     }
+
+private object MpvAssets {
+    @Volatile var ready = false
+        private set
+
+    @Synchronized fun ensure(context: Context) {
+        if (ready) return
+        Utils.copyAssets(context.applicationContext)
+        ready = true
+    }
+}
 
 private class NuvioLibmpvView(
     context: Context,
@@ -2840,8 +2869,10 @@ private class NuvioLibmpvView(
         mpv.setOptionString("ytdl", "no").logIfMpvError("ytdl")
         mpv.setOptionString("tls-verify", "yes")
         mpv.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
-        mpv.setOptionString("demuxer-max-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-bytes")
-        mpv.setOptionString("demuxer-max-back-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-back-bytes")
+        val lowMemory = context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+        val ahead = if (lowMemory) 32 * 1024 * 1024 else libmpvCacheBytes()
+        mpv.setOptionString("demuxer-max-bytes", ahead.toString()).logIfMpvError("demuxer-max-bytes")
+        mpv.setOptionString("demuxer-max-back-bytes", (ahead / 4).toString()).logIfMpvError("demuxer-max-back-bytes")
         // Room above 100% for the player's amplification (+10 dB is about 316%).
         mpv.setOptionString("volume-max", "$LIBMPV_MAX_VOLUME_PERCENT").logIfMpvError("volume-max")
         mpv.setOptionString("vd-lavc-film-grain", "cpu")
@@ -2865,8 +2896,6 @@ private class NuvioLibmpvView(
             "seeking" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "cache-buffering-state" to MPV.mpvFormat.MPV_FORMAT_INT64,
             "duration" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-            "time-pos" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-            "demuxer-cache-time" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
             "speed" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
             "track-list" to MPV.mpvFormat.MPV_FORMAT_NODE,
             "sid" to MPV.mpvFormat.MPV_FORMAT_INT64,
@@ -2918,6 +2947,7 @@ private class NuvioLibmpvView(
         formatFailure = false
         startupIdle = false
         startupCacheSeconds = 0.0
+        nextRateCheck = 0L
         startupAttempt.incrementAndGet()
         // libavformat has no per-hop consent callback in the bundled mpv bindings.
         // Restrict both AVIO and nested playlist loads, even in Always mode.
@@ -3047,6 +3077,8 @@ private class NuvioLibmpvView(
         }
     }
 
+    private var nextRateCheck = 0L
+
     private fun readSnapshotNow(): PlayerPlaybackSnapshot {
         lastNativePoll = SystemClock.elapsedRealtime()
         val paused = mpv.getPropertyBoolean("pause") ?: true
@@ -3074,6 +3106,12 @@ private class NuvioLibmpvView(
                 "surface=${hasReadySurface()} requested=$requestedPause seeking=$seeking selected=${latestSubtitleTracks.any { it.isSelected }} audio=$audioPtsSec video=${mpv.getPropertyDouble("video-pts")}")
         }
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
+        if (fileLoaded && !paused && !seeking && lastNativePoll >= nextRateCheck) {
+            val fps = mpv.getPropertyDouble("container-fps")
+            val speed = mpv.getPropertyDouble("speed") ?: 1.0
+            hintVideoRate(playbackFrameRate(fps, speed))
+            nextRateCheck = lastNativePoll + if (fps == null) 1_000L else 5_000L
+        }
         val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
         val isLoading = pausedForCache ||
             (!paused && !ended && (seeking || isCacheBuffering || (idle && durationMs <= 0L)))
@@ -3556,6 +3594,11 @@ private data class LibmpvTrack(
 )
 
 private const val LIBMPV_MAX_VOLUME_PERCENT = 400
+
+internal fun playbackFrameRate(fps: Double?, speed: Double): Float {
+    if (fps == null || fps !in 10.0..120.0 || speed !in 0.25..4.0) return 0f
+    return (fps * speed).takeIf { it in 10.0..120.0 }?.toFloat() ?: 0f
+}
 
 private fun libmpvCacheBytes(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) 64 * 1024 * 1024 else 32 * 1024 * 1024

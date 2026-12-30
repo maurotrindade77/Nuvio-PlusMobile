@@ -2628,10 +2628,10 @@
     <string name="player_error_drm_terminal">Não foi possível validar os direitos de reprodução da mídia.</string>
     <string name="player_error_media_resource">Não foi possível carregar um recurso da mídia.</string>
     <string name="stream_filter_no_matches">Nenhuma fonte corresponde a estes filtros.</string>
-    <string name="playback_http_title">Compatibilidade HTTP da reprodução</string>
-    <string name="playback_http_scope">Controla transições de HTTPS para HTTP no ExoPlayer, no adaptador do libmpv e nas consultas de fontes. Players externos têm regras próprias.</string>
+    <string name="playback_http_title">HTTP na reprodução e nos downloads</string>
+    <string name="playback_http_scope">Controla o uso de HTTP nos downloads e a mudança de HTTPS para HTTP na reprodução e nas consultas de fontes. Players externos têm regras próprias.</string>
     <string name="playback_http_block">Bloquear</string>
-    <string name="playback_http_ask">Perguntar a cada reprodução</string>
+    <string name="playback_http_ask">Perguntar a cada vez</string>
     <string name="playback_http_always">Sempre permitir</string>
     <string name="playback_http_warning">O tráfego de mídia por HTTP fica sem criptografia. Pessoas na rede podem ver a mídia e os dados de acesso presentes no endereço de destino. O app continua validando as conexões HTTPS.</string>
     <string name="playback_http_once">Permitir nesta reprodução</string>
@@ -2854,5 +2854,9 @@
     <string name="vod_disallowed">Para assistir offline, escolha uma fonte com arquivo direto compatível.</string>
     <string name="vod_sub_hint">Uma faixa, se disponível. As faixas do vídeo são mantidas.</string>
     <string name="vod_http_block">HTTP bloqueado nas configurações de reprodução.</string>
+    <string name="vod_http_pending">Aguardando permissão para HTTP</string>
+    <string name="vod_wait_data">Aguardando dados da fonte</string>
+    <string name="vod_http_optional">Permitir redirecionamento para HTTP sem criptografia só neste download (opcional)</string>
+    <string name="vod_http_notice">A opção “Sempre permitir” aceita HTTP sem criptografia neste download.</string>
     <string name="vod_http_once">Permitir HTTP sem criptografia só para este download</string>
 </resources>

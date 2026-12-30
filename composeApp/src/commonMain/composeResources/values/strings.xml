@@ -2684,7 +2684,7 @@
     <string name="player_error_media_resource">A media resource could not be loaded.</string>
     <string name="stream_filter_no_matches">No sources match these filters.</string>
     <string name="playback_http_title">Playback HTTP compatibility</string>
-    <string name="playback_http_scope">Applies to Media3 and requests for playback sources.</string>
+    <string name="playback_http_scope">Controls HTTP for downloads and HTTPS to HTTP redirects in playback and source requests. External players have their own settings.</string>
     <string name="playback_http_block">Block</string>
     <string name="playback_http_ask">Ask each time</string>
     <string name="playback_http_always">Always allow</string>
@@ -2878,5 +2878,9 @@
     <string name="vod_disallowed">Offline video requires a direct file from a compatible source.</string>
     <string name="vod_sub_hint">One track if available. Embedded tracks are kept.</string>
     <string name="vod_http_block">HTTP is blocked in playback settings.</string>
+    <string name="vod_http_pending">Waiting for HTTP permission</string>
+    <string name="vod_wait_data">Waiting for source data</string>
+    <string name="vod_http_optional">Allow a redirect to unencrypted HTTP for this download only (optional)</string>
+    <string name="vod_http_notice">The “Always allow” setting permits unencrypted HTTP for this download.</string>
     <string name="vod_http_once">Allow unencrypted HTTP for this download only</string>
 </resources>

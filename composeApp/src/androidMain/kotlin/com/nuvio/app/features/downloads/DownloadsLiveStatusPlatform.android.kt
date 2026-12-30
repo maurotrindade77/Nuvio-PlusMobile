@@ -185,6 +185,9 @@ internal actual object DownloadsLiveStatusPlatform {
     }
 
     private fun buildSubtitle(item: DownloadItem): String {
+        if (item.status == DownloadStatus.Paused && item.stage == DownloadStage.HttpRedirect) {
+            return runBlocking { getString(Res.string.vod_http_pending) }
+        }
         val detail = item.displaySubtitle
         return when (item.status) {
             DownloadStatus.Downloading -> {

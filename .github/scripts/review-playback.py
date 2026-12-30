@@ -197,6 +197,8 @@ def offline_valid(pair, paired, queue):
         calls = "direct/missing/upgrade/target/denied=[1, 1, 1, 2, 2]"
         if "queue end=denied state=Failed bytes=1200000" not in queue:
             return False
+    if pair.candidate >= 28:
+        calls = "direct/missing/upgrade/target/denied/compat/full=[1, 1, 1, 3, 2, 1, 3]"
     match = re.fullmatch(
         r"expected bytes=([1-9]\d*) sha=([a-f0-9]{64}) GET " + re.escape(calls),
         expected[0],
@@ -204,6 +206,9 @@ def offline_valid(pair, paired, queue):
     if not match:
         return False
     size, sha = match.groups()
+    if pair.candidate >= 28 and (
+            f"queue end=compat state=Completed bytes={size}" not in queue or f"queue compat sha={sha}" not in queue):
+        return False
     return (
         f"offline state=Completed bytes={size}" in paired
         and "queue end=missing state=Failed bytes=0" in queue

@@ -114,7 +114,9 @@ fun DownloadsScreen(
     val onOpenActions: (DownloadItem) -> Unit = { actionsItemId = it.id }
     var redirectId by remember { mutableStateOf<String?>(null) }
     val onToggle: (DownloadItem) -> Unit = { item ->
-        if (item.stage == DownloadStage.HttpRedirect) redirectId = item.id else item.toggleTransfer()
+        if (item.stage == DownloadStage.HttpRedirect && PlaybackHttpPolicy.state.value.mode != PlaybackHttpMode.AlwaysAllow) {
+            redirectId = item.id
+        } else item.toggleTransfer()
     }
     uiState.items.firstOrNull { it.id == redirectId && it.stage == DownloadStage.HttpRedirect }?.let { item ->
         val policy by PlaybackHttpPolicy.state.collectAsStateWithLifecycle()

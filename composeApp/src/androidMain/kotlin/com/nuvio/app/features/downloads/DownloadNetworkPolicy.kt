@@ -12,14 +12,14 @@ import okhttp3.Response
 internal class DownloadRevoked : IOException("Source disabled")
 internal class DownloadDeferred(val receivedRedirect: Boolean = false) : IOException("Server requested a delay")
 
+internal fun DownloadItem.allowsHttpMedia(): Boolean = when (PlaybackHttpPolicy.state.value.mode) {
+    PlaybackHttpMode.Block -> false
+    PlaybackHttpMode.Ask -> httpConsent
+    PlaybackHttpMode.AlwaysAllow -> true
+}
+
 internal fun DownloadItem.allowsDownload(manifest: String? = null): Boolean {
-    if (sourceUrl.startsWith("http://", true)) {
-        when (PlaybackHttpPolicy.state.value.mode) {
-            PlaybackHttpMode.Block -> return false
-            PlaybackHttpMode.Ask -> if (!httpConsent) return false
-            PlaybackHttpMode.AlwaysAllow -> Unit
-        }
-    }
+    if (sourceUrl.startsWith("http://", true) && !allowsHttpMedia()) return false
     val profile = addonProfile ?: return true
     val provider = providerAddonId?.takeIf { it.startsWith("addon:") }
         ?.let { id -> id.indexOf(":http").takeIf { it >= 0 }?.let { id.substring(it + 1) } }

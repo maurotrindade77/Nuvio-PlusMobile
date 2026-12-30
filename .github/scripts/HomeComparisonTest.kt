@@ -38,7 +38,7 @@ class HomeComparisonTest {
 
     private suspend fun compare(baseline: Boolean, iteration: Int, scenario: String, size: Int, origins: Int) {
         HomeRepository.clear()
-        Beta26HomeRepository.clear()
+        Beta27HomeRepository.clear()
         HomeCatalogSettingsRepository.clearLocalState()
         val servers = List(origins) {
             MockWebServer().apply {
@@ -71,10 +71,10 @@ class HomeComparisonTest {
                 ManagedAddon(url, manifest)
             }
             HomeCatalogSettingsRepository.syncCatalogs(addons, definitions)
-            val state = if (baseline) Beta26HomeRepository.uiState else HomeRepository.uiState
+            val state = if (baseline) Beta27HomeRepository.uiState else HomeRepository.uiState
             val start = System.nanoTime()
             fun elapsed() = (System.nanoTime() - start) / 1_000_000L
-            if (baseline) Beta26HomeRepository.refresh(addons, definitions = definitions)
+            if (baseline) Beta27HomeRepository.refresh(addons, definitions = definitions)
             else HomeRepository.refresh(addons, definitions = definitions)
             var first = -1L
             val initial = withTimeout(30_000) {
@@ -83,7 +83,7 @@ class HomeComparisonTest {
             val initialMs = elapsed()
             assertEquals(4, initial.sections.size)
             definitions.drop(4).forEach {
-                if (baseline) Beta26HomeRepository.requestCatalog(it.key) else HomeRepository.requestCatalog(it.key)
+                if (baseline) Beta27HomeRepository.requestCatalog(it.key) else HomeRepository.requestCatalog(it.key)
             }
             val otherKeys = definitions.drop(8).map { it.key }
             var other = -1L
@@ -97,11 +97,11 @@ class HomeComparisonTest {
             val total = elapsed()
             assertEquals(definitions.map { it.key }, complete.sections.map { it.key })
             assertEquals(size, servers.sumOf { it.requestCount })
-            val version = if (baseline) 26 else 27
+            val version = if (baseline) 27 else 28
             println("HOME_PAIR $scenario,$iteration,$version,$first,$initialMs,${initial.sections.size},$total,$size,$other")
         } finally {
             HomeRepository.clear()
-            Beta26HomeRepository.clear()
+            Beta27HomeRepository.clear()
             servers.forEach { it.shutdown() }
         }
     }

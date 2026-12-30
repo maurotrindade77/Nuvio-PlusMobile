@@ -65,7 +65,7 @@ class DownloadRedirectTest {
         }
     }
 
-    @Test fun downgradeRequiresExplicitApprovalAndRespectsBlock(): Unit = runBlocking {
+    @Test fun downgradeHonorsSavedHttpChoiceAndItemConsent(): Unit = runBlocking {
         val saved = PlaybackHttpPolicy.state.value.mode
         try {
             MockWebServer().use { secure ->
@@ -81,7 +81,7 @@ class DownloadRedirectTest {
                                 original.copy(httpConsent = approve), temporary.newFolder(), null, client,
                                 onHeaders = { _, _ -> }, onProgress = { _, _ -> },
                             )
-                            if (mode != PlaybackHttpMode.Block && approve) {
+                            if (mode == PlaybackHttpMode.AlwaysAllow || (mode == PlaybackHttpMode.Ask && approve)) {
                                 clear.enqueue(videoResponse())
                                 assertContentEquals(testClip(), transfer().readBytes())
                                 assertEquals(count + 1, clear.requestCount)

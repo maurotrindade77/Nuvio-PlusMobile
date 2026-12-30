@@ -90,7 +90,7 @@ internal fun rememberNativeMediaSession(
                     }, incompatible = {
                         trace.detail(PlaybackTraceEvent.ERROR, "MPV • manifesto incompatível • use ExoPlayer")
                     }).also { bridge = it }
-                    return transport.register(target, fields, origin.takeIf { shared })
+                    return transport.register(target, fields, origin.takeIf { shared }, playbackRoot = shared)
                 }
                 val video = if (url.startsWith("content://")) {
                     check(context.hasPlaybackGrant(url))

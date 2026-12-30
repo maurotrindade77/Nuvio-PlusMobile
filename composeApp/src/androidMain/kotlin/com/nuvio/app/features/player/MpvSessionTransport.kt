@@ -28,7 +28,7 @@ internal class MpvSessionTransport(
 ) : Closeable {
     private data class Resource(
         val target: HttpUrl, val root: HttpUrl, val fields: Map<String, String>,
-        val parentSecure: Boolean, val extension: String, val rendition: Int? = null,
+        val parentSecure: Boolean, val extension: String, val playbackRoot: Boolean, val rendition: Int? = null,
     )
     @Volatile var unsupportedManifest = false
         private set
@@ -82,12 +82,14 @@ internal class MpvSessionTransport(
         }
     }
 
-    fun register(url: String, headers: Map<String, String>, origin: HttpUrl? = null): String {
+    fun register(
+        url: String, headers: Map<String, String>, origin: HttpUrl? = null, playbackRoot: Boolean = false,
+    ): String {
         scope.ensureCurrent()
         val target = url.toHttpUrl()
         val extension = if (requiresManifestReader(url)) ".m3u8" else ""
         return capability(Resource(target, origin ?: target, sanitizePlaybackHeaders(headers),
-            origin?.isHttps == true, extension), root = true)
+            origin?.isHttps == true, extension, playbackRoot && extension.isEmpty()), root = true)
     }
 
     private fun requestFor(item: Resource) = Request.Builder().url(item.target).apply {
@@ -106,7 +108,7 @@ internal class MpvSessionTransport(
         val manifest = ScopedManifest { value, ext, index ->
             val target = requireNotNull(base.resolve(value))
             require(target.username.isEmpty() && target.password.isEmpty())
-            capability(item.copy(target = target, extension = ".$ext", rendition = index,
+            capability(item.copy(target = target, extension = ".$ext", playbackRoot = false, rendition = index,
                 parentSecure = item.parentSecure || base.isHttps || item.target.isHttps))
         }
         return (if (dash) manifest.dash(text, base, item.rendition) else manifest.hls(text)).toByteArray()
@@ -131,6 +133,9 @@ internal class MpvSessionTransport(
             val range = ranges.singleOrNull()?.substringAfter(':')?.trim() ?: return
             if (!range.matches(Regex("bytes=[0-9]{1,19}-[0-9]{0,19}"))) return
             request.header("Range", range)
+            if (resource.playbackRoot && range == "bytes=0-") {
+                request.tag(PlaybackMediaRoot::class.java, PlaybackMediaRoot)
+            }
         }
         scope.ensureCurrent()
         fun execute(): okhttp3.Response {

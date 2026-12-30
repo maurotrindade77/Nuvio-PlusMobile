@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
@@ -43,6 +44,8 @@ import nuvio.composeapp.generated.resources.details_actions_menu_label
 import nuvio.composeapp.generated.resources.downloads_downloading_count
 import nuvio.composeapp.generated.resources.downloads_episodes
 import nuvio.composeapp.generated.resources.downloads_speed
+import nuvio.composeapp.generated.resources.vod_http_pending
+import nuvio.composeapp.generated.resources.vod_wait_data
 import nuvio.composeapp.generated.resources.vod_wait_connecting
 import nuvio.composeapp.generated.resources.vod_wait_queued
 import nuvio.composeapp.generated.resources.vod_wait_retry
@@ -56,6 +59,22 @@ import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+
+// Add-on names are external input. Keep links, query parameters and multiline
+// descriptions out of the main download list.
+internal fun DownloadItem.activeSubtitle(inShowPage: Boolean): String? {
+    val provider = providerName.trim().takeIf { name ->
+        name.length in 1..32 && name.any { it.isLetter() } &&
+            name.all { it.isLetterOrDigit() || it in " +-&()" }
+    }
+    if (inShowPage) return provider
+    if (provider == null) return episodeLabel()
+    return listOfNotNull(episodeCode(), provider, episodeTitle?.trim()?.takeIf { isEpisode && it.isNotEmpty() })
+        .joinToString(DownloadTextSeparator)
+}
+
+internal val DownloadItem.pendingHttpDecision: Boolean
+    get() = status == DownloadStatus.Paused && stage == DownloadStage.HttpRedirect
 
 @Composable
 internal fun ActiveDownloadRow(
@@ -72,11 +91,17 @@ internal fun ActiveDownloadRow(
             DownloadThumbnail(imageUrl = item.landscapeArtwork())
         },
         title = if (inShowPage) item.episodeDisplayTitle() else item.title,
-        subtitle = if (inShowPage) null else item.episodeLabel(),
-        onClick = onOpenActions,
+        subtitle = item.activeSubtitle(inShowPage),
+        onClick = if (item.pendingHttpDecision) onToggle else onOpenActions,
         onLongClick = onOpenActions,
         footer = {
-            if (item.status == DownloadStatus.Failed) {
+            if (item.pendingHttpDecision) {
+                StatusText(
+                    text = stringResource(Res.string.vod_http_pending),
+                    color = tokens.colors.textPrimary,
+                    maxLines = 2,
+                )
+            } else if (item.status == DownloadStatus.Failed) {
                 StatusText(
                     text = item.errorMessage ?: stringResource(Res.string.downloads_status_failed),
                     color = tokens.colors.danger,
@@ -236,7 +261,13 @@ private fun TransferButton(
 ) {
     val tokens = MaterialTheme.nuvio
     IconButton(onClick = onClick) {
-        if (item.status == DownloadStatus.Failed) {
+        if (item.pendingHttpDecision) {
+            Icon(
+                imageVector = Icons.Rounded.LockOpen,
+                contentDescription = stringResource(Res.string.vod_http_pending),
+                tint = tokens.colors.textPrimary,
+            )
+        } else if (item.status == DownloadStatus.Failed) {
             Icon(
                 imageVector = Icons.Rounded.Refresh,
                 contentDescription = stringResource(Res.string.action_retry),
@@ -330,6 +361,7 @@ internal fun DownloadItem.waitLabel() = when (stage) {
     DownloadStage.Connecting -> Res.string.vod_wait_connecting
     DownloadStage.ServerWait -> Res.string.vod_wait_server
     DownloadStage.Retry -> Res.string.vod_wait_retry
+    DownloadStage.HttpRedirect -> if (pendingHttpDecision) Res.string.vod_http_pending else null
     else -> null
 }
 
@@ -347,6 +379,10 @@ private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): St
     item.waitLabel()?.let {
         val label = stringResource(it)
         return if (item.downloadedBytes > 0L) "$label$DownloadTextSeparator${formatBytes(item.downloadedBytes)}" else label
+    }
+    if (speedBytesPerSecond == 0L) {
+        return listOf(stringResource(Res.string.vod_wait_data), formatBytes(item.downloadedBytes))
+            .joinToString(DownloadTextSeparator)
     }
     val percent = "${(item.progressFraction * 100f).toInt()}%"
     val speed = speedBytesPerSecond?.takeIf { it > 0L }

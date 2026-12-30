@@ -312,6 +312,9 @@ internal fun Request.adaptiveHeaders(origin: HttpUrl): Request {
     }.build()
 }
 
+// Local request metadata only. Never send this tag as an HTTP header.
+internal object PlaybackMediaRoot
+
 internal class MediaSourceOrigin(
     private val origin: HttpUrl,
     private val scopeHeaders: Boolean = true,
@@ -323,6 +326,8 @@ internal class MediaSourceOrigin(
         if (downgraded) request.authorizeDowngrade(MediaTransportFailure.InsecureResource)
         val safe = origin.sameMediaOrigin(request.url) || (!scopeHeaders && !downgraded)
         return chain.proceed(when {
+            scopeHeaders && !adaptive && request.url == origin && request.header("Range") == "bytes=0-" ->
+                request.newBuilder().tag(PlaybackMediaRoot::class.java, PlaybackMediaRoot).build()
             safe -> request
             adaptive -> request.adaptiveHeaders(origin)
             else -> request.publicHeadersOnly()
@@ -358,7 +363,21 @@ internal class MediaRedirects : Interceptor {
             val key = request.url.newBuilder().fragment(null).build()
             if (!visited.add(key)) throw MediaTransportException(MediaTransportFailure.RedirectLimit)
             request.tag(PlaybackHttpScope::class.java)?.ensureCurrent()
-            val response = chain.proceed(request)
+            var response = chain.proceed(request)
+            // An open-ended read from zero needs no seek. Some media endpoints reject
+            // that range but serve the same representation as a full GET. Keep the
+            // current stripped request and redirect budget. Removing Range bounds this to once.
+            if (response.code == 406 && response.header("Retry-After") == null &&
+                response.header("WWW-Authenticate") == null && response.header("Proxy-Authenticate") == null &&
+                request.tag(PlaybackMediaRoot::class.java) != null && chain.request().method == "GET" &&
+                request.headers("Range").singleOrNull() == "bytes=0-" &&
+                chain.request().headers.names().none { it.startsWith("If-", ignoreCase = true) }
+            ) {
+                response.close()
+                request.tag(PlaybackHttpScope::class.java)?.ensureCurrent()
+                request = request.newBuilder().removeHeader("Range").build()
+                response = chain.proceed(request)
+            }
             if (response.code !in redirectCodes) return response
             val location = response.header("Location") ?: return response
             response.close()

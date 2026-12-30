@@ -50,30 +50,44 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if (tls and name == "offline-target.mp4") or (not tls and name == "offline-denied.mp4"):
-            # Lose the first connection after 1.2 MB. A single conditional GET must either
-            # finish the redirected download byte-for-byte, or stop on an explicit denial.
+        if tls and name == "offline-compat.mp4":
             counts[name] += 1
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:18080/offline-full.mp4")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if ((tls and name == "offline-target.mp4") or
+                (not tls and name in ("offline-denied.mp4", "offline-full.mp4"))):
+            # Drop the first connection. Then explicitly deny, reject the range,
+            # or return the rest in two contiguous, independently checked slices.
+            counts[name] += 1
+            trial = counts[name]
             data = (fixture / "vod.mp4").read_bytes()
             cut, tag = 1_200_000, '"fixture-v1"'
-            if counts[name] == 1:
-                if "Range" in self.headers or len(data) <= cut:
+            if trial == 1 or (name == "offline-full.mp4" and trial == 3):
+                if "Range" in self.headers or "If-Range" in self.headers or len(data) <= cut * 2:
                     return self.send_error(400)
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(data)))
-                self.send_header("Connection", "close")
-                self.close_connection = True
-                data = data[:cut]
+                if trial == 1:
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
+                    data = data[:cut]
             else:
-                if (counts[name] != 2 or self.headers.get("Range") != f"bytes={cut}-"
+                start = cut * (trial - 1)
+                if (trial > 3 or self.headers.get("Range") != f"bytes={start}-"
                         or self.headers.get("If-Range") != tag):
                     return self.send_error(400)
                 if name == "offline-denied.mp4":
                     return self.send_error(403)
+                if name == "offline-full.mp4":
+                    return self.send_error(406)
+                end = cut * 2 if trial == 2 else len(data)
                 self.send_response(206)
-                self.send_header("Content-Range", f"bytes {cut}-{len(data) - 1}/{len(data)}")
-                self.send_header("Content-Length", str(len(data) - cut))
-                data = data[cut:]
+                self.send_header("Content-Range", f"bytes {start}-{end-1}/{len(data)}")
+                self.send_header("Content-Length", str(end - start))
+                data = data[start:end]
             self.send_header("ETag", tag)
             self.send_header("Content-Type", "video/mp4")
             self.end_headers()

@@ -39,14 +39,14 @@ internal fun OfflineDownloadDialog(
     var language by remember(stream) { mutableStateOf("") }
     val policy by PlaybackHttpPolicy.state.collectAsStateWithLifecycle()
     val http = stream.playableDirectUrl?.startsWith("http://", true) == true
-    var consent by remember(stream, policy) { mutableStateOf(false) }
-    val allowed = !http || policy.mode == PlaybackHttpMode.AlwaysAllow || (policy.mode == PlaybackHttpMode.Ask && consent)
     val existing by DownloadsRepository.uiState.collectAsStateWithLifecycle()
     val matches = existing.items.filter { it.logicalContentKey == buildLogicalKey(parentId, season, episode) }
     val pending = matches.firstOrNull { it.status != DownloadStatus.Completed }
+    var consent by remember(stream, policy, pending?.id) { mutableStateOf(false) }
+    val allowed = !http || policy.mode == PlaybackHttpMode.AlwaysAllow || (policy.mode == PlaybackHttpMode.Ask && consent)
     val differentSource = pending != null && !pending.usesSource(stream)
     val queued = pending?.takeIf { !differentSource || it.status == DownloadStatus.Downloading }
-    val needsConsent = queued?.stage == DownloadStage.HttpRedirect
+    val needsConsent = queued?.stage == DownloadStage.HttpRedirect && policy.mode != PlaybackHttpMode.AlwaysAllow
     val blockHttp = policy.mode == PlaybackHttpMode.Block
     val size = stream.behaviorHints.videoSize?.takeIf { it > 0 }
     val available by produceState<Long?>(null, stream) {
@@ -100,8 +100,10 @@ internal fun OfflineDownloadDialog(
                     }
                     if (http && policy.mode == PlaybackHttpMode.Block) {
                         Text(stringResource(Res.string.vod_http_block), color = MaterialTheme.colorScheme.error)
-                    } else if (http && policy.mode == PlaybackHttpMode.Ask) {
-                        HttpConsentRow(consent) { consent = !consent }
+                    } else if (policy.mode == PlaybackHttpMode.Ask) {
+                        HttpConsentRow(consent, redirect = !http) { consent = !consent }
+                    } else if (policy.mode == PlaybackHttpMode.AlwaysAllow) {
+                        Text(stringResource(Res.string.vod_http_notice), style = MaterialTheme.typography.bodySmall)
                     }
                     Text(stringResource(Res.string.vod_subs), style = MaterialTheme.typography.labelLarge)
                     var expanded by remember { mutableStateOf(false) }
@@ -145,11 +147,11 @@ internal fun OfflineDownloadDialog(
 }
 
 @Composable
-private fun HttpConsentRow(checked: Boolean, onToggle: () -> Unit) {
+private fun HttpConsentRow(checked: Boolean, redirect: Boolean = false, onToggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null)
         Spacer(Modifier.width(12.dp))
-        Text(stringResource(Res.string.vod_http_once))
+        Text(stringResource(if (redirect) Res.string.vod_http_optional else Res.string.vod_http_once))
     }
 }

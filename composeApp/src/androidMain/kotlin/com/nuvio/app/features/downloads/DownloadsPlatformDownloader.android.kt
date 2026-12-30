@@ -60,7 +60,12 @@ internal actual object DownloadsPlatformDownloader {
                             onProgress(item.downloadedBytes, item.totalBytes, item.stage)
                             onFailure(item.errorMessage ?: "Download failed", item.stage)
                         }
-                        DownloadStatus.Paused -> onPaused()
+                        DownloadStatus.Paused -> {
+                            if (item.stage == DownloadStage.HttpRedirect) {
+                                onProgress(item.downloadedBytes, item.totalBytes, item.stage)
+                            }
+                            onPaused()
+                        }
                     }
                     item.status == DownloadStatus.Downloading
                 }.collect()

@@ -1102,13 +1102,14 @@ class PlaybackFixtureActivity : ComponentActivity() {
 
     // An invalid response must release the slot before a different movie can use it.
     private suspend fun exerciseRedirectQueue() {
-        for (path in listOf("missing", "denied", "upgrade")) {
+        for (path in listOf("missing", "denied", "compat", "upgrade")) {
             val key = "fixture-offline-$path"
+            val base = if (path == "compat") "https://localhost:18443" else "http://127.0.0.1:18080"
             val result = DownloadsRepository.enqueueFromStream(
                 "movie", key, key, "movie", "Local fixture", null, null, null, null, null, null, null,
-                StreamItem(url = "http://127.0.0.1:18080/offline-$path.mp4",
+                StreamItem(url = "$base/offline-$path.mp4",
                     name = "Offline fixture", addonName = "Local", addonId = "embedded"),
-                httpConsent = true, offlineLanguage = "",
+                httpConsent = path != "compat", offlineLanguage = "",
             )
             report("queue start=$path result=$result")
             val item = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
@@ -1124,11 +1125,32 @@ class PlaybackFixtureActivity : ComponentActivity() {
                     item.downloadedBytes != 1_200_000L || "403" !in item.errorMessage.orEmpty())) {
                 return report("FAIL queue lost partial or unexpected denial")
             }
+            if (path == "compat") {
+                val uri = DownloadsRepository.playableLocalFileUri(item)
+                if (item.status != DownloadStatus.Completed || uri == null || !uri.startsWith("file:")) {
+                    return report("FAIL queue compatibility")
+                }
+                val digest = offlineDigest(java.io.File(java.net.URI(uri)))
+                report("queue compat sha=$digest")
+            }
             if (path == "upgrade" && item.status != DownloadStatus.Completed) {
                 return report("FAIL queue upgrade")
             }
         }
         report("PASS queue")
+    }
+
+    private suspend fun offlineDigest(file: java.io.File) = withContext(Dispatchers.IO) {
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+        }
+        hash.digest().joinToString("") { "%02x".format(it) }
     }
 
     // The host has stopped the process and removed both reverse ports. Reopen the persisted item.
@@ -1143,18 +1165,7 @@ class PlaybackFixtureActivity : ComponentActivity() {
                 ?: return@LaunchedEffect report("FAIL saved not playable")
             if (!uri.startsWith("file:")) return@LaunchedEffect report("FAIL saved not local")
             val file = java.io.File(java.net.URI(uri))
-            val digest = withContext(Dispatchers.IO) {
-                val hash = java.security.MessageDigest.getInstance("SHA-256")
-                file.inputStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        hash.update(buffer, 0, n)
-                    }
-                }
-                hash.digest().joinToString("") { "%02x".format(it) }
-            }
+            val digest = offlineDigest(file)
             report("saved bytes=${file.length()} sha=$digest")
             source = androidx.core.content.FileProvider.getUriForFile(
                 this@PlaybackFixtureActivity, "$packageName.fileprovider", file,

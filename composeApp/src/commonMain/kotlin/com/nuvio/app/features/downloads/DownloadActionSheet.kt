@@ -31,6 +31,7 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.nuvioTypeScale
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.vod_http_redirect_title
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.action_resume
@@ -92,7 +93,7 @@ internal fun DownloadActionSheet(
                 )
                 DownloadStatus.Paused -> NuvioBottomSheetActionRow(
                     icon = Icons.Rounded.Download,
-                    title = stringResource(Res.string.action_resume),
+                    title = stringResource(if (item.pendingHttpDecision) Res.string.vod_http_redirect_title else Res.string.action_resume),
                     onClick = { dismissAfter(onToggleTransfer) },
                 )
                 DownloadStatus.Failed -> NuvioBottomSheetActionRow(

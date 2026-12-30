@@ -1,8 +1,6 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.network.withAppDns
-import com.nuvio.app.features.player.PlaybackHttpMode
-import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.player.sameMediaOrigin
 import java.io.File
 import java.io.FileOutputStream
@@ -33,10 +31,10 @@ internal class DownloadRedirectException(val reason: Reason) : IOException(reaso
     enum class Reason { Invalid, LoopOrLimit, Insecure }
 }
 
-// The media player has its own session policy. A background download may
-// switch to cleartext only with a decision for this specific transfer.
+// Read the current policy again before connecting and while transferring.
+// AlwaysAllow is a preference, never copy it into per-item consent.
 private fun DownloadItem.checkRedirectAccess() {
-    if (!httpConsent || PlaybackHttpPolicy.state.value.mode == PlaybackHttpMode.Block) {
+    if (!allowsHttpMedia()) {
         throw DownloadRedirectException(DownloadRedirectException.Reason.Insecure)
     }
 }
@@ -46,6 +44,9 @@ private val controlledHeaders = setOf(
     "range", "if-range", "accept-encoding",
 )
 private const val MAX_REDIRECTS = 8
+// Limit amplification by endpoints returning tiny ranges to an open-ended GET.
+private const val MIN_NONFINAL_BYTES = 64L * 1024
+private const val MAX_SEGMENTS = 4096
 
 // RFC 9110 §8.8.2.2: a last-modified date alone is not a strong validator.
 private fun Response.resumeValidator(): String? {
@@ -69,17 +70,25 @@ internal suspend fun transferAndroidDownload(
     checkAccess: () -> Unit = {},
     quickReconnect: Boolean = false,
     onReconnect: (Long, Long?) -> Unit = { _, _ -> },
+    onFullRetry: () -> Unit = {},
     onHeaders: (totalBytes: Long?, validator: String?) -> Unit,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): File = coroutineScope {
     val activeCall = AtomicReference<Call?>()
     val transfer = async(Dispatchers.IO) {
+        var replacement: File? = null
+        var retryingFull = false
         try {
             require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
             check(directory.isDirectory || directory.mkdirs()) { "Cannot create downloads directory" }
             val partial = File(directory, "${item.fileName}.part")
-            var offset = partial.takeIf(File::isFile)?.length() ?: 0L
+            // With no stored validator a 206 would only force another full GET.
+            var offset = if (validator != null) partial.length() else 0L
             var restarted = false
+            var segments = 0
+            val staging = File(directory, "${item.fileName}.part.new")
+            // An interrupted full response is never a candidate for range resumption.
+            if (staging.exists() && !staging.delete()) throw IOException("Cannot clear temporary file")
             var reconnectAvailable = quickReconnect
             var resumeToken = validator
             var expectedTotal = item.totalBytes
@@ -130,8 +139,17 @@ internal suspend fun transferAndroidDownload(
                         target = next
                         return@use
                     }
-                    if (response.code == 416 && offset > 0L && !restarted) {
-                        // Retry this final URL without a range, without re-requesting the resolver.
+                    // Some sources serve the whole file but reject a conditional range.
+                    // Never retry a plain 406 or a response specifying a server wait.
+                    if (offset > 0L && !restarted && (response.code == 406 || response.code == 416) &&
+                        response.header("Retry-After") == null && response.header("WWW-Authenticate") == null &&
+                        response.header("Proxy-Authenticate") == null
+                    ) {
+                        retryingFull = response.code == 406
+                        if (retryingFull) {
+                            reconnectAvailable = false
+                            onFullRetry()
+                        }
                         visited.remove(key)
                         offset = 0L
                         restarted = true
@@ -142,23 +160,33 @@ internal suspend fun transferAndroidDownload(
                     if ((response.code != 200 && response.code != 206) ||
                         type.startsWith("text/") || type.contains("json") || type.contains("mpegurl") ||
                         type.contains("dash+xml") || type == "application/xml"
-                    ) throw InvalidOfflineVideo()
-                    val range = response.header("Content-Range")?.let(::parseDownloadContentRange)
+                    ) throw InvalidDownloadRange()
+                    val range = response.headers("Content-Range").singleOrNull()?.let(::parseDownloadContentRange)
                     val resumed = response.code == 206
+                    if (response.headers("Content-Encoding").any { !it.equals("identity", true) } ||
+                        (!resumed && response.header("Content-Range") != null) || (retryingFull && resumed)
+                    ) throw InvalidDownloadRange()
                     if (resumed && (range == null || range.first != offset)) {
                         throw IOException("Server returned an invalid download range")
                     }
                     val startingBytes = if (resumed) offset else 0L
                     val body = response.body
                     val contentLength = body.contentLength().takeIf { it >= 0L }
-                    if (contentLength == 0L) throw InvalidOfflineVideo()
+                    if (contentLength == 0L) throw InvalidDownloadRange()
                     val totalBytes = if (resumed) range?.total else contentLength
-                    if (resumed && (totalBytes == null || range == null ||
-                            range.last != totalBytes - 1L ||
-                            (contentLength != null && contentLength != totalBytes - startingBytes))) {
-                        throw InvalidOfflineVideo()
-                    }
                     val responseValidator = response.resumeValidator()
+                    // The server may supply less than the entire remaining representation.
+                    // Validate both the advertised slice and its actual bytes before advancing.
+                    val endExclusive = if (resumed) {
+                        segments++
+                        if (range == null || totalBytes == null) throw InvalidDownloadRange()
+                        val length = range.last - range.first + 1L
+                        if (contentLength != null && contentLength != length) throw InvalidDownloadRange()
+                        if (range.last + 1L < totalBytes && (responseValidator == null || length < MIN_NONFINAL_BYTES)) {
+                            throw InvalidDownloadRange()
+                        }
+                        range.last + 1L
+                    } else totalBytes
                     if (resumed && offset > 0L) {
                         if (resumeToken == null || responseValidator == null) {
                             // A matching byte range cannot establish that the prefix is still valid.
@@ -168,22 +196,29 @@ internal suspend fun transferAndroidDownload(
                             restarted = true
                             return@use
                         }
-                        if (responseValidator != resumeToken ||
-                            (expectedTotal != null && expectedTotal != totalBytes)
-                        ) throw InvalidOfflineVideo()
+                        if (responseValidator != resumeToken) throw InvalidDownloadRange()
                     }
-                    if (startingBytes == 0L && partial.length() > 0L) {
+                    // Reject a length conflict before truncating a known representation.
+                    val sameVersion = resumeToken != null && resumeToken == responseValidator
+                    if (sameVersion && expectedTotal != null && totalBytes != null && totalBytes != expectedTotal) {
+                        throw InvalidDownloadRange()
+                    }
+                    val outputFile = if (retryingFull) staging.also { replacement = it } else partial
+                    val reclaimable = if (startingBytes == 0L) outputFile.length() else 0L
+                    requireSpace(totalBytes?.minus(startingBytes)?.minus(reclaimable))
+                    if (reclaimable > 0L) {
                         // The old prefix cannot be used when starting at byte zero.
                         // Truncate it before storing a validator for the new representation.
-                        FileOutputStream(partial, false).use { it.fd.sync() }
+                        FileOutputStream(outputFile, false).use { it.fd.sync() }
                     }
-                    requireSpace(totalBytes?.minus(startingBytes))
-                    onHeaders(totalBytes, responseValidator)
+                    // Until a 406 replacement is complete the original prefix and its validator
+                    // must remain usable after a crash, pause or another failed response.
+                    if (!retryingFull && (!resumed || segments == 1 || responseValidator != resumeToken ||
+                            totalBytes != expectedTotal)) onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
-                    onProgress(downloaded, totalBytes)
                     var readError: IOException? = null
                     val input = body.byteStream()
-                    FileOutputStream(partial, startingBytes > 0L).use { file ->
+                    FileOutputStream(outputFile, startingBytes > 0L).use { file ->
                         file.buffered(128 * 1024).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var nextCheck = startingBytes
@@ -203,18 +238,18 @@ internal suspend fun transferAndroidDownload(
                                     requireSpace(totalBytes?.minus(downloaded))
                                     nextCheck = downloaded + 4L * 1024 * 1024
                                 }
+                                if (endExclusive != null && size > endExclusive - downloaded) throw InvalidOfflineVideo()
                                 output.write(buffer, 0, size)
                                 if (downloaded == startingBytes) output.flush()
                                 downloaded += size
                                 onProgress(downloaded, totalBytes)
                             }
                             output.flush()
-                            file.fd.sync()
+                            if (downloaded != endExclusive || endExclusive == totalBytes) file.fd.sync()
                         }
                     }
                     ensureActive()
-                    if (totalBytes != null && downloaded > totalBytes) throw InvalidOfflineVideo()
-                    if (readError != null || (totalBytes != null && downloaded < totalBytes)) {
+                    if (readError != null || (endExclusive != null && downloaded < endExclusive)) {
                         // Only retry an interrupted body, once, at the already resolved URL.
                         // Never replay a denial, a disk error, or private headers lost on redirect.
                         if (!reconnectAvailable) {
@@ -229,6 +264,28 @@ internal suspend fun transferAndroidDownload(
                         return@use
                     }
                     if (downloaded == 0L) throw InvalidOfflineVideo()
+                    if (totalBytes != null && downloaded < totalBytes) {
+                        // Yield to the existing bounded OS retry without discarding valid slices.
+                        if (segments >= MAX_SEGMENTS) throw IOException("Range request budget reached")
+                        offset = downloaded
+                        resumeToken = responseValidator
+                        expectedTotal = totalBytes
+                        visited.remove(key)
+                        return@use
+                    }
+                    if (retryingFull) {
+                        checkAccess()
+                        if (sameVersion && expectedTotal != null && downloaded != expectedTotal) throw InvalidOfflineVideo()
+                        if (!hasOfflineVideo(outputFile)) throw InvalidOfflineVideo()
+                        ensureActive()
+                        // Clear the old validator before the atomic swap, never pair it with new bytes.
+                        onHeaders(expectedTotal, null)
+                        if (!outputFile.renameTo(partial)) {
+                            onHeaders(expectedTotal, resumeToken)
+                            throw IOException("Cannot install replacement")
+                        }
+                        onHeaders(downloaded, responseValidator)
+                    }
                     return@async partial
                 }
             }
@@ -237,7 +294,11 @@ internal suspend fun transferAndroidDownload(
         } catch (error: Exception) {
             // Closing a cancelled HTTP call throws IOException from its blocking read.
             ensureActive()
+            // A rejected replacement says nothing about the existing prefix.
+            if (retryingFull && error is InvalidOfflineVideo) throw DownloadHttpException(406)
             throw error
+        } finally {
+            replacement?.delete()
         }
     }
     try {

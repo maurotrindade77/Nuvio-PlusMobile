@@ -19,6 +19,8 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.addons.AddonStorage
+import com.nuvio.app.features.player.PlaybackHttpMode
+import com.nuvio.app.features.player.PlaybackHttpPolicy
 import java.util.Locale
 import java.io.File
 import java.io.IOException
@@ -106,7 +108,11 @@ internal class AndroidDownloadScheduler(val context: Context) {
             pause(item.fileName)
             transfer = store.get(item.fileName) ?: transfer
         }
-        return transfer.item
+        val restored = transfer.item
+        val partial = File(directory, "${item.fileName}.part")
+        return if (restored.status != DownloadStatus.Completed && partial.isFile) {
+            restored.copy(downloadedBytes = partial.length())
+        } else restored
     }
 
     fun pause(fileName: String) {
@@ -128,6 +134,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             lock(fileName).withLock {
                 if (store.get(fileName) == null) {
                     File(directory, "$fileName.part").delete()
+                    File(directory, "$fileName.part.new").delete()
                     DownloadSubtitleStorage(File(directory, fileName).toURI().toString()).remove()
                 }
             }
@@ -176,7 +183,11 @@ internal class AndroidDownloadScheduler(val context: Context) {
         } else base
         try {
             fun checkAccess() {
-                if (!isActive(transfer) || !transfer.item.allowsDownload()) throw DownloadRevoked()
+                if (!isActive(transfer)) throw DownloadRevoked()
+                if (transfer.item.sourceUrl.startsWith("http://", true) && !transfer.item.allowsHttpMedia()) {
+                    throw DownloadRedirectException(DownloadRedirectException.Reason.Insecure)
+                }
+                if (!transfer.item.allowsDownload()) throw DownloadRevoked()
             }
             checkAccess()
             currentCoroutineContext().ensureActive()
@@ -189,6 +200,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             updateActive(transfer) { it.copy(waitUntilMs = 0L, item = it.item.copy(stage = DownloadStage.Connecting)) }
                 ?.let(onProgress)
             var lastProgressAt = -1_000L
+            var showingReplacement = false
             val partial = if (destination.isFile) destination else transferAndroidDownload(
                 item = transfer.item,
                 directory = directory,
@@ -196,6 +208,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 client = client,
                 checkAccess = ::checkAccess,
                 quickReconnect = transfer.retryCount == 0,
+                onFullRetry = {
+                    showingReplacement = true
+                    lastProgressAt = -1_000L
+                },
                 onReconnect = { bytes, total ->
                     updateActive(transfer) {
                         it.copy(item = it.item.copy(downloadedBytes = bytes, totalBytes = total, stage = DownloadStage.Retry))
@@ -203,17 +219,17 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 },
                 onHeaders = { total, validator ->
                     lastProgressAt = -1_000L
-                    updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
+                    val saved = File(directory, "$fileName.part").length()
+                    updateActive(transfer) {
+                        it.copy(validator = validator, item = it.item.copy(totalBytes = total, downloadedBytes = saved))
+                    }
                 },
                 onProgress = { bytes, total ->
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastProgressAt >= 1_000L || bytes == total) {
-                        // Report the first bytes immediately, then persist at most once per second.
-                        if (bytes > 0L) lastProgressAt = now
-                        updateActive(transfer) {
-                            it.copy(item = it.item.copy(downloadedBytes = bytes, totalBytes = total,
-                                stage = if (bytes > 0L) null else DownloadStage.Connecting))
-                        }?.let(onProgress)
+                        // Report the first bytes immediately, then coalesce UI updates.
+                        lastProgressAt = now
+                        store.progress(transfer, bytes, total, showingReplacement)?.let(onProgress)
                     }
                 },
             )
@@ -245,7 +261,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
-            if (error is InvalidOfflineVideo) {
+            if (error is InvalidOfflineVideo && error !is InvalidDownloadRange) {
                 File(directory, "$fileName.part").delete()
                 if (destination.isFile) destination.delete()
             }
@@ -283,11 +299,12 @@ internal class AndroidDownloadScheduler(val context: Context) {
         updateActive(transfer) {
             val needsHttp = error is DownloadRedirectException &&
                 error.reason == DownloadRedirectException.Reason.Insecure
+            val pending = needsHttp && PlaybackHttpPolicy.state.value.mode == PlaybackHttpMode.Ask
             it.copy(item = it.item.copy(
-                status = DownloadStatus.Failed,
+                status = if (pending) DownloadStatus.Paused else DownloadStatus.Failed,
                 downloadedBytes = File(directory, "${it.item.fileName}.part").length(),
                 stage = if (needsHttp) DownloadStage.HttpRedirect else null,
-                errorMessage = safeFailure(error),
+                errorMessage = if (pending) null else safeFailure(error),
             ))
         }
     }
@@ -295,6 +312,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
     private fun safeFailure(error: Exception): String {
         val pt = Locale.getDefault().language == "pt"
         return when (error) {
+            is InvalidDownloadRange -> if (pt) "Resposta inválida da fonte. Verifique o arquivo ou troque a fonte."
+                else "Invalid response. Check the file or try another source."
             is InvalidOfflineVideo -> if (pt) "Vídeo inválido ou incompatível" else "Invalid or unsupported video"
             is InsufficientStorage -> if (pt) "Espaço insuficiente" else "Insufficient storage"
             is DownloadRevoked -> if (pt) "Fonte desativada" else "Source disabled"
@@ -309,6 +328,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
             is DownloadDeferred -> if (pt) "Servidor adiou o download" else "Server deferred the download"
             is DownloadHttpException -> when (error.statusCode) {
                 403 -> if (pt) "HTTP 403 • Acesso negado. Troque a fonte." else "HTTP 403 • Access denied. Try another source."
+                406 -> if (pt) "HTTP 406 • A fonte recusou o pedido. Tente outra fonte."
+                    else "HTTP 406 • Request rejected. Try another source."
                 else -> "HTTP ${error.statusCode}"
             }
             else -> if (pt) "Falha no download" else "Download failed"

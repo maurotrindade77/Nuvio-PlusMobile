@@ -19,7 +19,8 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
-internal class InvalidOfflineVideo : IOException("Invalid or unsupported video")
+internal open class InvalidOfflineVideo : IOException("Invalid or unsupported video")
+internal class InvalidDownloadRange : InvalidOfflineVideo()
 internal class InsufficientStorage : IOException("Insufficient storage")
 
 // Reading a local sample also handles extensionless URLs and MP4 indexes at EOF.

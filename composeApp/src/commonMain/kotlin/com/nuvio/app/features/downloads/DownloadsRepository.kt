@@ -235,8 +235,10 @@ object DownloadsRepository {
         if (item.status != DownloadStatus.Downloading) return
 
         activeHandles.remove(downloadId)?.cancel()
+        val saved = if (com.nuvio.app.isIos) item else DownloadsPlatformDownloader.restoreItem(item)
         mutateItem(downloadId) { current ->
             current.copy(
+                downloadedBytes = saved.downloadedBytes, totalBytes = saved.totalBytes,
                 status = DownloadStatus.Paused, stage = null,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                 errorMessage = null,
@@ -274,9 +276,10 @@ object DownloadsRepository {
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
         val needsConsent = item.stage == DownloadStage.HttpRedirect
-        if (needsConsent && (!approveRedirect || PlaybackHttpPolicy.state.value.mode == PlaybackHttpMode.Block)) return
+        val mode = PlaybackHttpPolicy.state.value.mode
+        if (needsConsent && (mode == PlaybackHttpMode.Block || (mode == PlaybackHttpMode.Ask && !approveRedirect))) return
         val reset = item.copy(
-            httpConsent = item.httpConsent || needsConsent,
+            httpConsent = item.httpConsent || (needsConsent && approveRedirect && mode == PlaybackHttpMode.Ask),
             stage = null,
             status = DownloadStatus.Downloading,
             errorMessage = null,
@@ -407,7 +410,11 @@ object DownloadsRepository {
                 activeHandles.remove(item.id)
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(status = DownloadStatus.Paused, stage = null, errorMessage = null)
+                    current.copy(
+                        status = DownloadStatus.Paused,
+                        stage = current.stage?.takeIf { it == DownloadStage.HttpRedirect },
+                        errorMessage = null,
+                    )
                 }
             },
         )

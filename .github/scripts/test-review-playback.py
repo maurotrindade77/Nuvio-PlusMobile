@@ -187,6 +187,8 @@ assert pair_for_revision(BETA27.revision) == BETA26
 assert pair_for_revision(TRIAL.revision) == BETA27
 assert pair_for_revision(revision) == TRIAL
 assert (TRIAL.control, TRIAL.candidate) == (27, 28)
+assert TRIAL.package(False) == "com.nuvio.plus.performance.beta28r2"
+assert pair_for_revision("e2554c6004be2c0d0bc54410a5874beb2d85b1e5").package(False) == "com.nuvio.plus.performance.beta28"
 assert not review_trial(trial_bundle())
 for name, replacement, reason in [
     ("injected tierForcedLocal", "", "injection tierForcedLocal"),

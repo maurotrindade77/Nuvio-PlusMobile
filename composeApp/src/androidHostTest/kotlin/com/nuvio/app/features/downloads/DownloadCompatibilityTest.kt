@@ -77,6 +77,27 @@ class DownloadCompatibilityTest {
         }
     }
 
+    @Test fun http10ContinuationRequiresFreshSocketUnlessPersistent(): Unit = runBlocking {
+        for (persistent in listOf(false, true)) {
+            MockWebServer().use { server ->
+                server.enqueue(range(0, cut - 1).setStatus("HTTP/1.0 206 Partial Content").apply {
+                    if (persistent) setHeader("Connection", "keep-alive")
+                })
+                server.enqueue(range(cut, media.lastIndex))
+                val item = downloadItem(server.url("/legacy").toString())
+                val out = transferAndroidDownload(item, temporary.newFolder(), null,
+                    onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                assertContentEquals(media, out.readBytes())
+                assertEquals(2, server.requestCount)
+                assertEquals(0, server.takeRequest().sequenceNumber)
+                val request = server.takeRequest()
+                assertEquals(if (persistent) 1 else 0, request.sequenceNumber)
+                assertEquals("bytes=$cut-", request.getHeader("Range"))
+                assertEquals(tag, request.getHeader("If-Range"))
+            }
+        }
+    }
+
     @Test fun boundedPartialResponsesCompleteInOrder(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(range(cut, 2 * cut - 1))

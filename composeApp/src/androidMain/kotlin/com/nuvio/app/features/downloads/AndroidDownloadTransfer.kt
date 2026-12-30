@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import okhttp3.Call
+import okhttp3.ConnectionPool
+import okhttp3.Protocol
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -94,6 +96,13 @@ internal suspend fun transferAndroidDownload(
             var expectedTotal = item.totalBytes
             var target = item.sourceUrl.toHttpUrl()
             val visited = mutableSetOf<HttpUrl>()
+            // HTTP/1.0 closes after each response unless keep-alive is explicitly
+            // negotiated. Reusing that socket before its FIN arrives loses the next
+            // conditional GET. Isolate only such origins, without replaying requests.
+            val nonPersistent = mutableSetOf<HttpUrl>()
+            val freshClient by lazy {
+                client.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+            }
             var includePrivateHeaders = true
             var downgraded = false
             fun requireSpace(remaining: Long?) {
@@ -123,10 +132,14 @@ internal suspend fun transferAndroidDownload(
                         resumeToken?.let { header("If-Range", it) }
                     }
                 }.build()
-                val call = client.newCall(request)
+                val transport = if (nonPersistent.any { it.sameMediaOrigin(target) }) freshClient else client
+                val call = transport.newCall(request)
                 activeCall.set(call)
                 ensureActive()
                 call.execute().use { response ->
+                    if (response.protocol == Protocol.HTTP_1_0 &&
+                        !response.header("Connection").equals("keep-alive", ignoreCase = true)
+                    ) nonPersistent.add(key)
                     if (response.isRedirect) {
                         val next = response.headers("Location").singleOrNull()?.trim()
                             ?.takeIf { it.isNotEmpty() }?.let(target::resolve)

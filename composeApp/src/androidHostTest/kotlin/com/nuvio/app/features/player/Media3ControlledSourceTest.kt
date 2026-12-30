@@ -55,11 +55,10 @@ class Media3ControlledSourceTest {
         assertNull(ManifestPrefix.read("<?fixture settings?><MPD type=\"static\"".byteInputStream()))
 
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().addHeader("Content-Type", "application/octet-stream"))
-            server.enqueue(MockResponse().setResponseCode(206).setBody(hls))
+            server.enqueue(MockResponse().setResponseCode(206).addHeader("Content-Type", "application/octet-stream").setBody(hls))
             val url = server.url("/playlist.txt")
             assertEquals(MimeTypes.APPLICATION_M3U8, probeMimeType(url.toString(), emptyMap()))
-            assertEquals(2, server.requestCount)
+            assertEquals(1, server.requestCount)
             val playlist = assertIs<HlsMediaPlaylist>(HlsPlaylistParser().parse(Uri.parse(url.toString()), hls.byteInputStream()))
             assertEquals(42L, playlist.mediaSequence)
             assertEquals("segment.ts", playlist.segments.single().url)

@@ -51,7 +51,7 @@ apk_digest=$(sha256sum "$apk" | cut -d' ' -f1)
 if [[ "$test_mode" == side ]]; then
     : "${TRIAL_PACKAGE:?}"
     declare -A owners markers
-    for apkref in "$reference" "$RUNNER_TEMP"/{beta7,beta8,beta9,beta10,beta11,beta12,beta13,beta14,beta15,beta16,beta17,beta18,beta19,beta20,beta21,beta22,beta23,beta24,beta25,beta26,beta27}/*.apk; do
+    for apkref in "$reference" "$RUNNER_TEMP"/{beta7,beta8,beta9,beta10,beta11,beta12,beta13,beta14,beta15,beta16,beta17,beta18,beta19,beta20,beta21,beta22,beta23,beta24,beta25,beta26,beta27,beta28}/*.apk; do
         [[ -f "$apkref" ]] || continue
         package=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apkref" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
         adb install --no-streaming "$apkref"

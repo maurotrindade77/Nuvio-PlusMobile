@@ -8,11 +8,13 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import java.net.ConnectException
 import java.net.UnknownHostException
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertThrows
@@ -31,6 +33,56 @@ import org.xbill.DNS.Rcode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CloudflareDnsNetworkCallbackTest {
+    private fun capabilities(validated: Boolean) = mockk<NetworkCapabilities> {
+        every { hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } returns validated
+    }
+
+    @Test fun sameNetworkRevalidationClearsTransportFailuresButPreservesDnsAnswers() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(ConnectivityManager::class.java)!!
+        val preferences = context.getSharedPreferences("app_network", Context.MODE_PRIVATE)
+        preferences.edit().putBoolean("cloudflare_doh", true).commit()
+        val requests = AtomicInteger()
+        val offline = capabilities(false)
+        val online = capabilities(true)
+        AppDns.initialize(context, now = { 0L }) {
+            CloudflareDns(now = { 0L }, send = { _, query, _, _ ->
+                requests.incrementAndGet()
+                if (!AppDns.internetValidated.value) throw ConnectException()
+                val missing = Message(query).question.name.toString() == "missing.example."
+                dnsReply(query, code = if (missing) Rcode.NXDOMAIN else Rcode.NOERROR)
+            })
+        }
+        try {
+            val dns = OkHttpClient.Builder().withAppDns().build().dns
+            val callback = shadowOf(manager).networkCallbacks.single()
+            val wifi = ShadowNetwork.newInstance(803)
+            callback.onAvailable(wifi)
+            callback.onCapabilitiesChanged(wifi, online)
+            val generation = AppDns.networkChanges.value
+            fun checkAnswers() {
+                assertEquals(2, dns.lookup("present.example").size)
+                assertThrows(UnknownHostException::class.java) { dns.lookup("missing.example") }
+            }
+            checkAnswers()
+            assertEquals(4, requests.get())
+            callback.onCapabilitiesChanged(wifi, offline)
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("video.example") }
+            callback.onCapabilitiesChanged(ShadowNetwork.newInstance(804), online)
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("video.example") }
+            assertEquals(12, requests.get())
+            callback.onCapabilitiesChanged(wifi, online)
+            assertEquals(generation, AppDns.networkChanges.value)
+            checkAnswers()
+            assertEquals(12, requests.get())
+            assertEquals(2, dns.lookup("video.example").size)
+            assertEquals(14, requests.get())
+        } finally {
+            preferences.edit().remove("cloudflare_doh").commit()
+            AppDns.initialize(context)
+        }
+    }
+
     @Test fun elapsedRealtimeExpiresPositiveAndNegativeAnswersDuringDeepSleep() {
         val requests = AtomicInteger()
         val clock = SystemClock::elapsedRealtime
@@ -87,9 +139,6 @@ class CloudflareDnsNetworkCallbackTest {
         try {
             callback.onAvailable(oldNetwork)
             callback.onAvailable(newNetwork)
-            fun capabilities(validated: Boolean) = mockk<NetworkCapabilities> {
-                every { hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } returns validated
-            }
             val online = capabilities(true)
             val offline = capabilities(false)
             callback.onCapabilitiesChanged(newNetwork, offline)
@@ -106,6 +155,7 @@ class CloudflareDnsNetworkCallbackTest {
             assertTrue(started.await(2, TimeUnit.SECONDS))
             previous.onAvailable(oldNetwork)
             callback.onLost(oldNetwork)
+            assertEquals(generation, AppDns.networkChanges.value)
             assertTrue(AppDns.internetValidated.value)
             callback.onLinkPropertiesChanged(oldNetwork, LinkProperties())
             assertEquals(DnsDiagnostic.Phase.RUNNING, AppDns.diagnostic.value.phase)

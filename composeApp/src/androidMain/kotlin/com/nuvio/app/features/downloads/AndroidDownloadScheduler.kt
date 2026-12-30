@@ -21,11 +21,19 @@ import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.addons.AddonStorage
 import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
-import java.util.Locale
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -200,7 +208,16 @@ internal class AndroidDownloadScheduler(val context: Context) {
             updateActive(transfer) { it.copy(waitUntilMs = 0L, item = it.item.copy(stage = DownloadStage.Connecting)) }
                 ?.let(onProgress)
             var lastProgressAt = -1_000L
-            var showingReplacement = false
+            var showingPreview = false
+            fun report(bytes: Long, total: Long?, preview: Boolean) {
+                val now = SystemClock.elapsedRealtime()
+                if (preview != showingPreview || now - lastProgressAt >= 1_000L || bytes == total) {
+                    // A replayed prefix or replacement measures network traffic, not saved bytes.
+                    showingPreview = preview
+                    lastProgressAt = now
+                    store.progress(transfer, bytes, total, preview)?.let(onProgress)
+                }
+            }
             val partial = if (destination.isFile) destination else transferAndroidDownload(
                 item = transfer.item,
                 directory = directory,
@@ -208,10 +225,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 client = client,
                 checkAccess = ::checkAccess,
                 quickReconnect = transfer.retryCount == 0,
-                onFullRetry = {
-                    showingReplacement = true
-                    lastProgressAt = -1_000L
-                },
+                onPreviewProgress = { bytes, total -> report(bytes, total, preview = true) },
                 onReconnect = { bytes, total ->
                     updateActive(transfer) {
                         it.copy(item = it.item.copy(downloadedBytes = bytes, totalBytes = total, stage = DownloadStage.Retry))
@@ -224,14 +238,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                         it.copy(validator = validator, item = it.item.copy(totalBytes = total, downloadedBytes = saved))
                     }
                 },
-                onProgress = { bytes, total ->
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastProgressAt >= 1_000L || bytes == total) {
-                        // Report the first bytes immediately, then coalesce UI updates.
-                        lastProgressAt = now
-                        store.progress(transfer, bytes, total, showingReplacement)?.let(onProgress)
-                    }
-                },
+                onProgress = { bytes, total -> report(bytes, total, preview = false) },
             )
             currentCoroutineContext().ensureActive()
             checkAccess()
@@ -332,6 +339,18 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     else "HTTP 406 • Request rejected. Try another source."
                 else -> "HTTP ${error.statusCode}"
             }
+            // Exception details may include the host, URL or a signed query string.
+            is UnknownHostException -> if (pt) "DNS • Não foi possível localizar o servidor."
+                else "DNS • Could not resolve the server address."
+            is SocketTimeoutException -> if (pt) "Tempo de espera do servidor esgotado."
+                else "The server connection timed out."
+            is ConnectException, is NoRouteToHostException ->
+                if (pt) "Não foi possível conectar ao servidor." else "Could not connect to the server."
+            is SSLException -> if (pt) "TLS • Falha na conexão segura." else "TLS • Secure connection failed."
+            is ProtocolException -> if (pt) "Resposta interrompida ou inválida do servidor."
+                else "The server response was interrupted or invalid."
+            is SocketException, is EOFException -> if (pt) "Conexão interrompida durante o download."
+                else "The download connection was interrupted."
             else -> if (pt) "Falha no download" else "Download failed"
         }
     }

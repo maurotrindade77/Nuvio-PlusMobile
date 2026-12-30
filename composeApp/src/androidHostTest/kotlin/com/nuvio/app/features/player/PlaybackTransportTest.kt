@@ -128,17 +128,53 @@ class PlaybackTransportTest {
     }
 
     @Test
-    fun getBodyOverridesStaleHeadAndGetAndReroutesTheSameUrl() = runBlocking {
+    fun getBodyOverridesStaleHeadersAndReroutesTheSameUrlWithoutAnotherProbe() = runBlocking {
         MockWebServer().use { server ->
-            for (status in listOf(200, 405, 501)) {
-                server.enqueue(MockResponse().setResponseCode(status).addHeader("Content-Type", "video/mp4"))
-                server.enqueue(redirect("/manifest"))
-                server.enqueue(MockResponse().addHeader("Content-Type", "video/mp4").setBody("<MPD type='static'/>"))
-                assertEquals(MimeTypes.APPLICATION_MPD, probeMimeType(server.url("/same").toString(), emptyMap()))
-                server.enqueue(MockResponse().addHeader("Content-Type", "application/dash+xml"))
-                server.enqueue(MockResponse().setResponseCode(206).addHeader("Content-Type", "application/dash+xml")
-                    .setBody(okio.Buffer().write(byteArrayOf(0,0,0,24)).writeUtf8("ftypisom")))
-                assertEquals(MimeTypes.VIDEO_MP4, probeMimeType(server.url("/same").toString(), emptyMap()))
+            server.enqueue(redirect("/manifest"))
+            server.enqueue(MockResponse().addHeader("Content-Type", "video/mp4").setBody("<MPD type='static'/>"))
+            assertEquals(MimeTypes.APPLICATION_MPD, probeMimeType(server.url("/same").toString(), emptyMap()))
+            server.enqueue(MockResponse().setResponseCode(206).addHeader("Content-Type", "application/dash+xml")
+                .setBody(okio.Buffer().write(byteArrayOf(0,0,0,24)).writeUtf8("ftypisom")))
+            assertEquals(MimeTypes.VIDEO_MP4, probeMimeType(server.url("/same").toString(), emptyMap()))
+            assertEquals(3, server.requestCount)
+            repeat(3) { assertEquals("GET", server.takeRequest().method) }
+        }
+    }
+
+    @Test
+    fun metadataFallbackWorksOnlyAfterAnInconclusiveProbe() = runBlocking {
+        MockWebServer().use { server ->
+            for (status in listOf(200, 405, 406, 416, 501)) {
+                server.enqueue(MockResponse().setResponseCode(status).addHeader("Content-Type", "application/octet-stream"))
+                server.enqueue(MockResponse().addHeader("Content-Type", "video/mp4"))
+                assertEquals(MimeTypes.VIDEO_MP4, probeMimeType(server.url("/media").toString(), emptyMap()))
+                assertEquals("GET", server.takeRequest().method)
+                val head = server.takeRequest()
+                assertEquals("HEAD", head.method)
+                assertNull(head.getHeader("Range"))
+            }
+            for (status in listOf(405, 501)) {
+                server.enqueue(MockResponse().setBody("unknown"))
+                server.enqueue(MockResponse().setResponseCode(status))
+                assertNull(probeMimeType(server.url("/media").toString(), emptyMap()))
+            }
+            assertEquals(14, server.requestCount)
+        }
+    }
+
+    @Test
+    fun denialOrServerWaitStopsTheProbe() = runBlocking {
+        MockWebServer().use { server ->
+            val cases = listOf(401, 403, 404, 429, 503).map { MockResponse().setResponseCode(it) } +
+                listOf(MockResponse().setResponseCode(406).setHeader("Retry-After", "30"),
+                    MockResponse().setResponseCode(416).setHeader("WWW-Authenticate", "Basic"),
+                    MockResponse().setBody("partial").setHeader("Content-Length", "200")
+                        .setHeader("Retry-After", "30")
+                        .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_END))
+            for ((index, reply) in cases.withIndex()) {
+                server.enqueue(reply)
+                assertNull(probeMimeType(server.url("/video.mp4").toString(), emptyMap()))
+                assertEquals(index + 1, server.requestCount)
             }
         }
     }
@@ -153,29 +189,26 @@ class PlaybackTransportTest {
     }
 
     @Test
-    fun genericHeadAndPartialBodyIdentifyHlsInOneGet() = runBlocking {
+    fun genericContentTypeAndPartialBodyIdentifyHlsInOneGet() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().addHeader("Content-Type", "text/plain"))
-            server.enqueue(MockResponse().setResponseCode(206)
+            server.enqueue(MockResponse().setResponseCode(206).addHeader("Content-Type", "text/plain")
                 .setBody("\uFEFF#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=1000\r\nvideo.m3u8"))
             assertEquals(MimeTypes.APPLICATION_M3U8, probeMimeType(server.url("/playlist.txt").toString(), emptyMap()))
-            assertEquals("HEAD", server.takeRequest().method)
             val get = server.takeRequest()
             assertEquals("GET", get.method)
             assertEquals("bytes=0-8191", get.getHeader("Range"))
-            assertEquals(2, server.requestCount)
+            assertEquals(1, server.requestCount)
         }
     }
 
     @Test
     fun cancellingProbeClosesTheInFlightCall() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().addHeader("Content-Type", "text/plain"))
             server.enqueue(MockResponse().setBody("#EXTM3U").setBodyDelay(10, TimeUnit.SECONDS))
             val probe = launch(Dispatchers.Default) { probeMimeType(server.url("/media").toString(), emptyMap()) }
-            assertNotNull(server.takeRequest(3, TimeUnit.SECONDS))
-            assertNotNull(server.takeRequest(3, TimeUnit.SECONDS))
+            assertEquals("GET", assertNotNull(server.takeRequest(3, TimeUnit.SECONDS)).method)
             probe.cancelAndJoin()
+            assertEquals(1, server.requestCount)
             assertEquals(0, PlayerPlaybackNetworking.playbackHttpClient.dispatcher.queuedCallsCount())
             // The cancellation handler should close the body without waiting for the response delay.
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)

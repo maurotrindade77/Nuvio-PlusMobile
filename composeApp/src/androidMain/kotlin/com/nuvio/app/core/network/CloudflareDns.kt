@@ -90,7 +90,7 @@ internal class CloudflareDns(
     private val cache = LinkedHashMap<Name, Cached>(64, 0.75f, true)
     private val flights = HashMap<Name, FutureTask<Answer>>()
     private val pendingQueries = mutableMapOf<QueryCancellation, FutureTask<*>>()
-    private val cooldowns = Array(FAMILIES.size) { newCooldown() }
+    private var cooldowns = newCooldowns()
     private var activeLookups = 0
     @Volatile private var closed = false
 
@@ -127,6 +127,17 @@ internal class CloudflareDns(
                 call.also { call = null }
             }
             active?.cancel()
+        }
+    }
+
+    /** Android revalidated the same network. Keep DNS answers, including authoritative negatives. */
+    fun internetRestored() {
+        lock.withLock {
+            if (closed) return
+            // Give subsequent lookups a fresh set so a late timeout from the outage
+            // cannot suppress a route on the working connection.
+            cooldowns = newCooldowns()
+            cache.values.removeAll { it.answer == null }
         }
     }
 
@@ -212,7 +223,7 @@ internal class CloudflareDns(
     }
 
     private fun runLookup(name: Name, deadline: Long): Answer {
-        lock.withLock {
+        val routes = lock.withLock {
             val waitMs = minOf(queueTimeoutMs, remaining(deadline))
             val queueDeadline = now() + waitMs
             var waitNanos = TimeUnit.MILLISECONDS.toNanos(waitMs)
@@ -229,12 +240,13 @@ internal class CloudflareDns(
             }
             remaining(deadline)
             activeLookups++
+            cooldowns
         }
         try {
             var earliestRoute = Long.MAX_VALUE
-            val answer = queryBoth(name, deadline) { earliestRoute = it }
+            val answer = queryBoth(name, deadline, routes) { earliestRoute = it }
             remaining(deadline)
-            remember(name, answer, answer?.expires ?: minOf(now() + FAILURE_MS, earliestRoute))
+            remember(name, answer, answer?.expires ?: minOf(now() + FAILURE_MS, earliestRoute), routes)
             return answer ?: throw Unavailable()
         } finally {
             lock.withLock {
@@ -244,14 +256,14 @@ internal class CloudflareDns(
         }
     }
 
-    private fun remember(name: Name, answer: Answer?, expires: Long) = lock.withLock {
-        if (closed || expires <= now()) return@withLock
+    private fun remember(name: Name, answer: Answer?, expires: Long, routes: Array<LongArray>) = lock.withLock {
+        if (closed || expires <= now() || (answer == null && routes !== cooldowns)) return@withLock
         cache[name] = Cached(answer, expires)
         if (cache.size > MAX_CACHE) cache.remove(cache.keys.first())
     }
 
-    private fun queryBoth(name: Name, deadline: Long, allSkipped: (Long) -> Unit): Answer? {
-        val (ipv4, ipv6) = queryFamilies(name, deadline, allowPartial = true)
+    private fun queryBoth(name: Name, deadline: Long, routes: Array<LongArray>, allSkipped: (Long) -> Unit): Answer? {
+        val (ipv4, ipv6) = queryFamilies(name, deadline, routes, allowPartial = true)
         val a = ipv4?.answer
         val aaaa = ipv6?.answer
         val addresses = (a?.addresses.orEmpty() + aaaa?.addresses.orEmpty()).distinct()
@@ -276,7 +288,7 @@ internal class CloudflareDns(
         val name = Name.fromString(PROBE_HOST, Name.root)
         // Use the app's live DoH clients and the same wire validation. Each
         // user-initiated test has its own route cooldown and no cached answer.
-        val (a, aaaa) = queryFamilies(name, start + TOTAL_MS, allowPartial = false)
+        val (a, aaaa) = queryFamilies(name, start + TOTAL_MS, newCooldowns(), allowPartial = false)
         val elapsed = elapsedSince(start)
         val timedOut = QueryReport(QueryStatus.TIMEOUT, elapsedMs = elapsed)
         fun report(result: QueryResult?): QueryReport = result?.let {
@@ -285,13 +297,15 @@ internal class CloudflareDns(
         return Probe(report(a), report(aaaa), elapsed)
     }
 
-    private fun queryFamilies(name: Name, deadline: Long, allowPartial: Boolean): Array<QueryResult?> {
+    private fun queryFamilies(
+        name: Name, deadline: Long, routes: Array<LongArray>, allowPartial: Boolean,
+    ): Array<QueryResult?> {
         var waitUntil = deadline
         val results = arrayOfNulls<QueryResult>(FAMILIES.size)
         val completed = LinkedBlockingQueue<FutureTask<IndexedValue<QueryResult>>>()
         val cancellations = Array(FAMILIES.size) { QueryCancellation() }
         val tasks = FAMILIES.mapIndexed { index, type ->
-            val routeCooldown = if (allowPartial) cooldowns[index] else newCooldown()
+            val routeCooldown = routes[index]
             object : FutureTask<IndexedValue<QueryResult>>(Callable {
                 IndexedValue(index, query(name, type, deadline, routeCooldown, cancellations[index]))
             }) {
@@ -450,7 +464,7 @@ internal class CloudflareDns(
             return first.toLongOrNull() ?: Long.MAX_VALUE
         }
 
-        private fun newCooldown() = LongArray(ENDPOINTS.size) { Long.MIN_VALUE }
+        private fun newCooldowns() = Array(FAMILIES.size) { LongArray(ENDPOINTS.size) { Long.MIN_VALUE } }
 
         internal fun localAddresses(hostname: String): List<InetAddress>? {
             val host = hostname.trimEnd('.').removeSurrounding("[", "]")

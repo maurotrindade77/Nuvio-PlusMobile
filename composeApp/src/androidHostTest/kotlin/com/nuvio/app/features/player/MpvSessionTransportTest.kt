@@ -1,15 +1,76 @@
 package com.nuvio.app.features.player
 
 import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 import kotlin.test.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.BufferedSource
+import okio.buffer
+import okio.source
 
 class MpvSessionTransportTest {
     private val mode = PlaybackHttpConfiguration(PlaybackHttpMode.AlwaysAllow)
     private fun scope() = PlaybackHttpScope(mode, currentConfiguration = { mode })
+
+    // The server deliberately holds the remaining bytes until the assertion completes.
+    // No sleep or throughput estimate is needed to distinguish forwarding from buffering.
+    private fun withStalledBody(check: (MpvSessionTransport, BufferedSource, Socket) -> Unit) {
+        val scope = scope()
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dispatcher(scope.dispatcher).build()
+        val address = InetAddress.getByName("127.0.0.1")
+        fun BufferedSource.headers(): String {
+            val first = readUtf8LineStrict()
+            while (readUtf8LineStrict().isNotEmpty()) { /* discard header fields */ }
+            return first
+        }
+        ServerSocket(0, 1, address).use { server ->
+            server.soTimeout = 5000
+            MpvSessionTransport(scope, client) { true }.use { transport ->
+                val route = transport.register("http://127.0.0.1:${server.localPort}/video", emptyMap()).toHttpUrl()
+                Socket(address, route.port).use { player ->
+                    player.soTimeout = 5000
+                    val request = "GET ${route.encodedPath} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+                    player.getOutputStream().write(request.toByteArray())
+                    server.accept().use { peer ->
+                        peer.soTimeout = 5000
+                        assertEquals("GET /video HTTP/1.1", peer.source().buffer().headers())
+                        peer.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n" +
+                            "Content-Length: 65536\r\n\r\n" + "a".repeat(1024)).toByteArray())
+                        val stream = player.source().buffer()
+                        assertEquals("HTTP/1.1 200 Media", stream.headers())
+                        assertEquals(0, scope.dispatcher.runningCallsCount())
+                        check(transport, stream, peer)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun shortFirstBlockReachesPlayerBeforeNextBlockOrEndOfFile() {
+        withStalledBody { _, stream, _ ->
+            assertEquals("a".repeat(1024), stream.readUtf8(1024L))
+        }
+    }
+
+    @Test fun closingSessionCancelsStalledBodyAfterDispatcherFinished() {
+        withStalledBody { transport, _, peer ->
+            transport.close()
+            // Either a clean EOF or a reset closes the remote stream. A timeout fails the test.
+            try {
+                assertEquals(-1, peer.getInputStream().read())
+            } catch (_: SocketException) {
+                // Connection reset by peer.
+            }
+        }
+    }
 
     @Test fun capabilityForwardsOnlyRegisteredResourcesAndKeepsRanges() {
         MockWebServer().use { origin ->

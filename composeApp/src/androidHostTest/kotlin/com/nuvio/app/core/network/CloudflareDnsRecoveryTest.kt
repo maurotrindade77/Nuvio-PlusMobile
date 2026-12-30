@@ -85,6 +85,59 @@ class CloudflareDnsRecoveryTest {
         assertEquals(2, resolvers.size)
     }
 
+    @Test fun lookupStartingDuringHandoffUsesOnlyTheReplacementNetwork() {
+        val waiting = CountDownLatch(1)
+        val clock = AtomicLong()
+        val session = session(now = clock::get, mayWait = { waiting.countDown(); true }) { _, _, query, _ ->
+            dnsReply(query, addressSuffix = 9)
+        }
+        session.networkChanged(available = false)
+        clock.set(100)
+        val request = lookup(session)
+        assertTrue(waiting.await(2, TimeUnit.SECONDS))
+        assertTrue(resolvers.isEmpty())
+        clock.set(250)
+        session.networkChanged()
+        assertNewAddresses(request)
+        assertEquals(1, resolvers.size)
+    }
+
+    @Test fun offlineRequestsDoNotExtendTheHandoffWindowOrBlockRestrictedThreads() {
+        val clock = AtomicLong()
+        val waits = AtomicInteger()
+        val session = session(now = clock::get, mayWait = { waits.incrementAndGet(); false }) { _, _, _, _ ->
+            error("No DNS calls during a network gap")
+        }
+        session.networkChanged(available = false)
+        assertThrows(CloudflareDns.Unavailable::class.java) { session.dns.lookup(host) }
+        assertEquals(1, waits.get())
+        clock.set(1000)
+        assertThrows(CloudflareDns.Unavailable::class.java) { session.dns.lookup(host) }
+        assertEquals(1, waits.get())
+        assertTrue(resolvers.isEmpty())
+    }
+
+    @Test fun lateTransportFailureCannotReinstateCooldownsAfterInternetReturns() {
+        val started = CountDownLatch(2)
+        val requests = AtomicInteger()
+        val session = session(now = { 0L }) { _, _, query, _ ->
+            if (requests.incrementAndGet() <= 8) {
+                blocked(started)
+                throw ConnectException()
+            }
+            dnsReply(query, addressSuffix = 9)
+        }
+        val request = lookup(session)
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        session.internetRestored()
+        release.countDown()
+        assertTrue(failure(request) is CloudflareDns.Unavailable)
+        assertEquals(8, requests.get())
+        assertNewAddresses(lookup(session))
+        assertEquals(10, requests.get())
+        assertEquals(1, resolvers.size)
+    }
+
     @Test fun lossWithoutAReplacementWaitsAtMostOneSecond() {
         val started = CountDownLatch(2)
         val waitingForNetwork = CountDownLatch(1)

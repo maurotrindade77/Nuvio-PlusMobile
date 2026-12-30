@@ -2,9 +2,12 @@ package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.network.withAppDns
 import com.nuvio.app.features.player.sameMediaOrigin
+import java.io.DataInputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,53 @@ private const val MAX_REDIRECTS = 8
 // Limit amplification by endpoints returning tiny ranges to an open-ended GET.
 private const val MIN_NONFINAL_BYTES = 64L * 1024
 private const val MAX_SEGMENTS = 4096
+private const val ACCESS_CHECK_BYTES = 4L * 1024 * 1024
+
+private fun Response.requiresFreshConnection(): Boolean {
+    // Connection can be repeated or comma-separated. A close token anywhere wins,
+    // including when a proxy has appended its own options after "close".
+    if (protocol != Protocol.HTTP_1_0 && protocol != Protocol.HTTP_1_1) return false
+    var persistent = protocol == Protocol.HTTP_1_1
+    // A standalone close in the last field already makes OkHttp discard the socket.
+    if (persistent && header("Connection").equals("close", ignoreCase = true)) return false
+    for (field in headers("Connection")) {
+        for (option in field.split(',')) {
+            when (option.trim().lowercase()) {
+                "close" -> return true
+                "keep-alive" -> persistent = true
+            }
+        }
+    }
+    return !persistent
+}
+
+// If a server ignores Range but confirms the same version, verify the overlap
+// before appending. Only a network read failure can use the quick reconnect.
+private inline fun verifySavedPrefix(
+    partial: File, size: Long, input: InputStream, onVerified: (Long) -> Unit,
+): IOException? {
+    val received = ByteArray(8 * 1024)
+    val saved = ByteArray(received.size)
+    DataInputStream(partial.inputStream().buffered(received.size)).use { disk ->
+        var remaining = size
+        while (remaining > 0L) {
+            val count = try {
+                input.read(received, 0, minOf(remaining, received.size.toLong()).toInt())
+            } catch (failure: IOException) {
+                return failure
+            }
+            if (count <= 0) return EOFException()
+            disk.readFully(saved, 0, count)
+            // OkHttp usually returns 8 KiB. Compare only new bytes on fragmented reads.
+            val matches = if (count == received.size) received.contentEquals(saved)
+                else (0 until count).all { received[it] == saved[it] }
+            if (!matches) throw InvalidDownloadRange()
+            remaining -= count
+            onVerified(size - remaining)
+        }
+    }
+    return null
+}
 
 // RFC 9110 §8.8.2.2: a last-modified date alone is not a strong validator.
 private fun Response.resumeValidator(): String? {
@@ -72,7 +122,7 @@ internal suspend fun transferAndroidDownload(
     checkAccess: () -> Unit = {},
     quickReconnect: Boolean = false,
     onReconnect: (Long, Long?) -> Unit = { _, _ -> },
-    onFullRetry: () -> Unit = {},
+    onPreviewProgress: (Long, Long?) -> Unit = { _, _ -> },
     onHeaders: (totalBytes: Long?, validator: String?) -> Unit,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): File = coroutineScope {
@@ -96,8 +146,7 @@ internal suspend fun transferAndroidDownload(
             var expectedTotal = item.totalBytes
             var target = item.sourceUrl.toHttpUrl()
             val visited = mutableSetOf<HttpUrl>()
-            // HTTP/1.0 closes after each response unless keep-alive is explicitly
-            // negotiated. Reusing that socket before its FIN arrives loses the next
+            // Reusing a closing socket before its FIN arrives loses the next
             // conditional GET. Isolate only such origins, without replaying requests.
             val nonPersistent = mutableSetOf<HttpUrl>()
             val freshClient by lazy {
@@ -105,6 +154,10 @@ internal suspend fun transferAndroidDownload(
             }
             var includePrivateHeaders = true
             var downgraded = false
+            fun checkTargetAccess() {
+                checkAccess()
+                if (downgraded && !target.isHttps) item.checkRedirectAccess()
+            }
             fun requireSpace(remaining: Long?) {
                 val free = directory.usableSpace
                 if (free < 32L * 1024 * 1024 || (remaining ?: 0L) > free - 32L * 1024 * 1024) {
@@ -114,13 +167,12 @@ internal suspend fun transferAndroidDownload(
 
             while (true) {
                 ensureActive()
-                checkAccess()
+                checkTargetAccess()
                 requireSpace(null)
                 val key = target.newBuilder().fragment(null).build()
                 if (!visited.add(key) || visited.size > MAX_REDIRECTS + 1) {
                     throw DownloadRedirectException(DownloadRedirectException.Reason.LoopOrLimit)
                 }
-                if (downgraded && !target.isHttps) item.checkRedirectAccess()
                 val request = Request.Builder().url(target).apply {
                     // Even Accept may have source-specific parameters. Only carry transport headers.
                     if (includePrivateHeaders) item.sourceHeaders.forEach { (name, value) ->
@@ -137,9 +189,7 @@ internal suspend fun transferAndroidDownload(
                 activeCall.set(call)
                 ensureActive()
                 call.execute().use { response ->
-                    if (response.protocol == Protocol.HTTP_1_0 &&
-                        !response.header("Connection").equals("keep-alive", ignoreCase = true)
-                    ) nonPersistent.add(key)
+                    if (response.requiresFreshConnection()) nonPersistent.add(key)
                     if (response.isRedirect) {
                         val next = response.headers("Location").singleOrNull()?.trim()
                             ?.takeIf { it.isNotEmpty() }?.let(target::resolve)
@@ -159,10 +209,7 @@ internal suspend fun transferAndroidDownload(
                         response.header("Proxy-Authenticate") == null
                     ) {
                         retryingFull = response.code == 406
-                        if (retryingFull) {
-                            reconnectAvailable = false
-                            onFullRetry()
-                        }
+                        if (retryingFull) reconnectAvailable = false
                         visited.remove(key)
                         offset = 0L
                         restarted = true
@@ -182,12 +229,18 @@ internal suspend fun transferAndroidDownload(
                     if (resumed && (range == null || range.first != offset)) {
                         throw IOException("Server returned an invalid download range")
                     }
-                    val startingBytes = if (resumed) offset else 0L
                     val body = response.body
                     val contentLength = body.contentLength().takeIf { it >= 0L }
                     if (contentLength == 0L) throw InvalidDownloadRange()
-                    val totalBytes = if (resumed) range?.total else contentLength
                     val responseValidator = response.resumeValidator()
+                    val sameVersion = resumeToken != null && resumeToken == responseValidator
+                    val verifyOverlap = !resumed && sameVersion && !retryingFull && offset > 0L
+                    val startingBytes = if (resumed || verifyOverlap) offset else 0L
+                    // A chunked 200 without Content-Length does not invalidate a
+                    // previously measured size for this exact representation.
+                    val totalBytes = if (resumed) range?.total else
+                        contentLength ?: expectedTotal.takeIf { verifyOverlap }
+                    if (totalBytes != null && startingBytes > totalBytes) throw InvalidDownloadRange()
                     // The server may supply less than the entire remaining representation.
                     // Validate both the advertised slice and its actual bytes before advancing.
                     val endExclusive = if (resumed) {
@@ -212,7 +265,6 @@ internal suspend fun transferAndroidDownload(
                         if (responseValidator != resumeToken) throw InvalidDownloadRange()
                     }
                     // Reject a length conflict before truncating a known representation.
-                    val sameVersion = resumeToken != null && resumeToken == responseValidator
                     if (sameVersion && expectedTotal != null && totalBytes != null && totalBytes != expectedTotal) {
                         throw InvalidDownloadRange()
                     }
@@ -229,9 +281,21 @@ internal suspend fun transferAndroidDownload(
                     if (!retryingFull && (!resumed || segments == 1 || responseValidator != resumeToken ||
                             totalBytes != expectedTotal)) onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
-                    var readError: IOException? = null
                     val input = body.byteStream()
-                    FileOutputStream(outputFile, startingBytes > 0L).use { file ->
+                    var readError = if (verifyOverlap) {
+                        checkTargetAccess()
+                        var nextCheck = ACCESS_CHECK_BYTES
+                        verifySavedPrefix(outputFile, startingBytes, input) { verified ->
+                            ensureActive()
+                            if (verified >= nextCheck) {
+                                checkTargetAccess()
+                                nextCheck = verified + ACCESS_CHECK_BYTES
+                            }
+                            onPreviewProgress(verified, totalBytes)
+                        }
+                    } else null
+                    val report = if (retryingFull) onPreviewProgress else onProgress
+                    if (readError == null) FileOutputStream(outputFile, startingBytes > 0L).use { file ->
                         file.buffered(128 * 1024).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var nextCheck = startingBytes
@@ -246,16 +310,15 @@ internal suspend fun transferAndroidDownload(
                                 }
                                 if (size == -1) break
                                 if (downloaded >= nextCheck) {
-                                    checkAccess()
-                                    if (downgraded && !target.isHttps) item.checkRedirectAccess()
+                                    checkTargetAccess()
                                     requireSpace(totalBytes?.minus(downloaded))
-                                    nextCheck = downloaded + 4L * 1024 * 1024
+                                    nextCheck = downloaded + ACCESS_CHECK_BYTES
                                 }
                                 if (endExclusive != null && size > endExclusive - downloaded) throw InvalidOfflineVideo()
                                 output.write(buffer, 0, size)
                                 if (downloaded == startingBytes) output.flush()
                                 downloaded += size
-                                onProgress(downloaded, totalBytes)
+                                report(downloaded, totalBytes)
                             }
                             output.flush()
                             if (downloaded != endExclusive || endExclusive == totalBytes) file.fd.sync()
@@ -266,7 +329,7 @@ internal suspend fun transferAndroidDownload(
                         // Only retry an interrupted body, once, at the already resolved URL.
                         // Never replay a denial, a disk error, or private headers lost on redirect.
                         if (!reconnectAvailable) {
-                            throw readError ?: IOException("Download ended before all bytes were received")
+                            throw readError ?: EOFException("Download ended before all bytes were received")
                         }
                         reconnectAvailable = false
                         resumeToken = responseValidator

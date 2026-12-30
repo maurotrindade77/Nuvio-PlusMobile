@@ -10,6 +10,7 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -56,6 +57,9 @@ internal class MpvSessionTransport(
         return "http://127.0.0.1:${server.localPort}$path"
     }
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
+    // OkHttp's dispatcher stops tracking a synchronous call once execute() returns.
+    // Keep it cancellable through the body, including blocked reads after a source change.
+    private val upstreamCalls = ConcurrentHashMap<Socket, Call>()
     private val workers = ThreadPoolExecutor(0, 6, 10, TimeUnit.SECONDS, SynchronousQueue())
     private val server = ServerSocket(0, 6, InetAddress.getByName("127.0.0.1"))
 
@@ -71,6 +75,7 @@ internal class MpvSessionTransport(
                         } catch (_: Exception) {
                             // A range seek or session close interrupts either end of the stream.
                         } finally {
+                            upstreamCalls.remove(socket)
                             sockets.remove(socket)
                         }
                     }
@@ -141,7 +146,10 @@ internal class MpvSessionTransport(
         fun execute(): okhttp3.Response {
             if (resource.parentSecure && !resource.target.isHttps)
                 scope.authorizeDowngrade(MediaTransportFailure.InsecureResource)
-            return client.newCall(request.build()).execute()
+            val call = client.newCall(request.build())
+            upstreamCalls[socket] = call
+            scope.ensureCurrent()
+            return call.execute()
         }
         val upstream = try {
             execute()
@@ -156,7 +164,9 @@ internal class MpvSessionTransport(
         }
         upstream.use { response ->
             scope.ensureCurrent()
-            val output = socket.getOutputStream().buffered()
+            // Forward each upstream block immediately. Another 8 KiB buffer on
+            // loopback would hold short reads until more data arrived or EOF.
+            val output = socket.getOutputStream()
             val body = response.body
             val sendBody = response.isSuccessful && parts[0] == "GET"
             // Inspect the actual response, including unsigned redirects and extensionless URLs.
@@ -210,6 +220,7 @@ internal class MpvSessionTransport(
     override fun close() {
         server.close()
         scope.close()
+        upstreamCalls.values.forEach { it.cancel() }
         workers.shutdownNow()
         sockets.forEach { runCatching { it.close() } }
         synchronized(this) { resources.clear(); handles.clear(); roots.clear() }

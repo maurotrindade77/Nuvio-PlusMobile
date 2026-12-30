@@ -64,27 +64,44 @@ internal suspend fun probeMimeType(
 ): String? {
     val target = url.toHttpUrlOrNull() ?: return null
     val client = PlayerPlaybackNetworking.probeClient(httpScope)
-    var headMime: String? = null
-    for (method in listOf("HEAD", "GET")) {
-        val call = client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, method))
-        val mime = try {
-            call.probeManifest(inspectBody = method == "GET")
-        } catch (error: IOException) {
-            if (error.hasPlaybackTlsFailure() || error is MediaTransportException) throw error
-            null
+    // A HEAD is advisory and may be stale. Inspect the bounded GET first so
+    // a conclusive response only resolves the source and its redirects once.
+    val get = client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, "GET"))
+    val result = try {
+        get.readPlaybackResponse { response ->
+            val canAskForHeaders = (response.isSuccessful || response.code in setOf(405, 406, 416, 501)) &&
+                response.header("Retry-After") == null && response.header("WWW-Authenticate") == null &&
+                response.header("Proxy-Authenticate") == null
+            val mime = if (response.isSuccessful) {
+                val detected = try {
+                    ManifestPrefix.read(response.body.byteStream())
+                } catch (error: IOException) {
+                    if (error.hasPlaybackTlsFailure() || error is MediaTransportException) throw error
+                    return@readPlaybackResponse ProbeResult(null, canAskForHeaders)
+                }
+                detected ?: normalizeMimeType(response.header("Content-Type"))
+                    ?: inferMimeTypeFromPath(response.request.url.encodedPath)
+            } else null
+            ProbeResult(mime, canAskForHeaders)
         }
-        if (method == "HEAD") headMime = mime else return mime ?: headMime
+    } catch (error: IOException) {
+        if (error.hasPlaybackTlsFailure() || error is MediaTransportException) throw error
+        // Keep the metadata-only fallback for sources that interrupt range reads.
+        ProbeResult(null, true)
     }
-    return headMime
+    if (result.mime != null || !result.allowHead) return result.mime
+    httpScope?.ensureCurrent()
+    return try {
+        client.newCall(PlayerPlaybackNetworking.probeRequest(target, headers, "HEAD")).readPlaybackResponse {
+            if (it.isSuccessful) normalizeMimeType(it.header("Content-Type")) else null
+        }
+    } catch (error: IOException) {
+        if (error.hasPlaybackTlsFailure() || error is MediaTransportException) throw error
+        null
+    }
 }
 
-private suspend fun Call.probeManifest(inspectBody: Boolean): String? = readPlaybackResponse {
-    if (!it.isSuccessful) null
-    else if (!inspectBody) normalizeMimeType(it.header("Content-Type"))
-    else ManifestPrefix.read(it.body.byteStream())
-        ?: normalizeMimeType(it.header("Content-Type"))
-        ?: inferMimeTypeFromPath(it.request.url.encodedPath)
-}
+private data class ProbeResult(val mime: String?, val allowHead: Boolean)
 
 internal suspend fun <T> Call.readPlaybackResponse(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->

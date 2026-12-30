@@ -2,8 +2,18 @@ package com.nuvio.app.features.downloads
 
 import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
+import java.io.EOFException
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.ProtocolException
 import java.net.Proxy
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -96,6 +106,147 @@ class DownloadCompatibilityTest {
                 assertEquals(tag, request.getHeader("If-Range"))
             }
         }
+    }
+
+    @Test fun closeTokenPreventsReusingAClosingSocketWithoutExtraRequests(): Unit = runBlocking {
+        for (options in listOf(listOf("X-Transport, ClOsE"), listOf("close", "X-Transport"), listOf("X-Transport"))) {
+            MockWebServer().use { server ->
+                server.enqueue(range(0, cut - 1).apply { options.forEach { addHeader("Connection", it) } })
+                server.enqueue(range(cut, media.lastIndex))
+                val item = downloadItem(server.url("/media").toString())
+                val out = transferAndroidDownload(item, temporary.newFolder(), null,
+                    onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                assertContentEquals(media, out.readBytes())
+                assertEquals(2, server.requestCount)
+                assertEquals(0, server.takeRequest().sequenceNumber)
+                val next = server.takeRequest()
+                assertEquals(if (options == listOf("X-Transport")) 1 else 0, next.sequenceNumber)
+                assertEquals("bytes=$cut-", next.getHeader("Range"))
+                assertEquals(tag, next.getHeader("If-Range"))
+            }
+        }
+    }
+
+    @Test fun ignoredRangeWithMatchingTagRetainsMeasuredTotalAndVerifiedBytes(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong())
+            val dir = temporary.newFolder()
+            val saved = File(dir, "${item.fileName}.part")
+            val prefix = media.copyOf(cut + 5)
+            saved.writeBytes(prefix)
+            // A parseable MP4 prefix with clean chunked EOF is still not the entire known file.
+            server.enqueue(MockResponse().setHeader("ETag", tag).setChunkedBody(Buffer().write(testClip()), 8192))
+            server.enqueue(range(prefix.size, media.lastIndex))
+            val out = transferAndroidDownload(item, dir, tag, quickReconnect = true,
+                onHeaders = { total, _ -> assertEquals(item.totalBytes, total) },
+                onReconnect = { bytes, total ->
+                    assertEquals(prefix.size.toLong(), bytes)
+                    assertEquals(item.totalBytes, total)
+                    assertContentEquals(prefix, saved.readBytes())
+                }, onProgress = { _, _ -> })
+            assertContentEquals(media, out.readBytes())
+            assertEquals(2, server.requestCount)
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("bytes=${prefix.size}-", request.getHeader("Range"))
+                assertEquals(tag, request.getHeader("If-Range"))
+            }
+        }
+    }
+
+    @Test fun ignoredRangeVerifiesOverlapBeforeAppendingEvenWithTheSameTag(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong())
+            val dir = temporary.newFolder()
+            val prefix = media.copyOf(cut + 5)
+            val partial = File(dir, "${item.fileName}.part").apply { writeBytes(prefix) }
+            val changed = media.copyOf().apply { this[cut] = (this[cut] + 1).toByte() }
+            server.enqueue(MockResponse().setHeader("ETag", tag).setBody(Buffer().write(changed)))
+            server.enqueue(MockResponse().setHeader("ETag", tag).setChunkedBody(Buffer().write(media), 65536))
+            assertFailsWith<InvalidDownloadRange> {
+                transferAndroidDownload(item, dir, tag, quickReconnect = true,
+                    onHeaders = { _, _ -> }, onProgress = { _, _ -> error("unverified prefix") })
+            }
+            assertEquals(1, server.requestCount)
+            assertContentEquals(prefix, partial.readBytes())
+            val out = transferAndroidDownload(item, dir, tag,
+                onHeaders = { total, _ -> assertEquals(item.totalBytes, total) },
+                onProgress = { bytes, _ -> assertTrue(bytes > prefix.size) })
+            assertContentEquals(media, out.readBytes())
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun shortChunkedBodyBeyondVerifiedPrefixDoesNotBecomeComplete(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong())
+            val dir = temporary.newFolder()
+            val partial = File(dir, "${item.fileName}.part").apply { writeBytes(media.copyOf(cut)) }
+            server.enqueue(MockResponse().setHeader("ETag", tag)
+                .setChunkedBody(Buffer().write(media, 0, 2 * cut), 65536))
+            assertFailsWith<EOFException> {
+                transferAndroidDownload(item, dir, tag,
+                    onHeaders = { total, _ -> assertEquals(item.totalBytes, total) }, onProgress = { _, _ -> })
+            }
+            assertContentEquals(media.copyOf(2 * cut), partial.readBytes())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun cancellingDuringOverlapKeepsRealPrefixForTheNextNetwork(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val item = downloadItem(server.url("/media").toString()).copy(
+                downloadedBytes = cut.toLong(), totalBytes = media.size.toLong())
+            val original = scheduler.store.begin(item)
+            scheduler.store.update(item.fileName, original.generation) { it.copy(validator = tag) }
+            scheduler.directory.mkdirs()
+            val prefix = media.copyOf(cut)
+            val partial = File(scheduler.directory, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(MockResponse().setHeader("ETag", tag).setBody(Buffer().write(media)))
+            val run = launch {
+                val job = coroutineContext.job
+                scheduler.execute(original) { progress ->
+                    if (progress.item.downloadedBytes in 1L until cut.toLong()) {
+                        assertEquals(progress, scheduler.store.transfers.value[item.fileName])
+                        assertEquals(cut.toLong(), scheduler.store.get(item.fileName)?.item?.downloadedBytes)
+                        job.cancel()
+                    }
+                }
+            }
+            run.join()
+            assertTrue(run.isCancelled)
+            assertEquals(1, server.requestCount)
+            assertContentEquals(prefix, partial.readBytes())
+            val next = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val restored = assertNotNull(next.store.get(item.fileName))
+            assertEquals(cut.toLong(), restored.item.downloadedBytes)
+            assertEquals(item.totalBytes, restored.item.totalBytes)
+            assertEquals(tag, restored.validator)
+            server.enqueue(range(cut, media.lastIndex))
+            assertFalse(next.execute(restored) {})
+            assertEquals(2, server.requestCount)
+            repeat(2) { assertEquals("bytes=$cut-", server.takeRequest().getHeader("Range")) }
+            assertContentEquals(media, File(next.directory, item.fileName).readBytes())
+        }
+    }
+
+    @Test fun connectionDiagnosticsDistinguishFailuresWithoutExposingTheLink() {
+        val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+        val item = downloadItem()
+        val privateLink = "https://private.example/video?token=secret"
+        val errors = listOf(UnknownHostException(privateLink), ConnectException(privateLink),
+            SSLHandshakeException(privateLink), SocketTimeoutException(privateLink), SocketException(privateLink),
+            ProtocolException(privateLink), IOException(privateLink))
+        val messages = errors.map { error ->
+            scheduler.fail(scheduler.store.begin(item), error)
+            val message = assertNotNull(scheduler.store.get(item.fileName)?.item?.errorMessage)
+            assertFalse("private" in message || "secret" in message)
+            message
+        }
+        assertEquals(errors.size, messages.distinct().size)
+        assertTrue("DNS" in messages[0])
+        assertTrue("TLS" in messages[2])
     }
 
     @Test fun boundedPartialResponsesCompleteInOrder(): Unit = runBlocking {

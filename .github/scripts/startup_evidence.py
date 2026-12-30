@@ -98,14 +98,16 @@ BETA27 = Comparison(26, 27, "7d47bcc7b359e01a1f392b464573a66b61e19d38",
 
 BETA28_CONTROL = "486fab0bf129a676b2e827952e8678846d476572"
 BETA28_DIGEST = "51b974d6d6c43033da50bdf6e47748994883b48da6defdfa085d0dc2d7973e9a"
-TRIAL = Comparison(27, 28, BETA28_CONTROL, BETA28_DIGEST)
+BETA28 = Comparison(27, 28, BETA28_CONTROL, BETA28_DIGEST)
+TRIAL = Comparison(28, 29, "ca979a607f5e2138c3b1e55e311584961de6c838",
+                   "e443084b53cd0e6b55ad00f21c97d62529437ae39cc49d04f85d41da960a83a8")
 
 
 def pair_for_revision(revision):
     # Historical replays retain their own independently signed reference.
     if revision == "e2554c6004be2c0d0bc54410a5874beb2d85b1e5":
         return Comparison(27, 28, BETA28_CONTROL, BETA28_DIGEST, first_beta28=True)
-    return {BETA16.revision: BETA15, BETA17.revision: BETA16, BETA18.revision: BETA17, BETA19.revision: BETA18, BETA20.revision: BETA19, BETA21.revision: BETA20, BETA22.revision: BETA21, BETA23.revision: BETA22, BETA24.revision: BETA23, BETA25.revision: BETA24, BETA26.revision: BETA25, BETA27.revision: BETA26, TRIAL.revision: BETA27}.get(revision, TRIAL)
+    return {BETA16.revision: BETA15, BETA17.revision: BETA16, BETA18.revision: BETA17, BETA19.revision: BETA18, BETA20.revision: BETA19, BETA21.revision: BETA20, BETA22.revision: BETA21, BETA23.revision: BETA22, BETA24.revision: BETA23, BETA25.revision: BETA24, BETA26.revision: BETA25, BETA27.revision: BETA26, BETA28.revision: BETA27, TRIAL.revision: BETA28}.get(revision, TRIAL)
 
 
 # Keep BASE tied to the historical archive above.

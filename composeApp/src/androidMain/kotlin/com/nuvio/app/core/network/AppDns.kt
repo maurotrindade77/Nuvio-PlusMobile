@@ -36,7 +36,7 @@ internal object AppDns {
         private val now: () -> Long = ::dnsMonotonicMillis,
         private val mayWaitForNetwork: () -> Boolean = { true },
     ) {
-        private class Generation(val available: Boolean) {
+        private class Generation(val available: Boolean, val replacementDeadline: Long? = null) {
             var resolver: CloudflareDns? = null
         }
 
@@ -77,7 +77,7 @@ internal object AppDns {
                 return lookupIn(initial, hostname, deadline)
             } catch (error: CloudflareDns.LookupFailure) {
                 if (error is CloudflareDns.InvalidHost || Thread.currentThread().isInterrupted) throw error
-                // Only an obsolete generation makes an attempt eligible for recovery.
+                // Only a replacement network can make a failed lookup eligible for recovery.
                 val next = awaitReplacement(initial, deadline) ?: throw error
                 return lookupIn(next, hostname, deadline)
             }
@@ -101,11 +101,15 @@ internal object AppDns {
         }
 
         private fun awaitReplacement(previous: Generation, deadline: Long): Generation? = lock.withLock {
-            if (closed || generation === previous || now() >= deadline) return null
-            val waitUntil = minOf(deadline, now() + REPLACEMENT_WAIT_MS)
+            // A lookup can start between onLost and onAvailable. Share the handoff
+            // window with those callers without adding a new wait on every offline request.
+            if (closed || (generation === previous && previous.replacementDeadline == null) ||
+                now() >= deadline || Thread.currentThread().isInterrupted
+            ) return null
+            val waitUntil = minOf(deadline, generation.replacementDeadline ?: (now() + REPLACEMENT_WAIT_MS))
             var waitNanos = TimeUnit.MILLISECONDS.toNanos(waitUntil - now())
             while (!closed && !generation.available) {
-                if (!mayWaitForNetwork() || waitNanos <= 0 || now() >= waitUntil) return null
+                if (waitNanos <= 0 || now() >= waitUntil || !mayWaitForNetwork()) return null
                 try {
                     waitNanos = networkAvailable.awaitNanos(waitNanos)
                 } catch (_: InterruptedException) {
@@ -117,12 +121,16 @@ internal object AppDns {
         }
 
         fun test() = lock.withLock {
-            if (closed) return
+            if (closed) return@withLock
             val expected = generation
             diagnostic.start { start -> resolverFor(expected, start + CloudflareDns.TOTAL_MS).probe(start) }
         }
 
         fun networkChanged(available: Boolean = true) = replaceNetwork(available, shutdown = false)
+
+        fun internetRestored() {
+            if (cloudflareEnabled) lock.withLock { generation.resolver }?.internetRestored()
+        }
 
         fun close() = replaceNetwork(available = false, shutdown = true)
 
@@ -132,7 +140,7 @@ internal object AppDns {
                 val previous = generation.resolver
                 diagnostic.networkChanged()
                 closed = shutdown
-                generation = Generation(available)
+                generation = Generation(available, if (available || shutdown) null else now() + REPLACEMENT_WAIT_MS)
                 networkAvailable.signalAll()
                 previous
             }
@@ -197,7 +205,7 @@ internal object AppDns {
             }
 
             override fun onAvailable(network: Network) {
-                if (this.network == network) return
+                if (current !== session || this.network == network) return
                 this.network = network
                 if (current === session) validated.value = false
                 link = null
@@ -205,7 +213,7 @@ internal object AppDns {
             }
 
             override fun onLost(network: Network) {
-                if (this.network != network) return
+                if (current !== session || this.network != network) return
                 this.network = null
                 if (current === session) validated.value = false
                 link = null
@@ -214,11 +222,14 @@ internal object AppDns {
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 if (current !== session || network != this.network) return
-                validated.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                // Clear stale failures before a suspended player wakes and retries.
+                if (online && !validated.value) current.internetRestored()
+                validated.value = online
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                if (this.network != network) return
+                if (current !== session || this.network != network) return
                 val previous = link
                 link = linkProperties
                 if (previous != null && previous != linkProperties) changed()

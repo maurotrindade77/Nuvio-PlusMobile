@@ -61,3 +61,12 @@ internal fun formatBytes(bytes: Long): String {
         else -> "$bytes ${localizedByteUnit("B")}"
     }
 }
+
+internal val DownloadItem.canChooseAnotherSource: Boolean
+    get() = (status == DownloadStatus.Failed || status == DownloadStatus.Paused) &&
+        videoId.isNotBlank() && parentMetaId.isNotBlank()
+
+internal fun List<DownloadItem>.downloadingByShow(): Map<String, Int> =
+    filter { it.isEpisode && it.status == DownloadStatus.Downloading }
+        .groupingBy { it.parentMetaId }
+        .eachCount()

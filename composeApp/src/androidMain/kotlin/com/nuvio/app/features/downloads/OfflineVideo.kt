@@ -20,7 +20,10 @@ import java.io.IOException
 import java.io.RandomAccessFile
 
 internal open class InvalidOfflineVideo : IOException("Invalid or unsupported video")
-internal class InvalidDownloadRange : InvalidOfflineVideo()
+// Reject the response without deleting any previously verified bytes.
+internal class InvalidDownloadRange(val reason: Reason = Reason.Range) : InvalidOfflineVideo() {
+    enum class Reason { Range, Changed, Playlist, NonVideo, Empty, Encoding }
+}
 internal class InsufficientStorage : IOException("Insufficient storage")
 
 // Reading a local sample also handles extensionless URLs and MP4 indexes at EOF.

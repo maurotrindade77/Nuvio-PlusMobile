@@ -25,10 +25,15 @@ internal class ProgressiveRangeCheck(private val entry: HttpUrl) : Interceptor {
         val progressive = type.startsWith("video/") || type.startsWith("audio/") || file
         val range = request.header("Range")
         if (!progressive) return response
-        val issue = if (response.code == 206 && response.headers.values("Content-Range").size != 1)
-            IntervalIssue.RANGE
-        else validate(range, response.code, response.header("Content-Range"),
-            response.body.contentLength(), response.header("ETag"))
+        val issue = when {
+            response.code == 206 && response.headers("Content-Range").size != 1 -> IntervalIssue.RANGE
+            response.code == 206 && range == null && (
+                response.headers("Content-Length").size != 1 || response.header("Transfer-Encoding") != null ||
+                    response.headers("Content-Encoding").any { !it.equals("identity", true) }
+                ) -> IntervalIssue.RANGE
+            else -> validate(range, response.code, response.header("Content-Range"),
+                response.body.contentLength(), response.header("ETag"))
+        }
         if (issue != null) {
             response.close()
             throw MediaIntervalFailure(issue)
@@ -42,14 +47,23 @@ internal class ProgressiveRangeCheck(private val entry: HttpUrl) : Interceptor {
     @Synchronized
     private fun validate(request: String?, code: Int, served: String?, length: Long, tag: String?): IntervalIssue? {
         val total = if (code == 206) {
-            val asked = RANGE.matchEntire(request.orEmpty())?.groupValues ?: return IntervalIssue.RANGE
             val interval = CONTENT.matchEntire(served.orEmpty())?.groupValues ?: return IntervalIssue.RANGE
             val first = interval[1].toLongOrNull() ?: return IntervalIssue.RANGE
             val last = interval[2].toLongOrNull() ?: return IntervalIssue.RANGE
-            if (first != asked[1].toLongOrNull() || last < first || last == Long.MAX_VALUE) return IntervalIssue.RANGE
-            if (asked[2].isNotEmpty() && last > (asked[2].toLongOrNull() ?: return IntervalIssue.RANGE)) return IntervalIssue.RANGE
+            if (last < first || last == Long.MAX_VALUE) return IntervalIssue.RANGE
             if (length >= 0 && length != last - first + 1) return IntervalIssue.RANGE
-            if (interval[3] == "*") null else interval[3].toLongOrNull()?.takeIf { it > last } ?: return IntervalIssue.RANGE
+            val advertisedSize = if (interval[3] == "*") null
+                else interval[3].toLongOrNull()?.takeIf { it > last } ?: return IntervalIssue.RANGE
+            if (request == null) {
+                // Some origins label the entire file as 206 even for a plain GET.
+                // Only accept a provably complete interval, never a prefix as EOF.
+                if (first != 0L || length != advertisedSize || last + 1 != advertisedSize) return IntervalIssue.RANGE
+            } else {
+                val asked = RANGE.matchEntire(request)?.groupValues ?: return IntervalIssue.RANGE
+                if (first != asked[1].toLongOrNull()) return IntervalIssue.RANGE
+                if (asked[2].isNotEmpty() && last > (asked[2].toLongOrNull() ?: return IntervalIssue.RANGE)) return IntervalIssue.RANGE
+            }
+            advertisedSize
         } else length.takeIf { it >= 0 }
         // A 200 response is read as an entire representation. Media3 performs the offset skip.
         if (total != null && size != null && total != size) return IntervalIssue.SIZE

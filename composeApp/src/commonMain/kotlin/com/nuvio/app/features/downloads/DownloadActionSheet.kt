@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -12,6 +14,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +34,7 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.nuvioTypeScale
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_another_source
 import nuvio.composeapp.generated.resources.vod_http_redirect_title
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_play
@@ -49,6 +53,7 @@ internal fun DownloadActionSheet(
     onPlay: () -> Unit,
     onToggleTransfer: () -> Unit,
     onOpenDetails: () -> Unit,
+    onChooseSource: () -> Unit,
     onDelete: () -> Unit,
 ) {
     if (item == null) return
@@ -74,6 +79,7 @@ internal fun DownloadActionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = nuvioSafeBottomPadding(tokens.spacing.screenHorizontal)),
         ) {
             DownloadSheetHeader(item = item, watchStatus = watchStatus)
@@ -82,7 +88,7 @@ internal fun DownloadActionSheet(
                 DownloadStatus.Completed -> NuvioBottomSheetActionRow(
                     icon = Icons.Rounded.PlayArrow,
                     title = stringResource(
-                        if (watchStatus.progress > 0f) Res.string.action_resume else Res.string.action_play,
+                        if (watchStatus.canResume) Res.string.action_resume else Res.string.action_play,
                     ),
                     onClick = { dismissAfter(onPlay) },
                 )
@@ -100,6 +106,13 @@ internal fun DownloadActionSheet(
                     icon = Icons.Rounded.Refresh,
                     title = stringResource(Res.string.action_retry),
                     onClick = { dismissAfter(onToggleTransfer) },
+                )
+            }
+            if (item.canChooseAnotherSource) {
+                NuvioBottomSheetActionRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    title = stringResource(Res.string.downloads_another_source),
+                    onClick = { dismissAfter(onChooseSource) },
                 )
             }
             NuvioBottomSheetActionRow(
@@ -152,14 +165,25 @@ private fun DownloadSheetHeader(
             }
             Text(
                 text = listOfNotNull(
-                    formatBytes(item.sizeOnDiskBytes).takeIf { item.sizeOnDiskBytes > 0L },
-                    item.providerName.takeIf { it.isNotBlank() },
+                    if (!item.isPlayable && item.hasKnownSize) {
+                        formatBytes(item.downloadedBytes) + " / " + formatBytes(item.totalBytes ?: 0L)
+                    } else {
+                        formatBytes(item.sizeOnDiskBytes).takeIf { item.sizeOnDiskBytes > 0L }
+                    },
+                    item.activeSubtitle(inShowPage = true),
                 ).joinToString(DownloadTextSeparator),
                 style = MaterialTheme.nuvioTypeScale.bodySm,
                 color = tokens.colors.textMuted,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (item.status == DownloadStatus.Failed && !item.errorMessage.isNullOrBlank()) {
+                Text(
+                    text = item.errorMessage,
+                    style = MaterialTheme.nuvioTypeScale.bodySm,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

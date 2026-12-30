@@ -1,6 +1,9 @@
 package com.nuvio.app.features.downloads
 
+import androidx.media3.common.MimeTypes
 import com.nuvio.app.core.network.withAppDns
+import com.nuvio.app.features.downloads.InvalidDownloadRange.Reason
+import com.nuvio.app.features.player.mimeTypeFromHeader
 import com.nuvio.app.features.player.sameMediaOrigin
 import java.io.DataInputStream
 import java.io.EOFException
@@ -92,7 +95,7 @@ private inline fun verifySavedPrefix(
             // OkHttp usually returns 8 KiB. Compare only new bytes on fragmented reads.
             val matches = if (count == received.size) received.contentEquals(saved)
                 else (0 until count).all { received[it] == saved[it] }
-            if (!matches) throw InvalidDownloadRange()
+            if (!matches) throw InvalidDownloadRange(Reason.Changed)
             remaining -= count
             onVerified(size - remaining)
         }
@@ -110,6 +113,25 @@ private fun Response.resumeValidator(): String? {
     val modified = headers.getDate("Last-Modified") ?: return null
     val date = headers.getDate("Date") ?: return null
     return headers("Last-Modified").singleOrNull()?.takeIf { date.time - modified.time >= 60_000L }
+}
+
+private fun Response.checkMediaType() {
+    val type = header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+    if (type.contains("mpegurl") || type.contains("dash+xml")) throw InvalidDownloadRange(Reason.Playlist)
+    if (type == "text/plain" && code == 200 && headers("Content-Type").size == 1 &&
+        header("WWW-Authenticate") == null && header("Proxy-Authenticate") == null
+    ) {
+        // Some hosts label a binary file as plain text. Peek only at the start of
+        // a full body, never an arbitrary range. Media3 still validates the saved sample.
+        val prefix = peekBody(12L).bytes()
+        when (mimeTypeFromHeader(prefix)) {
+            MimeTypes.VIDEO_MATROSKA -> return
+            MimeTypes.VIDEO_MP4 -> if (prefix[0] == 0.toByte()) return
+        }
+    }
+    if (type.startsWith("text/") || type.contains("json") || type == "application/xml") {
+        throw InvalidDownloadRange(Reason.NonVideo)
+    }
 }
 
 internal class DownloadHttpException(val statusCode: Int) : IOException("Download failed: HTTP $statusCode")
@@ -216,36 +238,39 @@ internal suspend fun transferAndroidDownload(
                         return@use
                     }
                     if (!response.isSuccessful) throw DownloadHttpException(response.code)
-                    val type = response.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
-                    if ((response.code != 200 && response.code != 206) ||
-                        type.startsWith("text/") || type.contains("json") || type.contains("mpegurl") ||
-                        type.contains("dash+xml") || type == "application/xml"
-                    ) throw InvalidDownloadRange()
+                    if (response.code == 204 || response.code == 205) throw InvalidDownloadRange(Reason.Empty)
+                    if (response.code != 200 && response.code != 206) throw InvalidDownloadRange()
                     val range = response.headers("Content-Range").singleOrNull()?.let(::parseDownloadContentRange)
                     val resumed = response.code == 206
-                    if (response.headers("Content-Encoding").any { !it.equals("identity", true) } ||
-                        (!resumed && response.header("Content-Range") != null) || (retryingFull && resumed)
-                    ) throw InvalidDownloadRange()
-                    if (resumed && (range == null || range.first != offset)) {
-                        throw IOException("Server returned an invalid download range")
+                    if (response.headers("Content-Encoding").any { !it.equals("identity", true) }) {
+                        throw InvalidDownloadRange(Reason.Encoding)
                     }
+                    if ((!resumed && response.header("Content-Range") != null) ||
+                        (resumed && (retryingFull || range == null || range.first != offset))
+                    ) throw InvalidDownloadRange()
                     val body = response.body
                     val contentLength = body.contentLength().takeIf { it >= 0L }
-                    if (contentLength == 0L) throw InvalidDownloadRange()
+                    if (contentLength == 0L) throw InvalidDownloadRange(Reason.Empty)
+                    response.checkMediaType()
                     val responseValidator = response.resumeValidator()
                     val sameVersion = resumeToken != null && resumeToken == responseValidator
                     val verifyOverlap = !resumed && sameVersion && !retryingFull && offset > 0L
                     val startingBytes = if (resumed || verifyOverlap) offset else 0L
-                    // A chunked 200 without Content-Length does not invalidate a
-                    // previously measured size for this exact representation.
-                    val totalBytes = if (resumed) range?.total else
-                        contentLength ?: expectedTotal.takeIf { verifyOverlap }
+                    // A wildcard in a 206 is legal. Reuse a measured total only for
+                    // a resumed request confirmed by the same strong entity tag.
+                    val totalBytes = if (resumed) {
+                        range?.total ?: expectedTotal.takeIf {
+                            offset > 0L && sameVersion && responseValidator?.startsWith('"') == true
+                        }
+                    } else contentLength ?: expectedTotal.takeIf { verifyOverlap }
                     if (totalBytes != null && startingBytes > totalBytes) throw InvalidDownloadRange()
                     // The server may supply less than the entire remaining representation.
                     // Validate both the advertised slice and its actual bytes before advancing.
                     val endExclusive = if (resumed) {
                         segments++
-                        if (range == null || totalBytes == null) throw InvalidDownloadRange()
+                        if (range == null || totalBytes == null || range.last >= totalBytes) {
+                            throw InvalidDownloadRange()
+                        }
                         val length = range.last - range.first + 1L
                         if (contentLength != null && contentLength != length) throw InvalidDownloadRange()
                         if (range.last + 1L < totalBytes && (responseValidator == null || length < MIN_NONFINAL_BYTES)) {
@@ -262,11 +287,11 @@ internal suspend fun transferAndroidDownload(
                             restarted = true
                             return@use
                         }
-                        if (responseValidator != resumeToken) throw InvalidDownloadRange()
+                        if (responseValidator != resumeToken) throw InvalidDownloadRange(Reason.Changed)
                     }
                     // Reject a length conflict before truncating a known representation.
                     if (sameVersion && expectedTotal != null && totalBytes != null && totalBytes != expectedTotal) {
-                        throw InvalidDownloadRange()
+                        throw InvalidDownloadRange(Reason.Changed)
                     }
                     val outputFile = if (retryingFull) staging.also { replacement = it } else partial
                     val reclaimable = if (startingBytes == 0L) outputFile.length() else 0L
@@ -386,11 +411,13 @@ internal suspend fun transferAndroidDownload(
 
 internal data class DownloadRange(val first: Long, val last: Long, val total: Long?)
 
+private val downloadContentRange = Regex("""bytes[ \t]+([0-9]+)-([0-9]+)/([0-9]+|\*)""", RegexOption.IGNORE_CASE)
+
 internal fun parseDownloadContentRange(value: String): DownloadRange? {
-    val match = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)").matchEntire(value.trim()) ?: return null
+    val match = downloadContentRange.matchEntire(value.trim()) ?: return null
     val start = match.groupValues[1].toLongOrNull() ?: return null
     val end = match.groupValues[2].toLongOrNull() ?: return null
-    val total = match.groupValues[3].toLongOrNull()
+    val total = if (match.groupValues[3] == "*") null else match.groupValues[3].toLongOrNull() ?: return null
     if (end < start || (total != null && end >= total)) return null
     return DownloadRange(start, end, total)
 }

@@ -19,6 +19,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.nuvio.app.core.network.AppDns
 import com.nuvio.app.features.addons.AddonStorage
+import com.nuvio.app.features.downloads.InvalidDownloadRange.Reason
 import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 import java.io.EOFException
@@ -319,8 +320,20 @@ internal class AndroidDownloadScheduler(val context: Context) {
     private fun safeFailure(error: Exception): String {
         val pt = Locale.getDefault().language == "pt"
         return when (error) {
-            is InvalidDownloadRange -> if (pt) "Resposta inválida da fonte. Verifique o arquivo ou troque a fonte."
-                else "Invalid response. Check the file or try another source."
+            is InvalidDownloadRange -> when (error.reason) {
+                Reason.Playlist -> if (pt) "A fonte enviou uma lista de reprodução. Escolha um arquivo de vídeo."
+                    else "The source returned a playlist. Choose a video file."
+                Reason.NonVideo -> if (pt) "A fonte enviou texto em vez de vídeo. Troque a fonte."
+                    else "The source returned text instead of video. Try another source."
+                Reason.Empty -> if (pt) "A fonte enviou uma resposta vazia. Troque a fonte."
+                    else "The source returned an empty response. Try another source."
+                Reason.Encoding -> if (pt) "A fonte usa uma codificação incompatível. Troque a fonte."
+                    else "Unsupported response encoding. Try another source."
+                Reason.Changed -> if (pt) "O arquivo mudou durante o download. Troque a fonte."
+                    else "The file changed during download. Try another source."
+                Reason.Range -> if (pt) "A fonte enviou um trecho inválido. Troque a fonte."
+                    else "The source returned an invalid file range. Try another source."
+            }
             is InvalidOfflineVideo -> if (pt) "Vídeo inválido ou incompatível" else "Invalid or unsupported video"
             is InsufficientStorage -> if (pt) "Espaço insuficiente" else "Insufficient storage"
             is DownloadRevoked -> if (pt) "Fonte desativada" else "Source disabled"

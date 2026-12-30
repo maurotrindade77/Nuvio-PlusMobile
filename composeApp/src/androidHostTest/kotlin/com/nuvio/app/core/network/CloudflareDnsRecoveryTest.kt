@@ -138,6 +138,69 @@ class CloudflareDnsRecoveryTest {
         assertEquals(1, resolvers.size)
     }
 
+    @Test fun sameHostCanResolveBeforeAnOldLookupFinishesAndLateAnswersCannotReplaceIt() {
+        for (oldCode in listOf(Rcode.NOERROR, Rcode.NXDOMAIN)) {
+            val started = CountDownLatch(2)
+            val finishOld = CountDownLatch(1)
+            val requests = AtomicInteger()
+            val session = session(now = { 0L }) { _, _, query, _ ->
+                if (requests.incrementAndGet() <= 2) {
+                    started.countDown()
+                    assertTrue(finishOld.await(5, TimeUnit.SECONDS))
+                    dnsReply(query, code = oldCode)
+                } else dnsReply(query, addressSuffix = 9)
+            }
+            val old = lookup(session)
+            try {
+                assertTrue(started.await(2, TimeUnit.SECONDS))
+                session.internetRestored()
+                assertNewAddresses(lookup(session, "STREAM.example."))
+                assertFalse(old.isDone)
+            } finally {
+                finishOld.countDown()
+            }
+            if (oldCode == Rcode.NOERROR) {
+                assertEquals(2, old.get(2, TimeUnit.SECONDS).size)
+            } else {
+                assertTrue(failure(old) is CloudflareDns.LookupFailure)
+            }
+            assertNewAddresses(lookup(session))
+            assertEquals(4, requests.get())
+        }
+    }
+
+    @Test fun oldOwnerFinishingCannotDetachNewSharedWork() {
+        val oldStarted = CountDownLatch(2)
+        val newStarted = CountDownLatch(2)
+        val requests = AtomicInteger()
+        val finishOld = CountDownLatch(1)
+        val session = session(now = { 0L }) { _, _, query, _ ->
+            if (requests.incrementAndGet() <= 2) {
+                oldStarted.countDown()
+                assertTrue(finishOld.await(5, TimeUnit.SECONDS))
+                dnsReply(query)
+            } else {
+                blocked(newStarted)
+                dnsReply(query, addressSuffix = 9)
+            }
+        }
+        val old = lookup(session)
+        val current = try {
+            assertTrue(oldStarted.await(2, TimeUnit.SECONDS))
+            session.internetRestored()
+            lookup(session).also { assertTrue(newStarted.await(2, TimeUnit.SECONDS)) }
+        } finally {
+            finishOld.countDown()
+        }
+        assertEquals(2, old.get(2, TimeUnit.SECONDS).size)
+        val shared = lookup(session)
+        assertThrows(TimeoutException::class.java) { shared.get(75, TimeUnit.MILLISECONDS) }
+        release.countDown()
+        assertNewAddresses(current)
+        assertNewAddresses(shared)
+        assertEquals(4, requests.get())
+    }
+
     @Test fun lossWithoutAReplacementWaitsAtMostOneSecond() {
         val started = CountDownLatch(2)
         val waitingForNetwork = CountDownLatch(1)

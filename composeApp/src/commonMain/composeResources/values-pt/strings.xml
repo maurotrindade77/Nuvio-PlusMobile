@@ -516,6 +516,28 @@
     <string name="detail_trailer_category_count">%1$s (%2$d)</string>
     <string name="detail_trailers_title">Trailers</string>
     <string name="downloads_empty_episodes">Nenhum episódio concluído</string>
+    <string name="downloads_missing_local_video">O vídeo salvo está indisponível. Verifique o armazenamento ou baixe o arquivo novamente.</string>
+    <string name="downloads_another_source">Escolher outra fonte</string>
+    <string name="downloads_play_episode">Assistir %1$s</string>
+    <string name="downloads_continue_episode">Continuar %1$s</string>
+    <string name="downloads_section_pending">Pendentes</string>
+    <string name="downloads_delete_message">Você vai liberar %1$s neste dispositivo.</string>
+    <string name="downloads_delete_title">Excluir %1$s?</string>
+    <string name="downloads_downloading_count">Baixando agora • %1$d</string>
+    <string name="downloads_empty_message">Pressione uma fonte e escolha Baixar arquivo para assistir offline.</string>
+    <string name="downloads_pause_all">Pausar todos</string>
+    <string name="downloads_resume_all">Retomar todos</string>
+    <string name="downloads_section_downloaded">Baixados</string>
+    <string name="downloads_speed">%1$s/s</string>
+    <string name="downloads_watched_count">Assistidos • %1$d</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episódio</item>
+        <item quantity="other">%1$d episódios</item>
+    </plurals>
+    <plurals name="downloads_titles">
+        <item quantity="one">%1$d título</item>
+        <item quantity="other">%1$d títulos</item>
+    </plurals>
     <string name="downloads_empty_title">Ainda sem transferências</string>
     <string name="downloads_episode_count">Episódios transferidos: %1$d</string>
     <string name="downloads_section_active">Ativas</string>

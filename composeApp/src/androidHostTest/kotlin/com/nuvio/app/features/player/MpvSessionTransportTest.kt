@@ -22,7 +22,10 @@ class MpvSessionTransportTest {
 
     // The server deliberately holds the remaining bytes until the assertion completes.
     // No sleep or throughput estimate is needed to distinguish forwarding from buffering.
-    private fun withStalledBody(check: (MpvSessionTransport, BufferedSource, Socket) -> Unit) {
+    private fun withStalledBody(
+        firstBlock: ByteArray = "a".repeat(1024).toByteArray(),
+        check: (MpvSessionTransport, BufferedSource, Socket) -> Unit,
+    ) {
         val scope = scope()
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dispatcher(scope.dispatcher).build()
         val address = InetAddress.getByName("127.0.0.1")
@@ -43,7 +46,7 @@ class MpvSessionTransportTest {
                         peer.soTimeout = 5000
                         assertEquals("GET /video HTTP/1.1", peer.source().buffer().headers())
                         peer.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n" +
-                            "Content-Length: 65536\r\n\r\n" + "a".repeat(1024)).toByteArray())
+                            "Content-Length: 65536\r\n\r\n").toByteArray() + firstBlock)
                         val stream = player.source().buffer()
                         assertEquals("HTTP/1.1 200 Media", stream.headers())
                         assertEquals(0, scope.dispatcher.runningCallsCount())
@@ -57,6 +60,43 @@ class MpvSessionTransportTest {
     @Test fun shortFirstBlockReachesPlayerBeforeNextBlockOrEndOfFile() {
         withStalledBody { _, stream, _ ->
             assertEquals("a".repeat(1024), stream.readUtf8(1024L))
+        }
+    }
+
+    @Test fun tinyBinaryHeadersReachMpvWithoutWaitingForAnotherPacket() {
+        val tsPacket = byteArrayOf(0x47, 0x40, 0x00, 0x10) + ByteArray(184)
+        val ebml = byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte())
+        val boxes = listOf("ftyp", "styp", "moof", "moov", "mdat").map {
+            byteArrayOf(0, 0, 0, 32) + it.encodeToByteArray()
+        }
+        for (bytes in boxes + listOf(tsPacket, ebml)) {
+            withStalledBody(bytes) { _, stream, _ ->
+                assertContentEquals(bytes, stream.readByteArray(bytes.size.toLong()))
+            }
+        }
+    }
+
+    @Test fun misleadingVideoMetadataCannotExposePlaylistAddresses() {
+        MockWebServer().use { origin ->
+            val client = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+            MpvSessionTransport(scope(), client) { true }.use { transport ->
+                val route = transport.register(origin.url("/video.mp4").toString(), emptyMap())
+                val request = Request.Builder().url(route).build()
+                val remote = origin.url("/child.m3u8?token=example")
+                origin.enqueue(MockResponse().setHeader("Content-Type", "video/mp4")
+                    .setChunkedBody("\uFEFF   #EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n$remote\n", 1))
+                client.newCall(request).execute().use {
+                    assertEquals(200, it.code)
+                    val data = it.body.string()
+                    assertTrue(data.startsWith("#EXTM3U"))
+                    assertFalse("token" in data)
+                    assertFalse(remote.toString() in data)
+                }
+                origin.enqueue(MockResponse().setHeader("Content-Type", "video/mp4")
+                    .setBody("   <ftyp>not a media file</ftyp>"))
+                client.newCall(request).execute().use { assertEquals(415, it.code) }
+                assertEquals(2, origin.requestCount)
+            }
         }
     }
 

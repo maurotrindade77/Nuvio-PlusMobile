@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSectionLabel
@@ -54,12 +55,16 @@ import nuvio.composeapp.generated.resources.vod_http_redirect_title
 import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_delete_confirm_message
 import nuvio.composeapp.generated.resources.compose_settings_root_downloads_title
+import nuvio.composeapp.generated.resources.downloads_continue_episode
+import nuvio.composeapp.generated.resources.downloads_play_episode
+import nuvio.composeapp.generated.resources.downloads_section_pending
 import nuvio.composeapp.generated.resources.downloads_delete_message
 import nuvio.composeapp.generated.resources.downloads_delete_title
 import nuvio.composeapp.generated.resources.downloads_empty_message
 import nuvio.composeapp.generated.resources.downloads_empty_title
 import nuvio.composeapp.generated.resources.downloads_episodes
 import nuvio.composeapp.generated.resources.downloads_open_directory
+import nuvio.composeapp.generated.resources.downloads_missing_local_video
 import nuvio.composeapp.generated.resources.downloads_open_directory_failed
 import nuvio.composeapp.generated.resources.downloads_pause_all
 import nuvio.composeapp.generated.resources.downloads_resume_all
@@ -76,8 +81,9 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun DownloadsScreen(
     onBack: () -> Unit,
-    onOpenDownload: (DownloadItem) -> Unit,
+    onOpenDownload: (DownloadItem) -> Boolean,
     onOpenDetails: (DownloadItem) -> Unit,
+    onChooseSource: (DownloadItem) -> Unit,
     initialShowId: String? = null,
     onNavigateToShow: ((showId: String, title: String) -> Unit)? = null,
     onBackFromShow: (() -> Unit)? = null,
@@ -102,13 +108,26 @@ fun DownloadsScreen(
     var actionsItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val speeds = rememberDownloadSpeeds(uiState.items)
-    val watchStatusOf = remember(watchProgressState, watchedState) {
-        { item: DownloadItem -> item.watchStatus(watchProgressState) }
+    val progressIndex = remember(watchProgressState.entries) { DownloadProgressIndex(watchProgressState.entries) }
+    val watchStatusOf = remember(progressIndex, watchedState) {
+        { item: DownloadItem -> item.watchStatus(progressIndex) }
     }
     val openDownloadsDirectoryFailedText = stringResource(Res.string.downloads_open_directory_failed)
     val selectedShowTitle = remember(selectedShowId, uiState.items) {
         selectedShowId?.let { showId ->
             uiState.items.firstOrNull { it.isEpisode && it.parentMetaId == showId }?.title
+        }
+    }
+    // Storage can become unavailable after the library is loaded. Skip that
+    // shortcut for this visit only, without removing the record or its URI.
+    var unavailableIds by remember(selectedShowId) { mutableStateOf(emptySet<String>()) }
+    val missingVideoText = stringResource(Res.string.downloads_missing_local_video)
+    val onPlay: (DownloadItem) -> Unit = { item ->
+        if (!onOpenDownload(item)) {
+            unavailableIds = unavailableIds + item.id
+            NuvioToastController.show(missingVideoText)
+        } else if (item.id in unavailableIds) {
+            unavailableIds = unavailableIds - item.id
         }
     }
     val onOpenActions: (DownloadItem) -> Unit = { actionsItemId = it.id }
@@ -181,7 +200,7 @@ fun DownloadsScreen(
                 items = uiState.items,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
-                onPlay = onOpenDownload,
+                onPlay = onPlay,
                 onOpenShow = { item ->
                     onNavigateToShow?.invoke(item.parentMetaId, item.title) ?: run { selectedShowId = item.parentMetaId }
                 },
@@ -190,12 +209,13 @@ fun DownloadsScreen(
             )
         } else {
             downloadsShowContent(
+                unavailableIds = unavailableIds,
                 episodes = uiState.items
                     .filter { it.isEpisode && it.parentMetaId == showId }
                     .sortedForSeriesDownloads(),
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
-                onPlay = onOpenDownload,
+                onPlay = onPlay,
                 onToggle = onToggle,
                 onOpenActions = onOpenActions,
             )
@@ -207,9 +227,13 @@ fun DownloadsScreen(
         item = actionsItem,
         watchStatus = actionsItem?.let(watchStatusOf) ?: DownloadWatchStatus(),
         onDismiss = { actionsItemId = null },
-        onPlay = { actionsItem?.let(onOpenDownload) },
+        onPlay = { actionsItem?.let(onPlay) },
         onToggleTransfer = { actionsItem?.let(onToggle) },
         onOpenDetails = { actionsItem?.let(onOpenDetails) },
+        onChooseSource = {
+            actionsItemId = null
+            actionsItem?.let(onChooseSource)
+        },
         onDelete = { deleteItemId = actionsItem?.id },
     )
 
@@ -263,7 +287,9 @@ private fun LazyListScope.downloadsRootContent(
             val hasDownloading = activeItems.any { it.status == DownloadStatus.Downloading }
             val hasPaused = activeItems.any { it.status == DownloadStatus.Paused }
             SectionHeader(
-                title = stringResource(Res.string.downloads_section_active),
+                title = stringResource(
+                    if (hasDownloading) Res.string.downloads_section_active else Res.string.downloads_section_pending,
+                ),
                 actionText = when {
                     activeItems.size < 2 -> null
                     hasDownloading -> stringResource(Res.string.downloads_pause_all)
@@ -315,6 +341,7 @@ private fun LazyListScope.downloadsRootContent(
 }
 
 private fun LazyListScope.downloadsShowContent(
+    unavailableIds: Set<String>,
     episodes: List<DownloadItem>,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
@@ -330,14 +357,32 @@ private fun LazyListScope.downloadsShowContent(
     }
 
     item(key = "summary") {
-        val watchedCount = episodes.count { watchStatusOf(it).isWatched }
-        SummaryText(
-            listOfNotNull(
-                pluralStringResource(Res.plurals.downloads_episodes, episodes.size, episodes.size),
-                formatBytes(episodes.sumOf { it.sizeOnDiskBytes }),
-                stringResource(Res.string.downloads_watched_count, watchedCount).takeIf { watchedCount > 0 },
-            ),
-        )
+        val saved = episodes.filter { it.isPlayable }.distinctBy { it.logicalContentKey }
+        val statuses = remember(saved, watchStatusOf) { saved.associate { it.id to watchStatusOf(it) } }
+        val suggestion = remember(saved, statuses, unavailableIds) {
+            saved.offlineSuggestion(statuses, unavailableIds)
+        }
+        val watchedCount = statuses.values.count { it.isWatched }
+        val episodeCount = episodes.distinctBy { it.logicalContentKey }.size
+        Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12)) {
+            SummaryText(
+                listOfNotNull(
+                    pluralStringResource(Res.plurals.downloads_episodes, episodeCount, episodeCount),
+                    formatBytes(episodes.sumOf { it.sizeOnDiskBytes }),
+                    stringResource(Res.string.downloads_watched_count, watchedCount).takeIf { watchedCount > 0 },
+                ),
+            )
+            if (suggestion != null) {
+                val resume = statuses.getValue(suggestion.id).canResume
+                NuvioPrimaryButton(
+                    text = stringResource(
+                        if (resume) Res.string.downloads_continue_episode else Res.string.downloads_play_episode,
+                        suggestion.episodeCode().orEmpty(),
+                    ),
+                    onClick = { onPlay(suggestion) },
+                )
+            }
+        }
     }
 
     episodes
@@ -346,6 +391,7 @@ private fun LazyListScope.downloadsShowContent(
         .sortedBy { (season, _) -> season }
         .forEach { (season, seasonEpisodes) ->
             item(key = "season_$season") {
+                val count = seasonEpisodes.distinctBy { it.logicalContentKey }.size
                 SectionHeader(
                     title = if (season == 0) {
                         stringResource(Res.string.episodes_specials)
@@ -353,7 +399,7 @@ private fun LazyListScope.downloadsShowContent(
                         stringResource(Res.string.episodes_season, season)
                     },
                     detail = listOf(
-                        pluralStringResource(Res.plurals.downloads_episodes, seasonEpisodes.size, seasonEpisodes.size),
+                        pluralStringResource(Res.plurals.downloads_episodes, count, count),
                         formatBytes(seasonEpisodes.sumOf { it.sizeOnDiskBytes }),
                     ).joinToString(DownloadTextSeparator),
                 )
@@ -503,9 +549,7 @@ private sealed interface DownloadedEntry {
 
 private fun List<DownloadItem>.downloadedEntries(): List<DownloadedEntry> {
     val completed = filter { it.status == DownloadStatus.Completed }
-    val downloadingByShow = filter { it.isEpisode && it.status != DownloadStatus.Completed }
-        .groupingBy { it.parentMetaId }
-        .eachCount()
+    val downloadingByShow = downloadingByShow()
     val movies = completed
         .filterNot { it.isEpisode }
         .map { DownloadedEntry.Movie(it) }

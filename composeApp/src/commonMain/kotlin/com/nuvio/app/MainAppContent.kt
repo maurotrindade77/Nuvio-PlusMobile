@@ -110,6 +110,7 @@ import com.nuvio.app.features.collection.CollectionSyncService
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
+import com.nuvio.app.features.downloads.canChooseAnotherSource
 import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.home.ContinueWatchingRewatchMarks
@@ -909,12 +910,16 @@ internal fun MainAppContent(
             }
         }
 
-        fun openDownloadedItem(item: DownloadItem) {
-            val sourceUrl = DownloadsRepository.playableLocalFileUri(item) ?: return
-            val resumeEntry = item.videoId
-                .takeIf { it.isNotBlank() }
-                ?.let(WatchProgressRepository::progressForVideo)
-                ?.takeIf { it.isResumable }
+        fun resumeForDownload(item: DownloadItem) = WatchProgressRepository.progressForVideo(
+            videoId = item.videoId,
+            parentMetaId = item.parentMetaId,
+            seasonNumber = item.seasonNumber,
+            episodeNumber = item.episodeNumber,
+        )?.takeIf { it.isResumable }
+
+        fun openDownloadedItem(item: DownloadItem): Boolean {
+            val sourceUrl = DownloadsRepository.playableLocalFileUri(item) ?: return false
+            val resumeEntry = resumeForDownload(item)
 
             val playerLaunch = PlayerLaunch(
                 profileId = activePlaybackProfileId,
@@ -944,10 +949,11 @@ internal fun MainAppContent(
             )
             if (playerSettingsUiState.externalPlayerEnabled) {
                 coroutineScope.launch { openExternalPlayback(playerLaunch) }
-                return
+                return true
             }
             val launchId = PlayerLaunchStore.put(playerLaunch)
             navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title))
+            return true
         }
 
         fun openExternalStreamUrl(url: String): Boolean {
@@ -1103,6 +1109,30 @@ internal fun MainAppContent(
             )
             navController.navigate(
                 StreamRoute(launchId = streamLaunchId, title = title),
+            )
+        }
+
+        fun chooseDownloadSource(item: DownloadItem) {
+            if (!item.canChooseAnotherSource) return
+            val resume = resumeForDownload(item)
+            launchPlaybackWithDownloadPreference(
+                type = item.contentType,
+                videoId = item.videoId,
+                parentMetaId = item.parentMetaId,
+                parentMetaType = item.parentMetaType,
+                title = item.title,
+                logo = item.logo,
+                poster = item.poster,
+                background = item.background,
+                seasonNumber = item.seasonNumber,
+                episodeNumber = item.episodeNumber,
+                episodeTitle = item.episodeTitle,
+                episodeThumbnail = item.episodeThumbnail,
+                pauseDescription = null,
+                resumePositionMs = resume?.lastPositionMs,
+                resumeProgressFraction = resume?.progressFraction,
+                manualSelection = true,
+                startFromBeginning = false,
             )
         }
 
@@ -1753,6 +1783,7 @@ internal fun MainAppContent(
                         navController = navController,
                         useNativeNavigation = useNativeNavigation,
                         onOpenDownload = ::openDownloadedItem,
+                        onChooseSource = ::chooseDownloadSource,
                     )
                 }
                 entry<DownloadShowRoute> { route ->
@@ -1760,6 +1791,7 @@ internal fun MainAppContent(
                         route = route,
                         navController = navController,
                         onOpenDownload = ::openDownloadedItem,
+                        onChooseSource = ::chooseDownloadSource,
                     )
                 }
                 entry<AddonsSettingsRoute> { route ->

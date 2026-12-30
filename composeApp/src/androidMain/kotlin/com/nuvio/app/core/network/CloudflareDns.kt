@@ -88,7 +88,14 @@ internal class CloudflareDns(
     private val lock = ReentrantLock(true)
     private val slotAvailable = lock.newCondition()
     private val cache = LinkedHashMap<Name, Cached>(64, 0.75f, true)
-    private val flights = HashMap<Name, FutureTask<Answer>>()
+    private inner class Flight(val name: Name, val deadline: Long) {
+        var started = false
+        val task = FutureTask<Answer> { runLookup(this) }
+    }
+    // New callers join only current work. Detached lookups still count toward
+    // admission limits and must be cancelled if the entire network goes away.
+    private val flights = HashMap<Name, Flight>()
+    private val admitted = HashSet<Flight>()
     private val pendingQueries = mutableMapOf<QueryCancellation, FutureTask<*>>()
     private var cooldowns = newCooldowns()
     private var activeLookups = 0
@@ -137,6 +144,9 @@ internal class CloudflareDns(
             // Give subsequent lookups a fresh set so a late timeout from the outage
             // cannot suppress a route on the working connection.
             cooldowns = newCooldowns()
+            // A player resuming now must not wait on the old, possibly stalled
+            // socket for this same host. Queued lookups haven't sent anything yet.
+            flights.values.removeAll { it.started }
             cache.values.removeAll { it.answer == null }
         }
     }
@@ -146,7 +156,7 @@ internal class CloudflareDns(
             if (closed) return
             closed = true
             cache.clear()
-            flights.values.forEach { it.cancel(false) }
+            admitted.forEach { it.task.cancel(false) }
             slotAvailable.signalAll()
             pendingQueries.toMap().also { pendingQueries.clear() }
         }
@@ -184,7 +194,7 @@ internal class CloudflareDns(
 
     private fun resolve(name: Name, deadline: Long): Answer {
         var owner = false
-        val task = lock.withLock {
+        val flight = lock.withLock {
             remaining(deadline)
             cache[name]?.let {
                 if (it.expires > now()) {
@@ -194,12 +204,16 @@ internal class CloudflareDns(
                 cache.remove(name)
             }
             flights[name] ?: run {
-                if (flights.size >= maxActiveLookups + maxWaitingLookups) throw Unavailable()
+                if (admitted.size >= maxActiveLookups + maxWaitingLookups) throw Unavailable()
                 owner = true
-                FutureTask { runLookup(name, deadline) }.also { flights[name] = it }
+                Flight(name, deadline).also {
+                    admitted.add(it)
+                    flights[name] = it
+                }
             }
         }
         try {
+            val task = flight.task
             if (owner) task.run()
             val answer = task.get(remaining(deadline), TimeUnit.MILLISECONDS)
             remaining(deadline)
@@ -218,11 +232,16 @@ internal class CloudflareDns(
             checkOpen()
             throw (e.cause as? UnknownHostException ?: Unavailable())
         } finally {
-            if (owner) lock.withLock { flights.remove(name) }
+            if (owner) lock.withLock {
+                admitted.remove(flight)
+                if (flights[name] === flight) flights.remove(name)
+            }
         }
     }
 
-    private fun runLookup(name: Name, deadline: Long): Answer {
+    private fun runLookup(flight: Flight): Answer {
+        val name = flight.name
+        val deadline = flight.deadline
         val routes = lock.withLock {
             val waitMs = minOf(queueTimeoutMs, remaining(deadline))
             val queueDeadline = now() + waitMs
@@ -239,6 +258,7 @@ internal class CloudflareDns(
                 throw Unavailable()
             }
             remaining(deadline)
+            flight.started = true
             activeLookups++
             cooldowns
         }
@@ -257,7 +277,8 @@ internal class CloudflareDns(
     }
 
     private fun remember(name: Name, answer: Answer?, expires: Long, routes: Array<LongArray>) = lock.withLock {
-        if (closed || expires <= now() || (answer == null && routes !== cooldowns)) return@withLock
+        // Never let a late address or NXDOMAIN overwrite a post-recovery answer.
+        if (closed || expires <= now() || routes !== cooldowns) return@withLock
         cache[name] = Cached(answer, expires)
         if (cache.size > MAX_CACHE) cache.remove(cache.keys.first())
     }

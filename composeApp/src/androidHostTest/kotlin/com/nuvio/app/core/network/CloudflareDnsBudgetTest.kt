@@ -55,6 +55,32 @@ class CloudflareDnsBudgetTest {
         }
     }
 
+    @Test fun revalidationDoesNotFreeAdmissionSlotsForWorkThatIsStillRunning() {
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val callers = Executors.newSingleThreadExecutor()
+        val dns = CloudflareDns(send = { _, query, _, _ ->
+            started.countDown()
+            assertTrue(release.await(5, TimeUnit.SECONDS))
+            dnsReply(query)
+        }, maxActiveLookups = 1, maxWaitingLookups = 0)
+        try {
+            val owner = callers.submit<List<InetAddress>> { dns.lookup("active.example") }
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            dns.internetRestored()
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("active.example") }
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("other.example") }
+            assertFalse(owner.isDone)
+            release.countDown()
+            assertEquals(2, owner.get(2, TimeUnit.SECONDS).size)
+            assertEquals(2, dns.lookup("other.example").size)
+        } finally {
+            release.countDown()
+            dns.close()
+            callers.shutdownNow()
+        }
+    }
+
     @Test fun interruptingQueueAdmissionReleasesTheHostnameSlotAndKeepsTheInterrupt() {
         val started = CountDownLatch(2)
         val release = CountDownLatch(1)

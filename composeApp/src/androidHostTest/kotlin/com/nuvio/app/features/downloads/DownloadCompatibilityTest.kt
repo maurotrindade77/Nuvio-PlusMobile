@@ -249,6 +249,110 @@ class DownloadCompatibilityTest {
         assertTrue("TLS" in messages[2])
     }
 
+    @Test fun wildcardTotalResumesAfterAnInterruptionWithTheSameStrongTag(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("ETag", tag)
+                .setBody(Buffer().write(media, 0, cut)).setHeader("Content-Length", media.size)
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_END))
+            server.enqueue(range(cut, 2 * cut - 1)
+                .setHeader("Content-Range", "Bytes $cut-${2 * cut - 1}/*"))
+            server.enqueue(range(2 * cut, media.lastIndex)
+                .setHeader("Content-Range", "bytes ${2 * cut}-${media.lastIndex}/*"))
+            val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val item = downloadItem(server.url("/video").toString())
+            assertFalse(scheduler.execute(scheduler.store.begin(item)) {})
+            assertEquals(DownloadStatus.Completed, scheduler.store.get(item.fileName)?.item?.status)
+            assertContentEquals(media, File(scheduler.directory, item.fileName).readBytes())
+            assertEquals(3, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            for (from in listOf(cut, 2 * cut)) {
+                val request = server.takeRequest()
+                assertEquals("bytes=$from-", request.getHeader("Range"))
+                assertEquals(tag, request.getHeader("If-Range"))
+            }
+        }
+    }
+
+    @Test fun neverInfersMissingTotalFromSliceLengthOrInvalidNumbers(): Unit = runBlocking {
+        fun slice(total: String = "*") = range(cut, media.lastIndex)
+            .setHeader("Content-Range", "bytes $cut-${media.lastIndex}/$total")
+        val size = media.size.toLong()
+        val cases = listOf(
+            slice() to null,
+            slice() to size - 1L,
+            slice().removeHeader("ETag") to size,
+            slice().setHeader("ETag", "\"other\"") to size,
+            slice().setHeader("ETag", "W/$tag") to size,
+            slice("18446744073709551615") to size,
+            slice().addHeader("Content-Range", "bytes $cut-${media.lastIndex}/$size") to size,
+        )
+        MockWebServer().use { server ->
+            cases.forEachIndexed { index, (reply, total) ->
+                server.enqueue(reply)
+                val dir = temporary.newFolder()
+                val item = downloadItem(server.url("/v").toString()).copy(totalBytes = total)
+                val prefix = File(dir, "${item.fileName}.part").apply { writeBytes(media.copyOf(cut)) }
+                val error = assertFailsWith<InvalidDownloadRange> {
+                    transferAndroidDownload(item, dir, tag, quickReconnect = true,
+                        onHeaders = { _, _ -> error("Unexpected header change") }, onProgress = { _, _ -> })
+                }
+                assertFalse(shouldRetryAndroidDownload(error, 0))
+                assertContentEquals(media.copyOf(cut), prefix.readBytes())
+                assertEquals(index + 1, server.requestCount)
+            }
+        }
+    }
+
+    @Test fun binaryVideoMislabeledAsPlainTextStillRequiresMediaValidation(): Unit = runBlocking {
+        val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+        MockWebServer().use { server ->
+            val bodies = listOf(testClip(), testClip("mkv"), testClip().copyOf(12),
+                "<html>private</html>".encodeToByteArray(), "#EXTM3U\n#EXTINF:2".encodeToByteArray())
+            bodies.forEachIndexed { i, bytes ->
+                server.enqueue(MockResponse().setHeader("Content-Type", "Text/Plain; charset=utf-8")
+                    .setChunkedBody(Buffer().write(bytes), 5))
+                val item = downloadItem(server.url("/file?token=secret").toString()).copy(fileName = "mislabel$i.mp4")
+                assertFalse(scheduler.execute(scheduler.store.begin(item)) {})
+                val result = assertNotNull(scheduler.store.get(item.fileName)).item
+                val destination = File(scheduler.directory, item.fileName)
+                if (i < 2) {
+                    assertEquals(DownloadStatus.Completed, result.status)
+                    assertContentEquals(bytes, destination.readBytes())
+                } else {
+                    assertEquals(DownloadStatus.Failed, result.status)
+                    assertFalse(destination.exists())
+                    assertNull(result.localFileUri)
+                }
+                assertEquals(i + 1, server.requestCount)
+                assertEquals("GET", server.takeRequest().method)
+            }
+        }
+    }
+
+    @Test fun directDownloadReportsSpecificReasonsWithoutResponseDataOrExtraGets(): Unit = runBlocking {
+        val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+        MockWebServer().use { server ->
+            val responses = listOf(
+                MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl").setBody("#EXTM3U"),
+                MockResponse().setHeader("Content-Type", "text/html").setBody("<html>private</html>"),
+                MockResponse().setResponseCode(204),
+                videoResponse().setHeader("Content-Encoding", "gzip"),
+                videoResponse().setResponseCode(206).setHeader("Content-Range", "bytes 123-456/789"),
+            )
+            val messages = responses.mapIndexed { i, response ->
+                server.enqueue(response)
+                val item = downloadItem(server.url("/file?token=secret").toString()).copy(fileName = "bad$i.mp4")
+                assertFalse(scheduler.execute(scheduler.store.begin(item)) {})
+                val result = assertNotNull(scheduler.store.get(item.fileName)).item
+                assertEquals(DownloadStatus.Failed, result.status)
+                assertFalse(File(scheduler.directory, item.fileName).exists())
+                assertEquals(i + 1, server.requestCount)
+                assertNotNull(result.errorMessage).also { assertFalse("private" in it || "secret" in it) }
+            }
+            assertEquals(responses.size, messages.distinct().size)
+        }
+    }
+
     @Test fun boundedPartialResponsesCompleteInOrder(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(range(cut, 2 * cut - 1))

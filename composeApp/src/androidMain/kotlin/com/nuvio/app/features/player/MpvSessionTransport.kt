@@ -15,6 +15,28 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okio.ByteString.Companion.decodeHex
+import okio.ByteString.Companion.encodeUtf8
+
+private val ebml = "1a45dfa3".decodeHex()
+private val mediaBoxes = listOf("ftyp", "styp", "moof", "moov", "mdat").map { it.encodeUtf8() }
+
+// Do not wait for 1 KiB from a slow source that already supplied a binary header.
+// Inspect bytes in place, without consuming them. Never trust a URL suffix or
+// advertised video MIME type in place of inspecting a potential playlist.
+private fun Response.hasBinaryMediaPrefix(): Boolean {
+    val charset = body.contentType()?.charset() ?: Charsets.UTF_8
+    if (charset != Charsets.UTF_8) return false
+    val source = body.source()
+    if (!source.request(1)) return false
+    return when (source.buffer[0L].toInt()) {
+        0x1a -> source.rangeEquals(0L, ebml)
+        0x47 -> source.request(4) && (source.buffer[3L].toInt() and 0x30) != 0 // MPEG-TS
+        0 -> mediaBoxes.any { source.rangeEquals(4L, it) }
+        else -> false
+    }
+}
 
 /**
  * One capability per registered resource, including each playlist child. The native client supplies only a byte range.
@@ -170,7 +192,9 @@ internal class MpvSessionTransport(
             val body = response.body
             val sendBody = response.isSuccessful && parts[0] == "GET"
             // Inspect the actual response, including unsigned redirects and extensionless URLs.
-            if (sendBody && (response.code == 200 || ranges.isEmpty() || ranges.first().contains("bytes=0-"))) {
+            if (sendBody && (response.code == 200 || ranges.isEmpty() || ranges.first().contains("bytes=0-")) &&
+                !response.hasBinaryMediaPrefix()
+            ) {
                 val prefix = response.peekBody(1024).string().trimStart().lowercase()
                 val dash = prefix.startsWith("<mpd") || prefix.startsWith("<?xml")
                 if (prefix.startsWith("#extm3u") || dash || prefix.startsWith("<") ||
@@ -195,6 +219,8 @@ internal class MpvSessionTransport(
                     return
                 }
             }
+            // Consent may have changed while waiting for the first upstream bytes.
+            scope.ensureCurrent()
             val head = buildString {
                 append("HTTP/1.1 ${response.code} Media\r\nConnection: close\r\n")
                 for (name in listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")) {

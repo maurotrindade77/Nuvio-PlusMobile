@@ -187,6 +187,7 @@ internal fun DownloadedEpisodeRow(
     watchStatus: DownloadWatchStatus,
     onPlay: () -> Unit,
     onOpenActions: () -> Unit,
+    showSeriesTitle: Boolean = false,
 ) {
     DownloadRow(
         artwork = {
@@ -195,8 +196,9 @@ internal fun DownloadedEpisodeRow(
                 watchProgress = watchStatus.progress,
             )
         },
-        title = item.episodeDisplayTitle(),
+        title = if (showSeriesTitle) item.title else item.episodeDisplayTitle(),
         subtitle = listOfNotNull(
+            item.episodeLabel().takeIf { showSeriesTitle },
             formatBytes(item.sizeOnDiskBytes),
             watchStatusText(watchStatus),
         ).joinToString(DownloadTextSeparator),

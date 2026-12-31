@@ -21,6 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.downloads.DownloadsRepository
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.nuvio.app.features.library.LibraryClock
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
@@ -92,11 +95,24 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
-    LaunchedEffect(parentMetaType, parentMetaId) {
+    val offline = networkCondition == NetworkCondition.NoInternet
+    val useLocalLibrary = isSeries && activeSourceUrl.startsWith("file:", ignoreCase = true) &&
+        (offline || playerMetaVideos.isEmpty())
+    LaunchedEffect(useLocalLibrary, parentMetaId, profileId) {
+        savedEpisodeVideos = emptyList()
+        if (!useLocalLibrary) return@LaunchedEffect
+        DownloadsRepository.ensureLoaded()
+        DownloadsRepository.uiState
+            .map { state -> state.items.filter { it.isPlayable && it.parentMetaId == parentMetaId && it.isEpisode } }
+            .distinctUntilChanged()
+            .collect { saved -> savedEpisodeVideos = saved.savedEpisodesFor(parentMetaId) }
+    }
+
+    LaunchedEffect(parentMetaType, parentMetaId, offline) {
         if (parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX)) return@LaunchedEffect
         playerMeta = MetaDetailsRepository.peek(parentMetaType, parentMetaId)
         playerMetaVideos = playerMeta?.videos.orEmpty()
-        if (playerMetaVideos.isEmpty()) {
+        if (!offline && playerMetaVideos.isEmpty()) {
             MetaDetailsRepository.fetch(parentMetaType, parentMetaId)?.let { meta ->
                 playerMeta = meta
                 playerMetaVideos = meta.videos
@@ -820,7 +836,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     }
 
     LaunchedEffect(
-        playerMetaVideos,
+        availableEpisodes, usingSavedEpisodes,
         shuffleSettings,
         profileId,
         parentMetaId,
@@ -829,7 +845,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         watchProgressUiState.entries,
         watchedUiState.watchedKeys,
     ) {
-        if (!isSeries || playerMetaVideos.isEmpty()) {
+        if (!isSeries || availableEpisodes.isEmpty()) {
             nextEpisodeInfo = null
             return@LaunchedEffect
         }
@@ -837,15 +853,17 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         val curEpisode = activeEpisodeNumber ?: return@LaunchedEffect
         val nextVideo = if (shuffleSettings.enabled) {
             EpisodeShuffleRepository.shuffle.select(
-                profileId, parentMetaId, playerMetaVideos, shuffleSettings.includeWatched,
-                watchedShuffleEpisodes(parentMetaId, parentMetaType, playerMetaVideos, watchedUiState.watchedKeys),
+                profileId, parentMetaId, availableEpisodes, shuffleSettings.includeWatched,
+                watchedShuffleEpisodes(parentMetaId, parentMetaType, availableEpisodes, watchedUiState.watchedKeys),
                 shuffleEpisodeProgress(parentMetaId, watchProgressUiState.entries),
                 ShuffleSurface.PLAYBACK, current = curSeason to curEpisode,
             )
         } else {
             EpisodeShuffleRepository.shuffle.clearSelection(profileId, parentMetaId, ShuffleSurface.PLAYBACK)
-            PlayerNextEpisodeRules.resolveNextEpisode(
-                videos = playerMetaVideos,
+            if (usingSavedEpisodes) {
+                availableEpisodes.nextSavedEpisode(curSeason, curEpisode)
+            } else PlayerNextEpisodeRules.resolveNextEpisode(
+                videos = availableEpisodes,
                 currentSeason = curSeason,
                 currentEpisode = curEpisode,
             )
@@ -887,7 +905,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         } else null
     }
 
-    LaunchedEffect(activeVideoId, profileId) { manualNextEpisodeId = null }
+    LaunchedEffect(activeVideoId, activeSeasonNumber, activeEpisodeNumber, profileId) {
+        manualNextEpisodeId = null
+    }
 
     LaunchedEffect(playbackSnapshot.isEnded) {
         if (playbackSnapshot.isEnded && nextEpisodeCardDismissed &&

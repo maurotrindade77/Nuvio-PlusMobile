@@ -758,7 +758,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         onPlayNextEpisode = {
             if (!partyBlocksControl()) playNextEpisode()
         },
-        onChooseNextSources = if (PartyRepository.state.value.party != null) null else { id -> chooseNextEpisodeSources(id) },
+        onChooseNextSources = if (usingSavedEpisodes || PartyRepository.state.value.party != null) null else { id -> chooseNextEpisodeSources(id) },
         onDismissNextEpisode = {
             cancelNextEpisodeAutoPlay()
             nextEpisodeCardDismissed = true
@@ -929,7 +929,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         },
         isSeries = isSeries,
         showEpisodesPanel = showEpisodesPanel,
-        allEpisodes = playerMetaVideos,
+        allEpisodes = availableEpisodes,
         parentMetaType = parentMetaType,
         parentMetaId = parentMetaId,
         activeSeasonNumber = activeSeasonNumber,
@@ -946,7 +946,11 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
                 onDownloadedEpisodeSelected = { item, video -> switchToDownloadedEpisode(item, video) },
             )
         },
-        onEpisodeStreamsRequested = { episode ->
+        onEpisodeStreamsRequested = request@{ episode ->
+            if (usingSavedEpisodes) {
+                showMissingDownload()
+                return@request
+            }
             PlayerStreamsRepository.loadEpisodeStreams(
                 type = contentType ?: parentMetaType,
                 parentMetaId = parentMetaId,

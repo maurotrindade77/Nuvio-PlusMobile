@@ -1,5 +1,9 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.player.findIn
+import com.nuvio.app.features.player.nextSavedEpisode
+import com.nuvio.app.features.player.savedEpisodesFor
+import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -92,5 +96,71 @@ class OfflineLibraryTest {
         assertFalse(failed.copy(parentMetaId = "").canChooseAnotherSource)
         assertFalse(failed.copy(status = DownloadStatus.Downloading).canChooseAnotherSource)
         assertFalse(saved.canChooseAnotherSource)
+    }
+
+    @Test
+    fun exactSeasonAndEpisodeTakePrecedenceOverSharedProviderIds() {
+        val first = episode(1, 1).copy(videoId = "reused")
+        val second = episode(2, 1).copy(videoId = "reused")
+        val other = second.copy(parentMetaId = "other")
+        val library = listOf(other, first, second)
+        assertEquals(second, library.matchDownloadedVideo("show", 2, 1, "reused") { it.isPlayable })
+        assertEquals(second, library.matchDownloadedVideo("show", 2, 1, "changed") { it.isPlayable })
+        assertNull(library.matchDownloadedVideo("show", 2, 2, "reused") { true })
+        assertNull(library.matchDownloadedVideo("other-show", 2, 1, "reused") { true })
+        assertNull(library.matchDownloadedVideo("show", null, null, "reused") { true })
+        assertNull(library.matchDownloadedVideo("show", 2, 1, "reused") { it != second })
+    }
+
+    @Test
+    fun savedEpisodeListUsesCompletedItemsWithoutLeakingCredentialsOrOtherSeries() {
+        val first = episode(2, 1).copy(episodeTitle = "Aula", videoId = "reused")
+        val second = episode(2, 2).copy(episodeTitle = "Fim", videoId = "reused")
+        val local = listOf(
+            second, first, first.copy(id = "duplicate"),
+            first.copy(id = "missing", episodeNumber = 3, localFileUri = ""),
+            first.copy(parentMetaId = "other", episodeNumber = 4),
+            first.copy(status = DownloadStatus.Downloading, episodeNumber = 5),
+            first.copy(status = DownloadStatus.Failed, episodeNumber = 6),
+        ).savedEpisodesFor("show")
+        assertEquals(listOf("Aula", "Fim"), local.map { it.title })
+        assertTrue(local.all { it.streams.isEmpty() })
+        assertFalse(local.toString().contains(first.sourceUrl))
+        assertFalse(local.toString().contains("Bearer"))
+        val info = NextEpisodeInfo("reused", 2, 2, "Fim", null, null, null, true, false, null)
+        assertEquals(local[1], info.findIn(local))
+        assertEquals(local[1], local.nextSavedEpisode(2, 1))
+        assertNull(info.copy(season = 3).findIn(local))
+    }
+
+    @Test
+    fun aSparseOfflineListNeverSkipsAnEpisodeOrInventsASeasonBoundary() {
+        val local = listOf(episode(1, 1), episode(1, 3), episode(2, 1))
+            .map { it.copy(episodeTitle = it.id) }.savedEpisodesFor("show")
+        assertNull(local.nextSavedEpisode(1, 1))
+        assertNull(local.nextSavedEpisode(1, 2))
+        assertNull(local.nextSavedEpisode(1, 3))
+        assertNull(local.nextSavedEpisode(2, 1))
+    }
+
+    @Test
+    fun searchMatchesAccentsSourceAndExactEpisodeNumberAcrossASeason() {
+        val all = (1..23).map {
+            episode(2, it).copy(title = "A Academia", episodeTitle = "A lição", providerName = "Fênix Plus")
+        }.reversed()
+        for (term in listOf("t2 e1", "S02E01", "T2E1", "fenix E01 licao", "academia e1")) {
+            assertEquals(listOf(all.last()), all.searchDownloads(term))
+        }
+        assertEquals((1..23).toList(), all.searchDownloads("t02").map { it.episodeNumber })
+        assertTrue(all.searchDownloads("T1E1").isEmpty())
+        assertEquals(all, all.searchDownloads(" "))
+    }
+
+    @Test
+    fun searchExcludesHeadersLocationsAndSuspiciousProviderLabels() {
+        val item = episode(1, 1).copy(providerName = "https://test.invalid/?token=sensitive")
+        for (term in listOf("sensitive", "Bearer", "example.com", "mkv")) {
+            assertTrue(listOf(item).searchDownloads(term).isEmpty())
+        }
     }
 }

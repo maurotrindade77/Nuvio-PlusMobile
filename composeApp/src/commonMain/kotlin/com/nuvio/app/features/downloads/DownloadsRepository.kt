@@ -66,25 +66,8 @@ object DownloadsRepository {
         videoId: String? = null,
     ): DownloadItem? {
         ensureLoaded()
-        val items = _uiState.value.items
-        val normalizedParentMetaId = parentMetaId.trim()
-
-        findPlayableDownloadByVideoId(videoId)?.let { return it }
-
-        return if (seasonNumber != null && episodeNumber != null) {
-            items.firstOrNull { item ->
-                item.parentMetaId == normalizedParentMetaId &&
-                    item.seasonNumber == seasonNumber &&
-                    item.episodeNumber == episodeNumber &&
-                    item.hasPlayableLocalFile()
-            }
-        } else {
-            items.firstOrNull { item ->
-                item.parentMetaId == normalizedParentMetaId &&
-                    item.seasonNumber == null &&
-                    item.episodeNumber == null &&
-                    item.hasPlayableLocalFile()
-            }
+        return _uiState.value.items.matchDownloadedVideo(parentMetaId, seasonNumber, episodeNumber, videoId) {
+            it.hasPlayableLocalFile()
         }
     }
 
@@ -636,4 +619,30 @@ internal fun String.isSupportedDownloadUrl(): Boolean {
     val path = trim().substringBefore('?').substringBefore('#').lowercase()
     if (!path.startsWith("http://") && !path.startsWith("https://")) return false
     return path.substringAfterLast('.', "") !in setOf("m3u", "m3u8", "mpd", "torrent", "ism", "isml")
+}
+
+// Stream ids may be reused across titles and seasons. Prefer an exact video
+// inside the logical episode, then allow a different provider for that episode.
+internal fun List<DownloadItem>.matchDownloadedVideo(
+    parentId: String,
+    season: Int?,
+    episode: Int?,
+    videoId: String?,
+    available: (DownloadItem) -> Boolean,
+): DownloadItem? {
+    val parent = parentId.trim().takeIf { it.isNotEmpty() } ?: return null
+    val id = videoId?.trim()?.takeIf { it.isNotEmpty() }
+    val candidates = filter {
+        it.parentMetaId == parent && it.status == DownloadStatus.Completed &&
+            (season == null || it.seasonNumber == season) &&
+            (episode == null || it.episodeNumber == episode)
+    }
+    if (id != null) {
+        val exact = candidates.filter { it.videoId == id }
+        if (exact.distinctBy { it.logicalContentKey }.size > 1) return null
+        exact.firstOrNull(available)?.let { return it }
+    }
+    if (season != null && episode != null) return candidates.firstOrNull(available)
+    if (season != null || episode != null) return null
+    return candidates.firstOrNull { it.seasonNumber == null && it.episodeNumber == null && available(it) }
 }

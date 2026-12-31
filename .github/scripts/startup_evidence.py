@@ -39,10 +39,13 @@ class Comparison(NamedTuple):
 
     first_beta28: bool = False
     candidate_suffix: str = ""
+    control_suffix: str = ""
 
     def package(self, control):
         version = self.control if control else self.candidate
         suffix = "r2" if version == 28 and not self.first_beta28 else ""
+        if control and self.control_suffix:
+            suffix = self.control_suffix
         if not control and self.candidate_suffix:
             suffix = self.candidate_suffix
         return f"com.nuvio.plus.performance.beta{version}{suffix}"
@@ -106,16 +109,21 @@ BETA29 = Comparison(28, 29, "ca979a607f5e2138c3b1e55e311584961de6c838",
                    "e443084b53cd0e6b55ad00f21c97d62529437ae39cc49d04f85d41da960a83a8")
 
 
-TRIAL = Comparison(29, 29, "e2a5b729738240a567079a10cd2803836bb2a227",
+BETA29R2 = Comparison(29, 29, "e2a5b729738240a567079a10cd2803836bb2a227",
                    "cedc632b87d593649cf4155c7185e759acf66119f1e0abcb2ab9e789af5e8e1c",
                    candidate_suffix="r2")
+
+
+TRIAL = Comparison(29, 30, "cb7910ec98c256f1927204771bef8d097871a86f",
+                   "c48f3109a1c15642e7ed5c77f0372aa2cba8f768472c117d4a397fb306d52712",
+                   control_suffix="r2")
 
 
 def pair_for_revision(revision):
     # Historical replays retain their own independently signed reference.
     if revision == "e2554c6004be2c0d0bc54410a5874beb2d85b1e5":
         return Comparison(27, 28, BETA28_CONTROL, BETA28_DIGEST, first_beta28=True)
-    return {BETA16.revision: BETA15, BETA17.revision: BETA16, BETA18.revision: BETA17, BETA19.revision: BETA18, BETA20.revision: BETA19, BETA21.revision: BETA20, BETA22.revision: BETA21, BETA23.revision: BETA22, BETA24.revision: BETA23, BETA25.revision: BETA24, BETA26.revision: BETA25, BETA27.revision: BETA26, BETA28.revision: BETA27, BETA29.revision: BETA28, TRIAL.revision: BETA29}.get(revision, TRIAL)
+    return {BETA16.revision: BETA15, BETA17.revision: BETA16, BETA18.revision: BETA17, BETA19.revision: BETA18, BETA20.revision: BETA19, BETA21.revision: BETA20, BETA22.revision: BETA21, BETA23.revision: BETA22, BETA24.revision: BETA23, BETA25.revision: BETA24, BETA26.revision: BETA25, BETA27.revision: BETA26, BETA28.revision: BETA27, BETA29.revision: BETA28, BETA29R2.revision: BETA29, TRIAL.revision: BETA29R2}.get(revision, TRIAL)
 
 
 # Keep BASE tied to the historical archive above.

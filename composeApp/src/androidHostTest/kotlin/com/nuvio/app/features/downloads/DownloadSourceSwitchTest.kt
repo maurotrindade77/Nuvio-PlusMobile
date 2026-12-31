@@ -1,5 +1,9 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.player.PlayerSettingsUiState
+import com.nuvio.app.features.player.launchPlayerNextEpisodeAutoPlay
+import com.nuvio.app.features.player.savedEpisodesFor
+import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.PlaybackHttpMode
 import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.streams.StreamItem
@@ -46,6 +50,45 @@ class DownloadSourceSwitchTest {
         2, episode, null, null, stream, httpConsent = true, offlineLanguage = "", replace = true,
         replacePendingId = pendingId,
     )
+
+    @Test fun localNextEpisodeChecksIdentityAndNeverFallsThroughToAddonSearch(): Unit = runBlocking {
+        val dir = scheduler.directory.apply { mkdirs() }
+        val season = (1..3).map { n ->
+            val file = File(dir, "saved-$n.mp4").apply { writeBytes(testClip()) }
+            failed.copy(
+                id = "local-$n", videoId = "shared", parentMetaId = "series", parentMetaType = "series",
+                fileName = file.name, episodeNumber = n, episodeTitle = "Part $n", status = DownloadStatus.Completed,
+                errorMessage = null, localFileUri = file.toURI().toString(),
+            ).withoutCredentials()
+        }
+        restore(*season.toTypedArray())
+        val local = repo.uiState.value.items.savedEpisodesFor("series")
+        assertEquals(3, local.size)
+        val events = mutableListOf<String>()
+        repeat(2) {
+            val job = launchPlayerNextEpisodeAutoPlay(
+                previousJob = null,
+                nextEpisodeInfo = NextEpisodeInfo("shared", 2, 2, "Part 2", null, null, null, true, false, null),
+                allEpisodes = local,
+                onMissingLocalEpisode = { events.add("missing") },
+                parentMetaId = "series", parentMetaType = "series", contentType = "series",
+                settings = PlayerSettingsUiState(), currentStreamBingeGroup = null,
+                currentAddonId = null, currentAddonName = null,
+                onDownloadedEpisodeSelected = { item, video ->
+                    assertEquals(2, video.episode)
+                    events.add(item.id)
+                },
+                onEpisodeStreamSelected = { _, _, _ -> fail("Unexpected stream") },
+                onManualSelectionRequired = { fail("Unexpected picker") },
+                onSearchingChanged = { fail("Unexpected search") },
+                onSourceNameChanged = {}, onCountdownChanged = {}, onNextEpisodeCardVisibleChanged = {},
+            )
+            assertNull(job)
+            if (it == 0) assertTrue(File(dir, "saved-2.mp4").delete())
+        }
+        assertEquals(listOf("local-2", "missing"), events)
+        assertTrue(File(dir, "saved-1.mp4").exists() && File(dir, "saved-3.mp4").exists())
+    }
 
     @Test fun failureCanSwitchSourceWithoutAppendingOldBytesOrLosingSavedVideo(): Unit = runBlocking {
         val dir = scheduler.directory.apply { mkdirs() }

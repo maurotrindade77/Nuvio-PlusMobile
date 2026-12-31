@@ -185,6 +185,58 @@ class CloudflareDnsTest {
         assertEquals(10, sent.get())
     }
 
+    @Test fun oldTimeoutCannotDisableARouteConfirmedByANewerQuery() {
+        checkConcurrentRouteHealth(newerFails = false, finishOlderFirst = false)
+    }
+
+    @Test fun newerValidReplyClearsAnOlderTimeoutEvenIfBothStartedBeforeTheFailure() {
+        checkConcurrentRouteHealth(newerFails = false, finishOlderFirst = true)
+    }
+
+    @Test fun anOlderSuccessDoesNotClearANewerFailureOrDisableTheOtherFamily() {
+        checkConcurrentRouteHealth(newerFails = true, finishOlderFirst = false)
+    }
+
+    private fun checkConcurrentRouteHealth(newerFails: Boolean, finishOlderFirst: Boolean) {
+        val callers = Executors.newFixedThreadPool(2)
+        val started = List(2) { CountDownLatch(2) }
+        val release = List(2) { CountDownLatch(1) }
+        val names = listOf("older.example", "newer.example")
+        val attempts = ConcurrentLinkedQueue<Pair<Int, Int>>()
+        val dns = resolver(send = { endpoint, wire, _ ->
+            val question = Message(wire).question
+            val index = names.indexOf(question.name.toString().removeSuffix("."))
+            if (index < 0) {
+                attempts.add(endpoint to question.type)
+            } else if (endpoint == 0) {
+                // Hold both families so the 300 ms partial answer grace never starts.
+                started[index].countDown()
+                assertTrue(release[index].await(5, TimeUnit.SECONDS))
+                if (question.type == Type.A && index == (if (newerFails) 1 else 0)) {
+                    throw SocketTimeoutException()
+                }
+            }
+            dnsReply(wire)
+        }, now = { 0L })
+        try {
+            val queries = names.mapIndexed { i, name ->
+                callers.submit<List<InetAddress>> { dns.lookup(name) }.also {
+                    assertTrue(started[i].await(2, TimeUnit.SECONDS))
+                }
+            }
+            for (i in if (finishOlderFirst) listOf(0, 1) else listOf(1, 0)) {
+                release[i].countDown()
+                assertEquals(2, queries[i].get(2, TimeUnit.SECONDS).size)
+            }
+            assertEquals(2, dns.lookup(host).size)
+            assertEquals(if (newerFails) 1 else 0, attempts.single { it.second == Type.A }.first)
+            assertEquals(0, attempts.single { it.second == Type.AAAA }.first)
+        } finally {
+            release.forEach { it.countDown() }
+            callers.shutdownNow()
+        }
+    }
+
     @Test fun canonicalAddressAndSoaCacheLifetimesAreBounded() {
         for ((expectedTtl, nxdomain, cnameTtl) in listOf(
             Triple(300_000L, false, 500L),

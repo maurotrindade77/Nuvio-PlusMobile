@@ -367,7 +367,7 @@ internal class MediaRedirects : Interceptor {
             // An open-ended read from zero needs no seek. Some media endpoints reject
             // that range but serve the same representation as a full GET. Keep the
             // current stripped request and redirect budget. Removing Range bounds this to once.
-            if (response.code == 406 && response.header("Retry-After") == null &&
+            if (response.rejectedOpeningRange() && response.header("Retry-After") == null &&
                 response.header("WWW-Authenticate") == null && response.header("Proxy-Authenticate") == null &&
                 request.tag(PlaybackMediaRoot::class.java) != null && chain.request().method == "GET" &&
                 request.headers("Range").singleOrNull() == "bytes=0-" &&
@@ -401,8 +401,21 @@ internal class MediaRedirects : Interceptor {
         error("Unreachable redirect state")
     }
 
+    private fun Response.rejectedOpeningRange(): Boolean {
+        if (code != 416) return code == 406
+        // A range from byte zero is satisfiable for any non-empty file. Some
+        // origins reject the range syntax, but can serve an ordinary GET.
+        // Do not replay empty resources or contradictory size declarations.
+        val declarations = headers("Content-Range")
+        if (declarations.isEmpty()) return true
+        val value = declarations.singleOrNull() ?: return false
+        val total = unsatisfiedRange.matchEntire(value)?.groupValues?.get(1)?.toLongOrNull()
+        return total != null && total > 0L
+    }
+
     private companion object {
         const val MAX_REDIRECTS = 8
+        val unsatisfiedRange = Regex("""bytes[ \t]+[*]/([0-9]{1,19})""", RegexOption.IGNORE_CASE)
         val redirectCodes = setOf(301, 302, 303, 307, 308)
     }
 }

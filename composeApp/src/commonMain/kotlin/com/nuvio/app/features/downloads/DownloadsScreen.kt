@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +49,8 @@ import com.nuvio.app.features.player.PlaybackHttpPolicy
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_search
+import nuvio.composeapp.generated.resources.compose_search_empty_no_results_title
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.vod_http_block
 import nuvio.composeapp.generated.resources.vod_http_once
@@ -162,8 +166,27 @@ fun DownloadsScreen(
         selectedShowId = null
     }
 
-    NuvioScreen {
+    var query by rememberSaveable(selectedShowId) { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val searchState = rememberLazyListState()
+    val matches = remember(query, selectedShowId, uiState.items) {
+        query?.takeIf { it.isNotBlank() }?.let { input ->
+            uiState.items.filter { selectedShowId == null || it.isEpisode && it.parentMetaId == selectedShowId }
+                .searchDownloads(input)
+        }
+    }
+    PlatformBackHandler(enabled = query != null) { query = null }
+    LaunchedEffect(query) { if (!query.isNullOrBlank()) searchState.scrollToItem(0) }
+    NuvioScreen(listState = if (matches == null) listState else searchState) {
         stickyHeader {
+            if (query != null) {
+                DownloadSearchField(
+                    query = query.orEmpty(),
+                    onChange = { query = it },
+                    onClose = { query = null },
+                )
+                return@stickyHeader
+            }
             NuvioScreenHeader(
                 title = if (selectedShowId == null) {
                     stringResource(Res.string.compose_settings_root_downloads_title)
@@ -178,6 +201,11 @@ fun DownloadsScreen(
                     }
                 },
                 actions = {
+                    if (uiState.items.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Search, stringResource(Res.string.downloads_search))
+                        }
+                    }
                     IconButton(
                         onClick = {
                             if (!DownloadsPlatformDownloader.openDownloadsDirectory()) {
@@ -195,7 +223,29 @@ fun DownloadsScreen(
         }
 
         val showId = selectedShowId
-        if (showId == null) {
+        if (matches != null) {
+            if (matches.isEmpty()) {
+                item(key = "no_matches") {
+                    DownloadsEmptyState(title = stringResource(Res.string.compose_search_empty_no_results_title))
+                }
+            }
+            items(items = matches, key = { it.id }) { item ->
+                when {
+                    item.status != DownloadStatus.Completed -> ActiveDownloadRow(
+                        item = item, speedBytesPerSecond = speeds[item.id], inShowPage = false,
+                        onToggle = { onToggle(item) }, onOpenActions = { onOpenActions(item) },
+                    )
+                    item.isEpisode -> DownloadedEpisodeRow(
+                        item = item, watchStatus = watchStatusOf(item), showSeriesTitle = true,
+                        onPlay = { onPlay(item) }, onOpenActions = { onOpenActions(item) },
+                    )
+                    else -> DownloadedMovieRow(
+                        item = item, watchStatus = watchStatusOf(item),
+                        onPlay = { onPlay(item) }, onOpenActions = { onOpenActions(item) },
+                    )
+                }
+            }
+        } else if (showId == null) {
             downloadsRootContent(
                 items = uiState.items,
                 speeds = speeds,

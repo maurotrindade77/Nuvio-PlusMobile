@@ -49,6 +49,113 @@ class PlaybackOpeningRangeTest {
         }
     }
 
+    @Test fun opening416DropsRangeOnceAtTheFinalOriginWithoutRestoringSecrets() {
+        MockWebServer().use { resolver ->
+            MockWebServer().use { destination ->
+                val root = resolver.url("/media.mp4")
+                resolver.enqueue(redirect(destination.url("/signed")))
+                destination.enqueue(MockResponse().setResponseCode(416).setHeader("Content-Range", "Bytes */5"))
+                destination.enqueue(MockResponse().setBody("movie"))
+                val request = opening(root).header("Authorization", "private").header("Cookie", "secret").build()
+                client(root).newCall(request).execute().use { assertEquals("movie", it.body.string()) }
+                assertEquals(1, resolver.requestCount)
+                assertEquals(2, destination.requestCount)
+                repeat(2) { index ->
+                    val received = destination.takeRequest()
+                    assertEquals("/signed", received.path)
+                    assertEquals(if (index == 0) "bytes=0-" else null, received.getHeader("Range"))
+                    assertNull(received.getHeader("Authorization"))
+                    assertNull(received.getHeader("Cookie"))
+                }
+
+                resolver.enqueue(MockResponse().setResponseCode(416))
+                resolver.enqueue(MockResponse().setResponseCode(416))
+                client(root).newCall(request).execute().use { assertEquals(416, it.code) }
+                assertEquals(3, resolver.requestCount)
+            }
+        }
+    }
+
+    @Test fun emptyAmbiguousConditionalAndDelayed416ResponsesNeverTriggerAnotherGet() {
+        MockWebServer().use { server ->
+            val root = server.url("/movie.mp4")
+            val media = client(root)
+            fun single(request: Request.Builder, reply: MockResponse = MockResponse()) {
+                val before = server.requestCount
+                server.enqueue(reply.setResponseCode(416))
+                media.newCall(request.build()).execute().use { assertEquals(416, it.code) }
+                assertEquals(before + 1, server.requestCount)
+            }
+            single(opening(root), MockResponse().setHeader("Retry-After", "30"))
+            single(opening(root), MockResponse().setHeader("WWW-Authenticate", "Basic"))
+            single(opening(root), MockResponse().setHeader("Proxy-Authenticate", "Basic"))
+            single(opening(root), MockResponse().setHeader("Content-Range", "bytes */0"))
+            single(opening(root), MockResponse().setHeader("Content-Range", "bytes */9223372036854775808"))
+            single(opening(root), MockResponse().setHeader("Content-Range", "bytes 0-9/100"))
+            single(opening(root), MockResponse().addHeader("Content-Range", "bytes */1")
+                .addHeader("Content-Range", "bytes */2"))
+            single(opening(root).header("If-Range", "\"v1\""))
+            single(opening(root).header("Range", "bytes=123-"))
+            single(opening(root).header("Range", "bytes=0-8191"))
+            single(opening(root).removeHeader("Range"))
+        }
+    }
+
+    @Test fun media3ChecksTheActualRangeAfterAnOpeningFallback() {
+        MockWebServer().use { server ->
+            val root = server.url("/movie.mp4")
+            val media = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+                .addInterceptor(MediaSourceOrigin(root))
+                .addInterceptor(ProgressiveRangeCheck(root))
+                .addInterceptor(MediaRedirects()).build()
+            fun enqueue(code: Int, total: Int) {
+                server.enqueue(MockResponse().setResponseCode(code))
+                server.enqueue(MockResponse().setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 0-3/$total").setBody("data"))
+            }
+            for (code in listOf(406, 416)) {
+                enqueue(code, 8)
+                val error = assertFailsWith<MediaIntervalFailure> {
+                    media.newCall(opening(root).build()).execute().close()
+                }
+                assertEquals(IntervalIssue.RANGE, error.reason)
+            }
+            enqueue(416, 4)
+            media.newCall(opening(root).build()).execute().use { assertEquals("data", it.body.string()) }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test fun mpvRecoversOpening416AndReportsBodylessFailuresWithoutTruncation() {
+        val mode = PlaybackHttpConfiguration(PlaybackHttpMode.AlwaysAllow)
+        val scope = PlaybackHttpScope(mode, currentConfiguration = { mode })
+        MockWebServer().use { source ->
+            MpvSessionTransport(scope, client()) { true }.use { transport ->
+                val media = transport.register(source.url("/movie").toString(), emptyMap(), playbackRoot = true)
+                source.enqueue(MockResponse().setResponseCode(416))
+                source.enqueue(MockResponse().setBody("movie"))
+                source.enqueue(MockResponse().setResponseCode(403).setHeader("Content-Type", "text/html")
+                    .setBody("private details"))
+                source.enqueue(MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */5")
+                    .setBody("bad seek"))
+                val local = client()
+                val request = opening(media.toHttpUrl())
+                local.newCall(request.build()).execute().use { assertEquals("movie", it.body.string()) }
+                local.newCall(request.build()).execute().use {
+                    assertEquals(403, it.code)
+                    assertEquals("0", it.header("Content-Length"))
+                    assertEquals("", it.body.string())
+                }
+                local.newCall(request.header("Range", "bytes=25-").build()).execute().use {
+                    assertEquals(416, it.code)
+                    assertEquals("bytes */5", it.header("Content-Range"))
+                    assertEquals("", it.body.string())
+                }
+                assertEquals(4, source.requestCount)
+            }
+        }
+    }
+
     @Test fun mpvScopesRecoveryToMediaEvenWhenSubtitlesHaveNoExtension() {
         val mode = PlaybackHttpConfiguration(PlaybackHttpMode.AlwaysAllow)
         val scope = PlaybackHttpScope(mode, currentConfiguration = { mode })

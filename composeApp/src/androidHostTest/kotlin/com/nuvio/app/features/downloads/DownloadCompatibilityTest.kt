@@ -249,6 +249,101 @@ class DownloadCompatibilityTest {
         assertTrue("TLS" in messages[2])
     }
 
+    private fun endOfFile() = MockResponse().setResponseCode(416)
+        .setHeader("Content-Range", "Bytes */${media.size}").setHeader("ETag", tag)
+
+    @Test fun confirmedEofFinalizesAnAlreadySavedVideoWithoutAnotherGet(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val item = downloadItem(server.url("/movie").toString()).copy(totalBytes = media.size.toLong())
+            val transfer = scheduler.store.begin(item)
+            scheduler.store.update(item.fileName, transfer.generation) { it.copy(validator = tag) }
+            scheduler.directory.mkdirs()
+            val saved = File(scheduler.directory, "${item.fileName}.part").apply { writeBytes(media) }
+            server.enqueue(endOfFile())
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertFalse(scheduler.execute(transfer) {})
+            val completed = assertNotNull(scheduler.store.get(item.fileName))
+            assertEquals(DownloadStatus.Completed, completed.item.status)
+            assertEquals(media.size.toLong(), completed.item.downloadedBytes)
+            assertNull(completed.validator)
+            assertTrue(completed.item.sourceHeaders.isEmpty())
+            assertFalse(saved.exists())
+            assertContentEquals(media, File(scheduler.directory, item.fileName).readBytes())
+            assertEquals(1, server.requestCount)
+            val request = server.takeRequest()
+            assertEquals("bytes=${media.size}-", request.getHeader("Range"))
+            assertEquals(tag, request.getHeader("If-Range"))
+        }
+    }
+
+    @Test fun ambiguousEofOrInvalidLocalVideoCannotSkipTheFullRequest(): Unit = runBlocking {
+        val size = media.size.toLong()
+        val cases = listOf(
+            endOfFile().removeHeader("ETag") to size,
+            endOfFile().setHeader("ETag", "W/$tag") to size,
+            endOfFile().setHeader("ETag", "\"changed\"") to size,
+            endOfFile().addHeader("ETag", tag) to size,
+            endOfFile().removeHeader("Content-Range") to size,
+            endOfFile().setHeader("Content-Range", "bytes */${size + 1}") to size,
+            endOfFile().addHeader("Content-Range", "bytes */$size") to size,
+            endOfFile().setHeader("Content-Range", "bytes */18446744073709551615") to size,
+            endOfFile() to null,
+            endOfFile() to size + 1L,
+            endOfFile() to size, // Invalid local bytes, despite a matching length.
+        )
+        MockWebServer().use { server ->
+            cases.forEachIndexed { i, (reply, knownTotal) ->
+                val dir = temporary.newFolder()
+                val item = downloadItem(server.url("/video").toString()).copy(totalBytes = knownTotal)
+                val bytes = if (i == cases.lastIndex) ByteArray(media.size) else media
+                val saved = File(dir, "${item.fileName}.part").apply { writeBytes(bytes) }
+                server.enqueue(reply)
+                server.enqueue(MockResponse().setResponseCode(403))
+                val failure = assertFailsWith<DownloadHttpException> {
+                    transferAndroidDownload(item, dir, tag, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                }
+                assertEquals(403, failure.statusCode)
+                assertContentEquals(bytes, saved.readBytes())
+                assertEquals(2 * (i + 1), server.requestCount)
+                assertEquals("bytes=$size-", server.takeRequest().getHeader("Range"))
+                assertNull(server.takeRequest().getHeader("Range"))
+            }
+        }
+    }
+
+    @Test fun overlongChunkedSliceRollsBackOnlyTheNewBytesAndCanResume(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val item = downloadItem(server.url("/media").toString())
+            server.enqueue(range(0, cut - 1))
+            // Overshoot after more than one buffer has already been written to disk.
+            server.enqueue(range(cut, media.lastIndex).setChunkedBody(
+                Buffer().write(media, cut, media.size - cut).writeByte(1), 8192,
+            ))
+            assertFalse(scheduler.execute(scheduler.store.begin(item)) {})
+            val failed = assertNotNull(scheduler.store.get(item.fileName))
+            assertEquals(DownloadStatus.Failed, failed.item.status)
+            assertEquals(cut.toLong(), failed.item.downloadedBytes)
+            assertEquals(tag, failed.validator)
+            assertContentEquals(media.copyOf(cut), File(scheduler.directory, "${item.fileName}.part").readBytes())
+            assertFalse(File(scheduler.directory, item.fileName).exists())
+            assertEquals(2, server.requestCount)
+
+            server.enqueue(range(cut, media.lastIndex))
+            assertFalse(scheduler.execute(scheduler.store.begin(failed.item)) {})
+            assertEquals(DownloadStatus.Completed, scheduler.store.get(item.fileName)?.item?.status)
+            assertEquals(3, server.requestCount)
+            assertNull(server.takeRequest().getHeader("Range"))
+            repeat(2) {
+                val next = server.takeRequest()
+                assertEquals("bytes=$cut-", next.getHeader("Range"))
+                assertEquals(tag, next.getHeader("If-Range"))
+            }
+            assertContentEquals(media, File(scheduler.directory, item.fileName).readBytes())
+        }
+    }
+
     @Test fun wildcardTotalResumesAfterAnInterruptionWithTheSameStrongTag(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setHeader("ETag", tag)

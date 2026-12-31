@@ -115,6 +115,19 @@ private fun Response.resumeValidator(): String? {
     return headers("Last-Modified").singleOrNull()?.takeIf { date.time - modified.time >= 60_000L }
 }
 
+private val unsatisfiedRange = Regex("""bytes[ \t]+\*/([0-9]+)""", RegexOption.IGNORE_CASE)
+
+// A job may be stopped after the last write, before the local file is finalized.
+// A 416 alone does not establish EOF. Require the server to corroborate both the
+// exact representation and the total measured on the original response.
+private fun Response.confirmsSavedEnd(offset: Long, total: Long?, token: String?): Boolean {
+    if (code != 416 || offset != total || token?.startsWith('"') != true || resumeValidator() != token) {
+        return false
+    }
+    val field = headers("Content-Range").singleOrNull() ?: return false
+    return unsatisfiedRange.matchEntire(field.trim())?.groupValues?.get(1)?.toLongOrNull() == offset
+}
+
 private fun Response.checkMediaType() {
     val type = header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
     if (type.contains("mpegurl") || type.contains("dash+xml")) throw InvalidDownloadRange(Reason.Playlist)
@@ -187,6 +200,9 @@ internal suspend fun transferAndroidDownload(
                 }
             }
 
+            // A bounded-range server can return thousands of slices for one video.
+            // Reuse the transport buffer for all of them, including a reconnect.
+            val buffer = ByteArray(64 * 1024)
             while (true) {
                 ensureActive()
                 checkTargetAccess()
@@ -230,6 +246,13 @@ internal suspend fun transferAndroidDownload(
                         response.header("Retry-After") == null && response.header("WWW-Authenticate") == null &&
                         response.header("Proxy-Authenticate") == null
                     ) {
+                        if (response.confirmsSavedEnd(offset, expectedTotal, resumeToken) &&
+                            partial.length() == offset && hasOfflineVideo(partial)
+                        ) {
+                            ensureActive()
+                            checkTargetAccess()
+                            return@async partial
+                        }
                         retryingFull = response.code == 406
                         if (retryingFull) reconnectAvailable = false
                         visited.remove(key)
@@ -322,7 +345,6 @@ internal suspend fun transferAndroidDownload(
                     val report = if (retryingFull) onPreviewProgress else onProgress
                     if (readError == null) FileOutputStream(outputFile, startingBytes > 0L).use { file ->
                         file.buffered(128 * 1024).use { output ->
-                            val buffer = ByteArray(64 * 1024)
                             var nextCheck = startingBytes
                             while (true) {
                                 ensureActive()
@@ -339,7 +361,16 @@ internal suspend fun transferAndroidDownload(
                                     requireSpace(totalBytes?.minus(downloaded))
                                     nextCheck = downloaded + ACCESS_CHECK_BYTES
                                 }
-                                if (endExclusive != null && size > endExclusive - downloaded) throw InvalidOfflineVideo()
+                                if (endExclusive != null && size > endExclusive - downloaded) {
+                                    if (startingBytes == 0L) throw InvalidOfflineVideo()
+                                    // A chunked reply can outgrow the promised interval after
+                                    // several writes. Roll back this response only. Throwing a
+                                    // generic invalid-video error would erase the prior prefix.
+                                    output.flush()
+                                    file.channel.truncate(startingBytes)
+                                    file.fd.sync()
+                                    throw InvalidDownloadRange()
+                                }
                                 output.write(buffer, 0, size)
                                 if (downloaded == startingBytes) output.flush()
                                 downloaded += size

@@ -25,6 +25,7 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_missing_local_video
 import nuvio.composeapp.generated.resources.youtube_resolution_failed
 import org.jetbrains.compose.resources.getString
 
@@ -523,12 +524,16 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     applyEpisodeStreamMetadata(stream, episode, resume)
 }
 
+internal fun PlayerScreenRuntime.showMissingDownload() {
+    scope.launch { NuvioToastController.show(getString(Res.string.downloads_missing_local_video)) }
+}
+
 internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
     downloadItem: DownloadItem,
     episode: MetaVideo,
     isAutoPlay: Boolean = false,
 ) {
-    val localFileUri = DownloadsRepository.playableLocalFileUri(downloadItem) ?: return
+    val localFileUri = DownloadsRepository.playableLocalFileUri(downloadItem) ?: return showMissingDownload()
     countEpisodeSwitch(isAutoPlay)
     resetEpisodePanelAndNextEpisodeState()
     flushWatchProgress()
@@ -549,7 +554,7 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
         seasonNumber = episode.season,
         episodeNumber = episode.episode,
     )
-        ?.takeIf { !it.isCompleted }
+        ?.takeIf { it.isResumable }
     val epResumeFraction = epEntry?.progressPercent
         ?.takeIf { it > 0f }
         ?.let { (it / 100f).coerceIn(0f, 1f) }
@@ -593,9 +598,11 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
     if (nextEpisodeAutoPlaySearching || nextEpisodeAutoPlayCountdown != null) return
     nextEpisodePreloadTriggered = false
     val playbackKey = activePlaybackKey
-    val nextVideoId = nextEpisodeInfo?.takeIf { it.hasAired }?.videoId ?: return
+    val targetEpisode = nextEpisodeInfo?.takeIf { it.hasAired } ?: return
     fun isCurrentRequest(): Boolean = playbackKey == activePlaybackKey &&
-        nextEpisodeInfo?.videoId == nextVideoId &&
+        nextEpisodeInfo?.let {
+            it.videoId == targetEpisode.videoId && it.season == targetEpisode.season && it.episode == targetEpisode.episode
+        } == true &&
         (!automatic || (
             playerSettingsUiState.streamAutoPlayNextEpisodeEnabled &&
                 !nextEpisodeCardDismissed && isAtNextEpisodeThreshold()
@@ -606,7 +613,14 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
     scope.launchPlayerNextEpisodeAutoPlay(
         previousJob = nextEpisodeAutoPlayJob,
         nextEpisodeInfo = nextEpisodeInfo,
-        allEpisodes = playerMetaVideos,
+        allEpisodes = availableEpisodes,
+        onMissingLocalEpisode = if (!usingSavedEpisodes) null else {
+            {
+                nextEpisodeCardDismissed = true
+                showNextEpisodeCard = false
+                showMissingDownload()
+            }
+        },
         parentMetaId = parentMetaId,
         parentMetaType = parentMetaType,
         contentType = contentType,
@@ -683,7 +697,7 @@ internal fun PlayerScreenRuntime.chooseNextEpisodeSources(videoId: String) {
 }
 
 internal fun PlayerScreenRuntime.openEpisodesPanel() {
-    if (playerMetaVideos.isEmpty()) {
+    if (availableEpisodes.isEmpty() && !isNetworkOffline()) {
         scope.launch {
             playerMetaVideos = MetaDetailsRepository.fetch(parentMetaType, parentMetaId)?.videos ?: emptyList()
         }

@@ -640,6 +640,8 @@
     <string name="downloads_downloading_count">%1$d downloading</string>
     <string name="downloads_empty_message">Long-press a stream and choose Download file to watch it offline.</string>
     <string name="downloads_missing_local_video">Saved video unavailable. Check storage or download the file again.</string>
+    <string name="downloads_search">Search title, source or S2 E1</string>
+    <string name="downloads_search_close">Close search</string>
     <string name="downloads_another_source">Choose another source</string>
     <string name="downloads_play_episode">Play %1$s</string>
     <string name="downloads_continue_episode">Continue %1$s</string>

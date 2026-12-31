@@ -102,6 +102,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     previousJob: Job?,
     nextEpisodeInfo: NextEpisodeInfo?,
     allEpisodes: List<MetaVideo>,
+    onMissingLocalEpisode: (() -> Unit)?,
     parentMetaId: String,
     parentMetaType: String,
     contentType: String?,
@@ -118,8 +119,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     onCountdownChanged: (Int?) -> Unit,
     onNextEpisodeCardVisibleChanged: (Boolean) -> Unit,
 ): Job? {
-    val nextVideoId = nextEpisodeInfo?.videoId ?: return null
-    val nextVideo = allEpisodes.firstOrNull { video -> video.id == nextVideoId } ?: return null
+    val nextVideo = nextEpisodeInfo?.findIn(allEpisodes) ?: return null
     if (nextEpisodeInfo.hasAired != true) return null
 
     val downloadedNextEpisode = DownloadsRepository.findPlayableDownload(
@@ -134,6 +134,10 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     }
 
     // Offline: the auto-play fan-out is a network search, so skip it entirely.
+    if (onMissingLocalEpisode != null) {
+        onMissingLocalEpisode()
+        return null
+    }
     if (isNetworkOffline()) return null
 
     previousJob?.cancel()
@@ -441,6 +445,11 @@ internal fun PlayerScreenRuntime.preloadNextEpisodeSources() {
 
     nextEpisodePreloadTriggered = true
     nextEpisodePreloadJob?.cancel()
+    // A locally available next episode needs no speculative addon requests.
+    if (usingSavedEpisodes || DownloadsRepository.findPlayableDownload(
+            parentMetaId, nextEp.season, nextEp.episode, nextEp.videoId,
+        ) != null
+    ) return
     nextEpisodePreloadJob = scope.launch {
         val settings = playerSettingsUiState
         val group = currentStreamBingeGroup

@@ -223,6 +223,11 @@ internal class PlayerScreenRuntime(
     var submitIntroEndTimeStr by mutableStateOf("00:00")
     var episodeStreamsPanelState by mutableStateOf(EpisodeStreamsPanelState())
     var playerMetaVideos by mutableStateOf<List<MetaVideo>>(emptyList())
+    var savedEpisodeVideos by mutableStateOf<List<MetaVideo>>(emptyList())
+    val usingSavedEpisodes: Boolean
+        get() = savedEpisodeVideos.isNotEmpty() && activeSourceUrl.startsWith("file:", ignoreCase = true)
+    val availableEpisodes: List<MetaVideo>
+        get() = if (usingSavedEpisodes) savedEpisodeVideos else playerMetaVideos
     var playerMeta by mutableStateOf<MetaDetails?>(null)
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
     /**

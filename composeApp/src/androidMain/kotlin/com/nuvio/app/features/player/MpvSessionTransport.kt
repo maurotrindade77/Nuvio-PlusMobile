@@ -223,7 +223,11 @@ internal class MpvSessionTransport(
             scope.ensureCurrent()
             val head = buildString {
                 append("HTTP/1.1 ${response.code} Media\r\nConnection: close\r\n")
+                // Upstream error pages are never relayed. Advertising their
+                // original size makes the native reader see a truncated connection.
+                if (!response.isSuccessful) append("Content-Length: 0\r\n")
                 for (name in listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")) {
+                    if (!response.isSuccessful && (name == "Content-Length" || name == "Content-Type")) continue
                     response.header(name)?.let { append("$name: $it\r\n") }
                 }
                 append("\r\n")

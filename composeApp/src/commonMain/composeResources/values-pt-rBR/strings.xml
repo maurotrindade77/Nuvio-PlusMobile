@@ -634,6 +634,8 @@
     <string name="detail_trailers_title">Trailers</string>
     <string name="downloads_empty_episodes">Nenhum episódio concluído</string>
     <string name="downloads_missing_local_video">O vídeo salvo está indisponível. Verifique o armazenamento ou baixe o arquivo novamente.</string>
+    <string name="downloads_search">Buscar título, fonte ou T2 E1</string>
+    <string name="downloads_search_close">Fechar busca</string>
     <string name="downloads_another_source">Escolher outra fonte</string>
     <string name="downloads_play_episode">Assistir %1$s</string>
     <string name="downloads_continue_episode">Continuar %1$s</string>

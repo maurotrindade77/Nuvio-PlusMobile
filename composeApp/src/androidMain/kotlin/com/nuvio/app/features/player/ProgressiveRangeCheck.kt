@@ -23,8 +23,10 @@ internal class ProgressiveRangeCheck(private val entry: HttpUrl) : Interceptor {
         val type = response.header("Content-Type").orEmpty().substringBefore(";").trim().lowercase()
         if ("mpegurl" in type || type == "application/dash+xml" || type == "video/mp2t") return response
         val progressive = type.startsWith("video/") || type.startsWith("audio/") || file
-        val range = request.header("Range")
         if (!progressive) return response
+        // MediaRedirects can retry an opening bytes=0- as a plain GET. An
+        // unsolicited 206 on the retry must cover the whole representation.
+        val range = response.request.header("Range")
         val issue = when {
             response.code == 206 && response.headers("Content-Range").size != 1 -> IntervalIssue.RANGE
             response.code == 206 && range == null && (

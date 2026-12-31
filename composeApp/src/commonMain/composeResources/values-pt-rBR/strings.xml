@@ -634,6 +634,15 @@
     <string name="detail_trailers_title">Trailers</string>
     <string name="downloads_empty_episodes">Nenhum episódio concluído</string>
     <string name="downloads_missing_local_video">O vídeo salvo está indisponível. Verifique o armazenamento ou baixe o arquivo novamente.</string>
+    <string name="downloads_filter_all">Todos</string>
+    <string name="downloads_filter_continue">Continuar</string>
+    <string name="downloads_filter_unstarted">Não iniciados</string>
+    <string name="downloads_filter_failed">Com falha</string>
+    <string name="downloads_filter_paused">Pausados</string>
+    <string name="downloads_filter_downloading">Baixando</string>
+    <string name="downloads_filter_watched">Assistidos</string>
+    <string name="downloads_gaps">Episódios ainda não salvos • %1$s</string>
+    <string name="downloads_season_progress">%1$d/%2$d assistidos</string>
     <string name="downloads_search">Buscar título, fonte ou T2 E1</string>
     <string name="downloads_search_close">Fechar busca</string>
     <string name="downloads_another_source">Escolher outra fonte</string>

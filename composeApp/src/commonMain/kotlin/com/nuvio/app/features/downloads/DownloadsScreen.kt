@@ -50,6 +50,8 @@ import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_search
+import nuvio.composeapp.generated.resources.downloads_gaps
+import nuvio.composeapp.generated.resources.downloads_season_progress
 import nuvio.composeapp.generated.resources.compose_search_empty_no_results_title
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.vod_http_block
@@ -113,8 +115,13 @@ fun DownloadsScreen(
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val speeds = rememberDownloadSpeeds(uiState.items)
     val progressIndex = remember(watchProgressState.entries) { DownloadProgressIndex(watchProgressState.entries) }
-    val watchStatusOf = remember(progressIndex, watchedState) {
-        { item: DownloadItem -> item.watchStatus(progressIndex) }
+    // Reuse the history snapshot when only the number of bytes in flight changes.
+    val savedItems = remember(uiState.items) { uiState.items.filter { it.isPlayable } }
+    val statuses = remember(progressIndex, watchedState, savedItems) {
+        savedItems.associate { it.id to it.watchStatus(progressIndex) }
+    }
+    val watchStatusOf = remember(statuses) {
+        { item: DownloadItem -> statuses[item.id] ?: DownloadWatchStatus() }
     }
     val openDownloadsDirectoryFailedText = stringResource(Res.string.downloads_open_directory_failed)
     val selectedShowTitle = remember(selectedShowId, uiState.items) {
@@ -169,14 +176,22 @@ fun DownloadsScreen(
     var query by rememberSaveable(selectedShowId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val searchState = rememberLazyListState()
-    val matches = remember(query, selectedShowId, uiState.items) {
-        query?.takeIf { it.isNotBlank() }?.let { input ->
-            uiState.items.filter { selectedShowId == null || it.isEpisode && it.parentMetaId == selectedShowId }
-                .searchDownloads(input)
-        }
+    var selectedFilter by rememberSaveable(selectedShowId) { mutableStateOf(DownloadFilter.All) }
+    val scopedItems = remember(selectedShowId, uiState.items) {
+        if (selectedShowId == null) uiState.items
+        else uiState.items.filter { it.isEpisode && it.parentMetaId == selectedShowId }
     }
+    val searchItems = remember(query, scopedItems) { scopedItems.searchDownloads(query.orEmpty()) }
+    val counts = remember(searchItems, statuses, unavailableIds) {
+        searchItems.mapNotNull { it.libraryFilter(statuses, unavailableIds) }.groupingBy { it }.eachCount()
+    }
+    val matches = remember(query, selectedFilter, searchItems, statuses, unavailableIds) {
+        if (query.isNullOrBlank() && selectedFilter == DownloadFilter.All) null
+        else searchItems.filteredDownloads(selectedFilter, statuses, unavailableIds)
+    }
+    PlatformBackHandler(enabled = selectedFilter != DownloadFilter.All) { selectedFilter = DownloadFilter.All }
     PlatformBackHandler(enabled = query != null) { query = null }
-    LaunchedEffect(query) { if (!query.isNullOrBlank()) searchState.scrollToItem(0) }
+    LaunchedEffect(query, selectedFilter) { if (matches != null) searchState.scrollToItem(0) }
     NuvioScreen(listState = if (matches == null) listState else searchState) {
         stickyHeader {
             if (query != null) {
@@ -194,7 +209,9 @@ fun DownloadsScreen(
                     selectedShowTitle ?: stringResource(Res.string.downloads_show_downloads)
                 },
                 onBack = {
-                    if (selectedShowId != null) {
+                    if (selectedFilter != DownloadFilter.All) {
+                        selectedFilter = DownloadFilter.All
+                    } else if (selectedShowId != null) {
                         onBackFromShow?.invoke() ?: run { selectedShowId = null }
                     } else {
                         onBack()
@@ -203,7 +220,7 @@ fun DownloadsScreen(
                 actions = {
                     if (uiState.items.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Search, stringResource(Res.string.downloads_search))
+                            Icon(Icons.Rounded.Search, stringResource(Res.string.downloads_search), tint = MaterialTheme.nuvio.colors.textPrimary)
                         }
                     }
                     IconButton(
@@ -215,6 +232,7 @@ fun DownloadsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Folder,
+                            tint = MaterialTheme.nuvio.colors.textPrimary,
                             contentDescription = stringResource(Res.string.downloads_open_directory),
                         )
                     }
@@ -223,6 +241,11 @@ fun DownloadsScreen(
         }
 
         val showId = selectedShowId
+        if (selectedFilter != DownloadFilter.All || (searchItems.size > 1 && counts.isNotEmpty())) {
+            item(key = "download_filters") {
+                DownloadFilterRow(counts, selectedFilter) { selectedFilter = it }
+            }
+        }
         if (matches != null) {
             if (matches.isEmpty()) {
                 item(key = "no_matches") {
@@ -260,9 +283,7 @@ fun DownloadsScreen(
         } else {
             downloadsShowContent(
                 unavailableIds = unavailableIds,
-                episodes = uiState.items
-                    .filter { it.isEpisode && it.parentMetaId == showId }
-                    .sortedForSeriesDownloads(),
+                episodes = scopedItems.sortedForSeriesDownloads(),
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onPlay,
@@ -383,6 +404,7 @@ private fun LazyListScope.downloadsRootContent(
                     episodeCount = entry.episodes.size,
                     sizeBytes = entry.episodes.sumOf { it.sizeOnDiskBytes },
                     downloadingCount = entry.downloadingCount,
+                    watchedCount = entry.episodes.count { watchStatusOf(it).isWatched },
                     onOpen = { onOpenShow(entry.episodes.first()) },
                 )
             }
@@ -441,7 +463,9 @@ private fun LazyListScope.downloadsShowContent(
         .sortedBy { (season, _) -> season }
         .forEach { (season, seasonEpisodes) ->
             item(key = "season_$season") {
-                val count = seasonEpisodes.distinctBy { it.logicalContentKey }.size
+                val saved = seasonEpisodes.filter { it.isPlayable && it.id !in unavailableIds }.distinctBy { it.logicalContentKey }
+                val watched = saved.count { watchStatusOf(it).isWatched }
+                val gaps = remember(saved) { saved.missingSavedEpisodeRanges() }
                 SectionHeader(
                     title = if (season == 0) {
                         stringResource(Res.string.episodes_specials)
@@ -449,10 +473,22 @@ private fun LazyListScope.downloadsShowContent(
                         stringResource(Res.string.episodes_season, season)
                     },
                     detail = listOf(
-                        pluralStringResource(Res.plurals.downloads_episodes, count, count),
+                        if (saved.isEmpty()) {
+                            val count = seasonEpisodes.distinctBy { it.logicalContentKey }.size
+                            pluralStringResource(Res.plurals.downloads_episodes, count, count)
+                        } else {
+                            stringResource(Res.string.downloads_season_progress, watched, saved.size)
+                        },
                         formatBytes(seasonEpisodes.sumOf { it.sizeOnDiskBytes }),
                     ).joinToString(DownloadTextSeparator),
                 )
+                if (gaps.isNotEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.downloads_gaps, gaps.episodeGapLabel()),
+                        style = MaterialTheme.nuvioTypeScale.bodySm,
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                    )
+                }
             }
             items(items = seasonEpisodes, key = { it.id }) { item ->
                 if (item.status == DownloadStatus.Completed) {

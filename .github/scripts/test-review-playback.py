@@ -133,8 +133,8 @@ for key,mutate,label in cases:
     if label=="firstFrame": assert any("firstAudio" in name for name in failures)
 print(f"{len(cases)} isolated negative controls detected")
 
-# The actual ARM64 job uses the published beta.29 R2 as its independent control.
-from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, BETA25, BETA26, BETA27, BETA28, BETA29, BETA29R2, TRIAL, pair_for_revision
+# The actual ARM64 job uses the published beta.30 as its independent control.
+from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, BETA25, BETA26, BETA27, BETA28, BETA29, BETA29R2, BETA30, TRIAL, pair_for_revision
 
 def trial_bundle():
     result = complete()
@@ -187,13 +187,15 @@ assert pair_for_revision(BETA27.revision) == BETA26
 assert pair_for_revision(BETA28.revision) == BETA27
 assert pair_for_revision(BETA29.revision) == BETA28
 assert pair_for_revision(BETA29R2.revision) == BETA29
-assert pair_for_revision(TRIAL.revision) == BETA29R2
+assert pair_for_revision(BETA30.revision) == BETA29R2
+assert pair_for_revision(TRIAL.revision) == BETA30
 assert pair_for_revision(revision) == TRIAL
-assert (TRIAL.control, TRIAL.candidate) == (29, 30)
+assert (TRIAL.control, TRIAL.candidate) == (30, 31)
 assert BETA29.package(True) == BETA28.package(False) == "com.nuvio.plus.performance.beta28r2"
 assert BETA29R2.package(True) == BETA29.package(False) == "com.nuvio.plus.performance.beta29"
-assert TRIAL.package(True) == BETA29R2.package(False) == "com.nuvio.plus.performance.beta29r2"
-assert TRIAL.package(False) == "com.nuvio.plus.performance.beta30"
+assert BETA30.package(True) == BETA29R2.package(False) == "com.nuvio.plus.performance.beta29r2"
+assert TRIAL.package(True) == BETA30.package(False) == "com.nuvio.plus.performance.beta30"
+assert TRIAL.package(False) == "com.nuvio.plus.performance.beta31"
 assert pair_for_revision("e2554c6004be2c0d0bc54410a5874beb2d85b1e5").package(False) == "com.nuvio.plus.performance.beta28"
 assert not review_trial(trial_bundle())
 for name, replacement, reason in [

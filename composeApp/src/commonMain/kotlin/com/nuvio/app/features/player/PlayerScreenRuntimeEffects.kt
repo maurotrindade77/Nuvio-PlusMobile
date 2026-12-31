@@ -836,7 +836,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     }
 
     LaunchedEffect(
-        availableEpisodes, usingSavedEpisodes,
+        availableEpisodes, usingSavedEpisodes, playerMetaVideos,
         shuffleSettings,
         profileId,
         parentMetaId,
@@ -861,7 +861,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         } else {
             EpisodeShuffleRepository.shuffle.clearSelection(profileId, parentMetaId, ShuffleSurface.PLAYBACK)
             if (usingSavedEpisodes) {
-                availableEpisodes.nextSavedEpisode(curSeason, curEpisode)
+                availableEpisodes.nextSavedEpisode(curSeason, curEpisode, playerMetaVideos)
             } else PlayerNextEpisodeRules.resolveNextEpisode(
                 videos = availableEpisodes,
                 currentSeason = curSeason,
@@ -888,6 +888,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 metaId = parentMetaId,
                 episode = nextVideo,
             )
+            val released = if (usingSavedEpisodes) nextVideo.releaseFromCatalogue(playerMetaVideos) else nextVideo.released
+            val hasAired = PlayerNextEpisodeRules.hasEpisodeAired(released)
             NextEpisodeInfo(
                 videoId = nextVideo.id,
                 season = nextSeason,
@@ -895,11 +897,11 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 title = nextVideo.title,
                 thumbnail = nextVideo.thumbnail,
                 overview = nextVideo.overview,
-                released = nextVideo.released,
-                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released),
+                released = released,
+                hasAired = hasAired,
                 isWatched = isWatched,
-                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
-                    "$airsPrefix ${nextVideo.released ?: tbaLabel}"
+                unairedMessage = if (!hasAired) {
+                    "$airsPrefix ${released ?: tbaLabel}"
                 } else null,
             )
         } else null

@@ -127,6 +127,121 @@ class DownloadCompatibilityTest {
         }
     }
 
+    @Test
+    fun ignoredRangeRestartsInsteadOfAppending(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(videoResponse())
+            val directory = temporary.newFolder()
+            File(directory, "video.mkv.part").writeText("old prefix")
+            val output = transferAndroidDownload(downloadItem(server.url("/video").toString()), directory,
+                "\"previous\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            assertContentEquals(testClip(), output.readBytes())
+        }
+    }
+
+    @Test
+    fun unsatisfiedRangeRetriesFromZero(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(416))
+            server.enqueue(videoResponse())
+            val directory = temporary.newFolder()
+            File(directory, "video.mkv.part").writeText("old prefix")
+            val output = transferAndroidDownload(downloadItem(server.url("/video").toString()), directory,
+                "\"previous\"", onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            assertContentEquals(testClip(), output.readBytes())
+            assertEquals("bytes=10-", server.takeRequest().getHeader("Range"))
+            assertNull(server.takeRequest().getHeader("Range"))
+        }
+    }
+
+    @Test fun ignoredRangeInterruptedReplacementRetriesOriginalPrefix(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong())
+            val dir = temporary.newFolder()
+            val prefix = media.copyOf(cut)
+            val saved = File(dir, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(MockResponse().setHeader("ETag", "\"other\"").setBody("different bytes")
+                .setHeader("Content-Length", media.size + 17)
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_END))
+            server.enqueue(range(cut, media.lastIndex))
+            var reconnected = false
+            val out = transferAndroidDownload(item, dir, tag, quickReconnect = true,
+                onHeaders = { total, validator ->
+                    assertEquals(item.totalBytes, total)
+                    assertEquals(tag, validator)
+                },
+                onReconnect = { bytes, total ->
+                    reconnected = true
+                    assertEquals(cut.toLong(), bytes)
+                    assertEquals(item.totalBytes, total)
+                    assertContentEquals(prefix, saved.readBytes())
+                }, onProgress = { _, _ -> })
+            assertTrue(reconnected)
+            assertFalse(File(dir, "${item.fileName}.part.new").exists())
+            assertContentEquals(media, out.readBytes())
+            assertEquals(2, server.requestCount)
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("bytes=$cut-", request.getHeader("Range"))
+                assertEquals(tag, request.getHeader("If-Range"))
+            }
+        }
+    }
+
+    @Test fun ignoredRangeInvalidReplacementPreservesOldValidator(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val item = downloadItem(server.url("/media").toString()).copy(
+                downloadedBytes = cut.toLong(), totalBytes = media.size.toLong())
+            val original = scheduler.store.begin(item)
+            scheduler.store.update(item.fileName, original.generation) { it.copy(validator = tag) }
+            scheduler.directory.mkdirs()
+            val prefix = media.copyOf(cut)
+            val saved = File(scheduler.directory, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(MockResponse().setBody("not a video"))
+            assertFalse(scheduler.execute(original) {})
+            val next = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val restored = assertNotNull(next.store.get(item.fileName))
+            assertEquals(DownloadStatus.Failed, restored.item.status)
+            assertEquals(tag, restored.validator)
+            assertEquals(item.totalBytes, restored.item.totalBytes)
+            assertEquals(item.downloadedBytes, restored.item.downloadedBytes)
+            assertContentEquals(prefix, saved.readBytes())
+            assertFalse(File(next.directory, "${item.fileName}.part.new").exists())
+            assertFalse(File(next.directory, item.fileName).exists())
+            server.enqueue(range(cut, media.lastIndex))
+            assertFalse(next.execute(next.store.begin(restored.item)) {})
+            assertEquals(2, server.requestCount)
+            repeat(2) { assertEquals("bytes=$cut-", server.takeRequest().getHeader("Range")) }
+            assertContentEquals(media, File(next.directory, item.fileName).readBytes())
+        }
+    }
+
+    @Test fun ignoredRangeValidReplacementSwapsOnlyAfterValidation(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val item = downloadItem(server.url("/media").toString())
+            val dir = temporary.newFolder()
+            val prefix = media.copyOf(cut)
+            val saved = File(dir, "${item.fileName}.part").apply { writeBytes(prefix) }
+            val clip = testClip()
+            server.enqueue(videoResponse().setHeader("ETag", "\"new\""))
+            var preview = false
+            val changes = mutableListOf<Pair<Long?, String?>>()
+            val out = transferAndroidDownload(item, dir, tag,
+                onHeaders = { total, validator -> changes.add(total to validator) },
+                onPreviewProgress = { _, _ ->
+                    preview = true
+                    assertTrue(changes.isEmpty())
+                    assertContentEquals(prefix, saved.readBytes())
+                }, onProgress = { _, _ -> fail("Replacement progress must not be persisted") })
+            assertTrue(preview)
+            assertEquals(listOf<Pair<Long?, String?>>(null to null, clip.size.toLong() to "\"new\""), changes)
+            assertContentEquals(clip, out.readBytes())
+            assertFalse(File(dir, "${item.fileName}.part.new").exists())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     @Test fun ignoredRangeWithMatchingTagRetainsMeasuredTotalAndVerifiedBytes(): Unit = runBlocking {
         MockWebServer().use { server ->
             val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong())

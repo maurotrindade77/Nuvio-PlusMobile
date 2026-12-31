@@ -77,8 +77,8 @@ class DownloadBoundaryTest {
                     server.enqueue(MockResponse().setResponseCode(206).setBody("def")
                         .addHeader("Content-Range", "bytes 3-5/6").apply { if (current != null) addHeader("ETag", current) })
                 }
-                server.enqueue(MockResponse().setBody("abcdef").apply { if (current != null) addHeader("ETag", current) })
-                assertEquals("abcdef", get(item, dir, saved).readText())
+                server.enqueue(videoResponse().apply { if (current != null) addHeader("ETag", current) })
+                assertContentEquals(testClip(), get(item, dir, saved).readBytes())
                 assertEquals(if (saved != null) 3 else 2, server.requestCount)
                 val resolve = server.takeRequest()
                 assertEquals("/resolve", resolve.path)

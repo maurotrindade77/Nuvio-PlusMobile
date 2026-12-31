@@ -163,4 +163,59 @@ class OfflineLibraryTest {
             assertTrue(listOf(item).searchDownloads(term).isEmpty())
         }
     }
+
+    @Test
+    fun continueFilterUsesRecencyAndExcludesMissingAndWatchedEpisodes() {
+        val episodes = (1..5).map { episode(1, it) }
+        val statuses = episodes.associate { it.id to DownloadWatchStatus(
+            progress = 0.4f, lastUpdatedEpochMs = it.episodeNumber!!.toLong(), isWatched = it == episodes[3],
+        ) }
+        val items = episodes + episode(1, 6).copy(localFileUri = null)
+        val missing = setOf(episodes[4].id)
+        assertEquals(episodes.take(3).reversed(), items.filteredDownloads(DownloadFilter.Continue, statuses, missing))
+        assertEquals(listOf(episodes[3]), items.filteredDownloads(DownloadFilter.Watched, statuses, missing))
+        assertEquals(items, items.filteredDownloads(DownloadFilter.All, statuses, missing))
+    }
+
+    @Test
+    fun unstartedFilterRespectsSearchSeasonAndSortsEpisodeNumbers() {
+        val items = listOf(episode(2, 10), episode(1, 2), episode(2, 1), episode(2, 2), episode(2, 9))
+            .map { it.copy(title = "Academia") }
+        val statuses = items.associate { it.id to DownloadWatchStatus(isWatched = it.episodeNumber == 1) }
+        val results = items.searchDownloads("T2").filteredDownloads(DownloadFilter.Unstarted, statuses, setOf("s2e9"))
+        assertEquals(listOf(items[3], items[0]), results)
+    }
+
+    @Test
+    fun transferFiltersIgnoreStaleWatchProgress() {
+        val paused = episode(2, 1).copy(status = DownloadStatus.Paused)
+        val failed = episode(2, 2).copy(status = DownloadStatus.Failed)
+        val active = episode(2, 3).copy(status = DownloadStatus.Downloading)
+        val items = listOf(paused, active, failed)
+        val statuses = items.associate { it.id to DownloadWatchStatus(progress = 0.5f) }
+        assertEquals(listOf(paused), items.filteredDownloads(DownloadFilter.Paused, statuses, emptySet()))
+        assertEquals(listOf(failed), items.filteredDownloads(DownloadFilter.Failed, statuses, emptySet()))
+        assertEquals(listOf(active), items.filteredDownloads(DownloadFilter.Downloading, statuses, emptySet()))
+        assertTrue(items.filteredDownloads(DownloadFilter.Continue, statuses, emptySet()).isEmpty())
+    }
+
+    @Test
+    fun seasonGapsCoverOnlyInternalMissingSavedEpisodes() {
+        val saved = listOf(7, 3, 7, 1).map { episode(2, it) }
+        val pending = episode(2, 2).copy(status = DownloadStatus.Downloading)
+        val items = saved + pending + episode(2, 5).copy(localFileUri = "")
+        assertEquals("E2, E4–E6", items.missingSavedEpisodeRanges().episodeGapLabel())
+        assertEquals("E4–E6", saved.take(3).missingSavedEpisodeRanges().episodeGapLabel())
+        assertTrue((saved + episode(1, 1)).missingSavedEpisodeRanges().isEmpty())
+        assertTrue((saved + episode(2, 9).copy(parentMetaId = "other")).missingSavedEpisodeRanges().isEmpty())
+        assertTrue(listOf(episode(0, 1), episode(0, 3)).missingSavedEpisodeRanges().isEmpty())
+    }
+
+    @Test
+    fun sparseSeriesUseBoundedGapLabels() {
+        val saved = listOf(1, 3, 5, 7, 9, Int.MAX_VALUE).map { episode(1, it) }
+        val gaps = saved.missingSavedEpisodeRanges()
+        assertEquals(10 until Int.MAX_VALUE, gaps.last())
+        assertEquals("E2, E4, E6, E8, …", gaps.episodeGapLabel())
+    }
 }

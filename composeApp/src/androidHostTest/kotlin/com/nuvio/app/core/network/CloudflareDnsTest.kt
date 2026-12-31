@@ -185,6 +185,94 @@ class CloudflareDnsTest {
         assertEquals(10, sent.get())
     }
 
+    @Test fun concurrentRouteRecoveryImmediatelyUnblocksFailedAndSkippedNames() {
+        val callers = Executors.newFixedThreadPool(2)
+        val failing = CountDownLatch(2)
+        val recovering = CountDownLatch(2)
+        val fail = CountDownLatch(1)
+        val recover = CountDownLatch(1)
+        val sent = AtomicInteger()
+        val dns = resolver(send = { endpoint, query, _ ->
+            sent.incrementAndGet()
+            if (Message(query).question.name.toString() == "recover.example.") {
+                recovering.countDown()
+                assertTrue(recover.await(5, TimeUnit.SECONDS))
+            } else if (recover.count > 0) {
+                if (endpoint == 0) {
+                    failing.countDown()
+                    assertTrue(fail.await(5, TimeUnit.SECONDS))
+                }
+                throw SocketTimeoutException()
+            }
+            dnsReply(query)
+        }, now = { 0L })
+        try {
+            val first = callers.submit<List<InetAddress>> { dns.lookup(host) }
+            assertTrue(failing.await(2, TimeUnit.SECONDS))
+            val second = callers.submit<List<InetAddress>> { dns.lookup("recover.example") }
+            assertTrue(recovering.await(2, TimeUnit.SECONDS))
+            fail.countDown()
+            assertTrue(assertThrows(ExecutionException::class.java) {
+                first.get(2, TimeUnit.SECONDS)
+            }.cause is CloudflareDns.Unavailable)
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("skipped.example") }
+            assertEquals(10, sent.get())
+            recover.countDown()
+            assertEquals(2, second.get(2, TimeUnit.SECONDS).size)
+            // No clock advance or Android network callback. The fresh replies
+            // have already proved that the first endpoint is reachable again.
+            assertEquals(2, dns.lookup(host).size)
+            assertEquals(2, dns.lookup("skipped.example").size)
+            assertEquals(14, sent.get())
+        } finally {
+            fail.countDown()
+            recover.countDown()
+            callers.shutdownNow()
+        }
+    }
+
+    @Test fun outageBurstDoesNotDisplaceCachedAddressesOrAuthoritativeNegatives() {
+        val sent = AtomicInteger()
+        val dns = resolver(send = { _, query, _ ->
+            sent.incrementAndGet()
+            when (Message(query).question.name.toString()) {
+                "stream.example." -> dnsReply(query)
+                "missing.example." -> dnsReply(query, Rcode.NXDOMAIN)
+                else -> throw ConnectException()
+            }
+        }, now = { 0L })
+        fun checkCache() {
+            assertEquals(2, dns.lookup(host).size)
+            val negative = assertThrows(UnknownHostException::class.java) { dns.lookup("missing.example") }
+            assertTrue(negative !is CloudflareDns.Unavailable)
+        }
+        checkCache()
+        repeat(260) { index ->
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("asset-$index.example") }
+        }
+        checkCache()
+        assertEquals(12, sent.get()) // Four valid replies and one round of failed connections.
+    }
+
+    @Test fun serverFailureRetainsItsShortBackoffWhileOtherNamesStillWork() {
+        var now = 0L
+        val sent = AtomicInteger()
+        val dns = resolver(send = { _, query, _ ->
+            sent.incrementAndGet()
+            if (Message(query).question.name.toString() == "stream.example." && now < 5000) {
+                dnsReply(query, Rcode.SERVFAIL)
+            } else dnsReply(query)
+        }, now = { now })
+        assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup(host) }
+        assertEquals(2, dns.lookup("other.example").size)
+        now = 4999
+        assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup(host) }
+        assertEquals(10, sent.get())
+        now = 5000
+        assertEquals(2, dns.lookup(host).size)
+        assertEquals(12, sent.get())
+    }
+
     @Test fun oldTimeoutCannotDisableARouteConfirmedByANewerQuery() {
         checkConcurrentRouteHealth(newerFails = false, finishOlderFirst = false)
     }

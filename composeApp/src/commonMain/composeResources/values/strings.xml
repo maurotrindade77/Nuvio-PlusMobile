@@ -640,6 +640,15 @@
     <string name="downloads_downloading_count">%1$d downloading</string>
     <string name="downloads_empty_message">Long-press a stream and choose Download file to watch it offline.</string>
     <string name="downloads_missing_local_video">Saved video unavailable. Check storage or download the file again.</string>
+    <string name="downloads_filter_all">All</string>
+    <string name="downloads_filter_continue">Continue</string>
+    <string name="downloads_filter_unstarted">Not started</string>
+    <string name="downloads_filter_failed">Failed</string>
+    <string name="downloads_filter_paused">Paused</string>
+    <string name="downloads_filter_downloading">Downloading</string>
+    <string name="downloads_filter_watched">Watched</string>
+    <string name="downloads_gaps">Gaps in saved episodes • %1$s</string>
+    <string name="downloads_season_progress">%1$d/%2$d watched</string>
     <string name="downloads_search">Search title, source or S2 E1</string>
     <string name="downloads_search_close">Close search</string>
     <string name="downloads_another_source">Choose another source</string>

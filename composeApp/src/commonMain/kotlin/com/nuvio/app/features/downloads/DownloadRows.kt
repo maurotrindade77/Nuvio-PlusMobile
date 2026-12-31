@@ -43,6 +43,7 @@ import nuvio.composeapp.generated.resources.compose_action_pause
 import nuvio.composeapp.generated.resources.details_actions_menu_label
 import nuvio.composeapp.generated.resources.downloads_downloading_count
 import nuvio.composeapp.generated.resources.downloads_episodes
+import nuvio.composeapp.generated.resources.downloads_season_progress
 import nuvio.composeapp.generated.resources.downloads_speed
 import nuvio.composeapp.generated.resources.vod_http_pending
 import nuvio.composeapp.generated.resources.vod_wait_data
@@ -150,6 +151,7 @@ internal fun DownloadedShowRow(
     episodeCount: Int,
     sizeBytes: Long,
     downloadingCount: Int,
+    watchedCount: Int,
     onOpen: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -168,6 +170,8 @@ internal fun DownloadedShowRow(
         footer = {
             if (downloadingCount > 0) {
                 StatusText(text = stringResource(Res.string.downloads_downloading_count, downloadingCount))
+            } else if (watchedCount > 0) {
+                StatusText(text = stringResource(Res.string.downloads_season_progress, watchedCount, episodeCount))
             }
         },
         trailing = {

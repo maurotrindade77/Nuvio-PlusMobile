@@ -84,7 +84,11 @@ internal class CloudflareDns(
         val nxDomain: Boolean = false,
     )
     private data class Cached(val answer: Answer?, val expires: Long)
-    private data class QueryResult(val report: QueryReport, val answer: Answer? = null, val skippedUntil: Long? = null)
+    private data class QueryResult(
+        val report: QueryReport,
+        val answer: Answer? = null,
+        val receivedPayload: Boolean = answer != null,
+    )
 
     // Queries for distinct names can use the same DoH endpoint concurrently.
     // Order outcomes by start sequence under the resolver lock. Late failures
@@ -221,6 +225,10 @@ internal class CloudflareDns(
                 cache.remove(name)
             }
             flights[name] ?: run {
+                // During an outage, use cached answers and join existing lookups
+                // first. Do not enqueue two workers if neither family can send.
+                val time = now()
+                if (cooldowns.all { routes -> routes.all { it.until > time } }) throw Unavailable()
                 if (admitted.size >= maxActiveLookups + maxWaitingLookups) throw Unavailable()
                 owner = true
                 Flight(name, deadline).also {
@@ -280,10 +288,9 @@ internal class CloudflareDns(
             cooldowns
         }
         try {
-            var earliestRoute = Long.MAX_VALUE
-            val answer = queryBoth(name, deadline, routes) { earliestRoute = it }
+            val answer = queryBoth(name, deadline, routes)
             remaining(deadline)
-            remember(name, answer, answer?.expires ?: minOf(now() + FAILURE_MS, earliestRoute), routes)
+            remember(name, answer, answer?.expires ?: (now() + FAILURE_MS), routes)
             return answer ?: throw Unavailable()
         } finally {
             lock.withLock {
@@ -300,7 +307,7 @@ internal class CloudflareDns(
         if (cache.size > MAX_CACHE) cache.remove(cache.keys.first())
     }
 
-    private fun queryBoth(name: Name, deadline: Long, routes: Array<Array<Route>>, allSkipped: (Long) -> Unit): Answer? {
+    private fun queryBoth(name: Name, deadline: Long, routes: Array<Array<Route>>): Answer? {
         val (ipv4, ipv6) = queryFamilies(name, deadline, routes, allowPartial = true)
         val a = ipv4?.answer
         val aaaa = ipv6?.answer
@@ -312,9 +319,10 @@ internal class CloudflareDns(
                 // With an unfinished family, the deadline or worker queue may have
                 // prevented a lookup. Only cache a failure after both complete.
                 if (ipv4 == null || ipv6 == null) throw Unavailable()
-                if (ipv4.skippedUntil != null && ipv6.skippedUntil != null) {
-                    allSkipped(minOf(ipv4.skippedUntil, ipv6.skippedUntil))
-                }
+                // Route cooldowns already cover transport failures. Keeping
+                // another per-name timer would mask a newly recovered route
+                // and evict healthy cache entries during a request burst.
+                if (!ipv4.receivedPayload && !ipv6.receivedPayload) throw Unavailable()
                 return null
             }
         }
@@ -393,8 +401,7 @@ internal class CloudflareDns(
         val request = Message.newQuery(Record.newRecord(name, type, DClass.IN))
         val wire = request.toWire()
         var timedOut = false
-        var skipped = 0
-        var earliest = Long.MAX_VALUE
+        var receivedPayload = false
         for (endpoint in ENDPOINTS.indices) {
             val remaining = deadline - now()
             if (closed || cancellation.cancelled || Thread.currentThread().isInterrupted) break
@@ -404,11 +411,7 @@ internal class CloudflareDns(
             }
             val route = routeCooldown[endpoint]
             val attempt = lock.withLock {
-                if (route.until > now()) {
-                    skipped++
-                    earliest = minOf(earliest, route.until)
-                    null
-                } else ++route.started
+                if (route.until > now()) null else ++route.started
             } ?: continue
             cancellation.ageSeconds = 0
             val bytes = try { send(endpoint, wire, minOf(remaining, ATTEMPT_MS), cancellation) }
@@ -425,6 +428,7 @@ internal class CloudflareDns(
                 timedOut = true
                 break
             }
+            receivedPayload = true
             try {
                 val answer = decode(request, bytes, cancellation.ageSeconds)
                 lock.withLock {
@@ -436,8 +440,7 @@ internal class CloudflareDns(
             catch (_: IOException) { /* Try another Cloudflare route. */ }
         }
         val status = if (timedOut) QueryStatus.TIMEOUT else QueryStatus.NO_RESPONSE
-        return QueryResult(QueryReport(status, elapsedMs = elapsedSince(start)),
-            skippedUntil = earliest.takeIf { skipped == ENDPOINTS.size && !cancellation.cancelled && !timedOut })
+        return QueryResult(QueryReport(status, elapsedMs = elapsedSince(start)), receivedPayload = receivedPayload)
     }
 
     private fun elapsedSince(start: Long): Int = (now() - start).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()

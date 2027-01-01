@@ -254,6 +254,103 @@ class CloudflareDnsTest {
         assertEquals(12, sent.get()) // Four valid replies and one round of failed connections.
     }
 
+    @Test fun mixedFamilyNoDataDoesNotExtendTheMissingRouteCooldown() {
+        for (missing in listOf(Type.A, Type.AAAA)) {
+            var now = 0L
+            val sent = AtomicInteger()
+            val dns = resolver(send = { _, query, _ ->
+                sent.incrementAndGet()
+                when {
+                    Message(query).question.type != missing -> dnsReply(query, empty = true)
+                    now < 15_000 -> throw ConnectException()
+                    else -> dnsReply(query)
+                }
+            }, now = { now })
+            // All four routes failed for one family. An empty response for the
+            // other family does not exclude a single-stack host.
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup("first.example") }
+            now = 14_999
+            repeat(3) { assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup(host) } }
+            assertEquals(6, sent.get())
+            now = 15_000
+            assertEquals(if (missing == Type.A) 4 else 16, dns.lookup(host).single().address.size)
+            assertEquals(8, sent.get())
+        }
+    }
+
+    @Test fun mixedFamilyNoDataUnblocksWhenAConcurrentQueryRestoresTheRoute() {
+        val callers = Executors.newFixedThreadPool(2)
+        val failing = CountDownLatch(1)
+        val recovering = CountDownLatch(1)
+        val fail = CountDownLatch(1)
+        val recover = CountDownLatch(1)
+        val sent = AtomicInteger()
+        val dns = resolver(send = { endpoint, query, _ ->
+            sent.incrementAndGet()
+            val question = Message(query).question
+            when {
+                question.type == Type.AAAA -> dnsReply(query, empty = true)
+                question.name.toString() == "recover.example." -> {
+                    recovering.countDown()
+                    assertTrue(recover.await(5, TimeUnit.SECONDS))
+                    dnsReply(query)
+                }
+                recover.count > 0 -> {
+                    if (endpoint == 0) {
+                        failing.countDown()
+                        assertTrue(fail.await(5, TimeUnit.SECONDS))
+                    }
+                    throw SocketTimeoutException()
+                }
+                else -> dnsReply(query)
+            }
+        }, now = { 0L })
+        try {
+            val first = callers.submit<List<InetAddress>> { dns.lookup(host) }
+            assertTrue(failing.await(2, TimeUnit.SECONDS))
+            val second = callers.submit<List<InetAddress>> { dns.lookup("recover.example") }
+            assertTrue(recovering.await(2, TimeUnit.SECONDS))
+            fail.countDown()
+            assertTrue(assertThrows(ExecutionException::class.java) {
+                first.get(2, TimeUnit.SECONDS)
+            }.cause is CloudflareDns.Unavailable)
+            assertThrows(CloudflareDns.Unavailable::class.java) { dns.lookup(host) }
+            recover.countDown()
+            assertEquals(4, second.get(2, TimeUnit.SECONDS).single().address.size)
+            assertEquals(7, sent.get())
+            assertEquals(4, dns.lookup(host).single().address.size)
+            assertEquals(9, sent.get())
+        } finally {
+            fail.countDown()
+            recover.countDown()
+            callers.shutdownNow()
+        }
+    }
+
+    @Test fun mixedFamilyServerFailureKeepsItsOwnBackoffAndNxDomainKeepsItsTtl() {
+        for (negative in listOf(false, true)) {
+            var now = 0L
+            val sent = AtomicInteger()
+            val dns = resolver(send = { _, query, _ ->
+                sent.incrementAndGet()
+                if (Message(query).question.type == Type.A) {
+                    if (negative && now < 15_000) throw ConnectException()
+                    if (now < 5_000) dnsReply(query, Rcode.SERVFAIL) else dnsReply(query)
+                } else if (negative) {
+                    dnsReply(query, Rcode.NXDOMAIN, ttl = 30, soaMinimum = 30)
+                } else dnsReply(query, empty = true)
+            }, now = { now })
+            val failure = assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+            assertEquals(!negative, failure is CloudflareDns.Unavailable)
+            now = if (negative) 15_000 else 4_999
+            assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+            assertEquals(5, sent.get())
+            now = if (negative) 30_000 else 5_000
+            assertEquals(4, dns.lookup(host).single().address.size)
+            assertEquals(7, sent.get())
+        }
+    }
+
     @Test fun serverFailureRetainsItsShortBackoffWhileOtherNamesStillWork() {
         var now = 0L
         val sent = AtomicInteger()

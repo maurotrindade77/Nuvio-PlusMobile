@@ -378,7 +378,7 @@ internal class MediaRedirects : Interceptor {
                 request = request.newBuilder().removeHeader("Range").build()
                 response = chain.proceed(request)
             }
-            if (response.code !in redirectCodes) return response
+            if (response.code !in redirectCodes || request.tag(MpvResumeRequest::class.java) != null) return response
             val location = response.header("Location") ?: return response
             response.close()
             val target = request.url.resolve(location)

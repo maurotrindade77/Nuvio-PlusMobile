@@ -403,8 +403,8 @@ private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): St
     if (total == null) {
         return listOf(transferred, speedText).joinToString(DownloadTextSeparator)
     }
-    val timeLeft = formatTimeLeft((total - item.downloadedBytes).coerceAtLeast(0L) * 1_000L / speed)
-    return listOf(percent, speedText, timeLeft).joinToString(DownloadTextSeparator)
+    val timeLeft = remainingSeconds(total - item.downloadedBytes.coerceAtLeast(0L), speed)?.let { downloadTimeLeft(it) }
+    return listOfNotNull(percent, speedText, timeLeft).joinToString(DownloadTextSeparator)
 }
 
 @Composable

@@ -83,7 +83,14 @@ internal class CloudflareDns(
         val expires: Long,
         val nxDomain: Boolean = false,
     )
-    private data class Cached(val answer: Answer?, val expires: Long)
+    private class Cached(
+        val answer: Answer?,
+        val expires: Long,
+        val waitingForFamily: Int? = null,
+    ) {
+        constructor(answer: Answer) : this(answer, answer.expires)
+    }
+
     private data class QueryResult(
         val report: QueryReport,
         val answer: Answer? = null,
@@ -217,17 +224,18 @@ internal class CloudflareDns(
         var owner = false
         val flight = lock.withLock {
             remaining(deadline)
-            cache[name]?.let {
-                if (it.expires > now()) {
+            val time = now()
+            cache[name]?.let { cached ->
+                val family = cached.waitingForFamily
+                if (cached.expires > time && (family == null || cooldowns[family].all { it.until > time })) {
                     LookupEvidence.mark("cache")
-                    return it.answer ?: throw Unavailable()
+                    return cached.answer ?: throw Unavailable()
                 }
                 cache.remove(name)
             }
             flights[name] ?: run {
                 // During an outage, use cached answers and join existing lookups
                 // first. Do not enqueue two workers if neither family can send.
-                val time = now()
                 if (cooldowns.all { routes -> routes.all { it.until > time } }) throw Unavailable()
                 if (admitted.size >= maxActiveLookups + maxWaitingLookups) throw Unavailable()
                 owner = true
@@ -288,10 +296,10 @@ internal class CloudflareDns(
             cooldowns
         }
         try {
-            val answer = queryBoth(name, deadline, routes)
+            val result = queryBoth(name, deadline, routes)
             remaining(deadline)
-            remember(name, answer, answer?.expires ?: (now() + FAILURE_MS), routes)
-            return answer ?: throw Unavailable()
+            remember(name, result, routes)
+            return result.answer ?: throw Unavailable()
         } finally {
             lock.withLock {
                 activeLookups--
@@ -300,21 +308,22 @@ internal class CloudflareDns(
         }
     }
 
-    private fun remember(name: Name, answer: Answer?, expires: Long, routes: Array<Array<Route>>) = lock.withLock {
+    private fun remember(name: Name, result: Cached, routes: Array<Array<Route>>) = lock.withLock {
         // Never let a late address or NXDOMAIN overwrite a post-recovery answer.
-        if (closed || expires <= now() || routes !== cooldowns) return@withLock
-        cache[name] = Cached(answer, expires)
+        if (closed || result.expires <= now() || routes !== cooldowns) return@withLock
+        cache[name] = result
         if (cache.size > MAX_CACHE) cache.remove(cache.keys.first())
     }
 
-    private fun queryBoth(name: Name, deadline: Long, routes: Array<Array<Route>>): Answer? {
-        val (ipv4, ipv6) = queryFamilies(name, deadline, routes, allowPartial = true)
+    private fun queryBoth(name: Name, deadline: Long, routes: Array<Array<Route>>): Cached {
+        val results = queryFamilies(name, deadline, routes, allowPartial = true)
+        val (ipv4, ipv6) = results
         val a = ipv4?.answer
         val aaaa = ipv6?.answer
         val addresses = (a?.addresses.orEmpty() + aaaa?.addresses.orEmpty()).distinct()
         if (addresses.isEmpty()) {
-            if (a?.nxDomain == true) return a
-            if (aaaa?.nxDomain == true) return aaaa
+            if (a?.nxDomain == true) return Cached(a)
+            if (aaaa?.nxDomain == true) return Cached(aaaa)
             if (a == null || aaaa == null) {
                 // With an unfinished family, the deadline or worker queue may have
                 // prevented a lookup. Only cache a failure after both complete.
@@ -323,11 +332,18 @@ internal class CloudflareDns(
                 // another per-name timer would mask a newly recovered route
                 // and evict healthy cache entries during a request burst.
                 if (!ipv4.receivedPayload && !ipv6.receivedPayload) throw Unavailable()
-                return null
+                // NODATA covers just one family. Suppress repeated queries while
+                // the other has no route, but allow it again as soon as a route
+                // recovers, including via a concurrent lookup. A DNS server
+                // failure (e.g. SERVFAIL) retains its ordinary short backoff.
+                val missing = if (a != null || aaaa != null) {
+                    results.indexOfFirst { it?.receivedPayload == false }.takeIf { it >= 0 }
+                } else null
+                return Cached(null, now() + FAILURE_MS, missing)
             }
         }
         val partialExpiry = now() + PARTIAL_MS
-        return Answer(addresses, minOf(a?.expires ?: partialExpiry, aaaa?.expires ?: partialExpiry))
+        return Cached(Answer(addresses, minOf(a?.expires ?: partialExpiry, aaaa?.expires ?: partialExpiry)))
     }
 
     fun probe(start: Long = now()): Probe {

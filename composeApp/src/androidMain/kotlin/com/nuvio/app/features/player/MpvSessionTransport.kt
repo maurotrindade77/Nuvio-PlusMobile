@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import java.io.Closeable
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -35,6 +36,37 @@ private fun Response.hasBinaryMediaPrefix(): Boolean {
         0x47 -> source.request(4) && (source.buffer[3L].toInt() and 0x30) != 0 // MPEG-TS
         0 -> mediaBoxes.any { source.rangeEquals(4L, it) }
         else -> false
+    }
+}
+
+// Local tag only. A resume is bound to the resolved URL and must not
+// start a second redirect chain or recover credentials lost on the way.
+internal object MpvResumeRequest
+
+private fun Response.exactBody(length: Long): Boolean =
+    headers("Content-Length").singleOrNull()?.toLongOrNull() == length &&
+        body.contentLength() == length && header("Transfer-Encoding") == null &&
+        headers("Content-Encoding").all { it.equals("identity", true) }
+
+private fun Response.hasExactRange(offset: Long, total: Long): Boolean =
+    headers("Content-Range").singleOrNull()?.equals("bytes $offset-${total - 1}/$total", true) == true
+
+// Only repair a response that identified the entire file before the interruption.
+// Never splice live chunks, arbitrary seeks, or a response which ignored Range.
+private fun Response.resumableVersion(initial: Request): String? {
+    val total = body.contentLength()
+    if (total <= 0L || !exactBody(total) || header("Retry-After") != null ||
+        initial.header("Range") != request.header("Range") ||
+        initial.headers.names().any { it.startsWith("If-", true) }) return null
+    when (initial.header("Range")) {
+        null -> if (code != 200 || header("Content-Range") != null ||
+            !header("Accept-Ranges").equals("bytes", true)) return null
+        "bytes=0-" -> if (code != 206 || !hasExactRange(0L, total)) return null
+        else -> return null
+    }
+    return headers("ETag").singleOrNull()?.takeIf { tag ->
+        tag.length in 2..512 && tag.first() == '"' && tag.last() == '"' &&
+            tag.substring(1, tag.lastIndex).all { it in '!'..'~' && it != '"' }
     }
 }
 
@@ -165,10 +197,11 @@ internal class MpvSessionTransport(
             }
         }
         scope.ensureCurrent()
-        fun execute(): okhttp3.Response {
-            if (resource.parentSecure && !resource.target.isHttps)
+        val initial = request.build()
+        fun execute(target: Request = initial): Response {
+            if (resource.parentSecure && !target.url.isHttps)
                 scope.authorizeDowngrade(MediaTransportFailure.InsecureResource)
-            val call = client.newCall(request.build())
+            val call = client.newCall(target)
             upstreamCalls[socket] = call
             scope.ensureCurrent()
             return call.execute()
@@ -192,9 +225,9 @@ internal class MpvSessionTransport(
             val body = response.body
             val sendBody = response.isSuccessful && parts[0] == "GET"
             // Inspect the actual response, including unsigned redirects and extensionless URLs.
-            if (sendBody && (response.code == 200 || ranges.isEmpty() || ranges.first().contains("bytes=0-")) &&
-                !response.hasBinaryMediaPrefix()
-            ) {
+            val inspect = sendBody && (response.code == 200 || ranges.isEmpty() || ranges.first().contains("bytes=0-"))
+            val binary = inspect && response.hasBinaryMediaPrefix()
+            if (inspect && !binary) {
                 val prefix = response.peekBody(1024).string().trimStart().lowercase()
                 val dash = prefix.startsWith("<mpd") || prefix.startsWith("<?xml")
                 if (prefix.startsWith("#extm3u") || dash || prefix.startsWith("<") ||
@@ -236,11 +269,43 @@ internal class MpvSessionTransport(
             output.flush()
             if (sendBody) {
                 val buffer = ByteArray(32768)
-                val source = body.byteStream()
-                while (scope.isCurrent) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
+                val version = if (resource.playbackRoot && binary && body.source().buffer[0L] != 0x47.toByte()) {
+                    response.resumableVersion(initial)
+                } else null
+                var delivered = 0L
+                fun forward(reply: Response) {
+                    val source = reply.body.byteStream()
+                    while (scope.isCurrent) {
+                        // A player-side disconnect or seek (output.write failure)
+                        // must never open another upstream connection.
+                        val count = try {
+                            source.read(buffer)
+                        } catch (failure: IOException) {
+                            if (version == null || reply !== response || failure is javax.net.ssl.SSLException ||
+                                Thread.currentThread().isInterrupted) throw failure
+                            return
+                        }
+                        if (count < 0 || !scope.isCurrent) return
+                        output.write(buffer, 0, count)
+                        delivered += count
+                    }
+                }
+                forward(response)
+                val total = body.contentLength()
+                if (version != null && delivered in 1L until total && scope.isCurrent && !socket.isClosed) {
+                    response.close()
+                    val resume = response.request.newBuilder()
+                        .header("Range", "bytes=$delivered-")
+                        .header("If-Range", version)
+                        .tag(MpvResumeRequest::class.java, MpvResumeRequest)
+                        .build()
+                    execute(resume).use { next ->
+                        scope.ensureCurrent()
+                        if (next.request.url == resume.url && next.code == 206 &&
+                            next.headers("ETag").singleOrNull() == version && next.hasExactRange(delivered, total) &&
+                            next.exactBody(total - delivered)
+                        ) forward(next)
+                    }
                 }
                 output.flush()
             }

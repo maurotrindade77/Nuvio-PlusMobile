@@ -154,6 +154,118 @@ class DownloadCompatibilityTest {
         }
     }
 
+    @Test fun segmentedRestartDenialPreservesOriginalAfterRecreation(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val item = downloadItem(server.url("/media").toString()).copy(
+                totalBytes = media.size.toLong(), downloadedBytes = cut.toLong())
+            val original = scheduler.store.begin(item)
+            scheduler.store.update(item.fileName, original.generation) { it.copy(validator = tag) }
+            scheduler.directory.mkdirs()
+            val prefix = media.copyOf(cut)
+            val part = File(scheduler.directory, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(MockResponse().setResponseCode(416))
+            server.enqueue(range(0, 2 * cut - 1).setHeader("ETag", "\"other\""))
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertFalse(scheduler.execute(original) {})
+            assertEquals(3, server.requestCount)
+            val next = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+            val saved = assertNotNull(next.store.get(item.fileName))
+            assertEquals(DownloadStatus.Failed, saved.item.status)
+            assertEquals(tag, saved.validator)
+            assertEquals(item.downloadedBytes, saved.item.downloadedBytes)
+            assertContentEquals(prefix, part.readBytes())
+            assertFalse(File(next.directory, "${item.fileName}.part.new").exists())
+            server.enqueue(range(cut, media.lastIndex))
+            assertFalse(next.execute(next.store.begin(saved.item)) {})
+            assertEquals(4, server.requestCount)
+            assertEquals("bytes=$cut-", server.takeRequest().getHeader("Range"))
+            assertNull(server.takeRequest().getHeader("Range"))
+            assertEquals("\"other\"", server.takeRequest().getHeader("If-Range"))
+            val resumed = server.takeRequest()
+            assertEquals(tag, resumed.getHeader("If-Range"))
+            assertEquals("bytes=$cut-", resumed.getHeader("Range"))
+            assertContentEquals(media, File(next.directory, item.fileName).readBytes())
+        }
+    }
+
+    @Test fun segmentedRestartCommitsOnlyAfterAllSlicesAreValidated(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val dir = temporary.newFolder()
+            val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong() + 3)
+            val prefix = ByteArray(cut)
+            val part = File(dir, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(range(cut, media.lastIndex).removeHeader("ETag"))
+            server.enqueue(range(0, 2 * cut - 1))
+            server.enqueue(range(2 * cut, media.lastIndex))
+            val changes = mutableListOf<Pair<Long?, String?>>()
+            var preview = 0L
+            val out = transferAndroidDownload(item, dir, "\"previous\"",
+                onHeaders = { total, validator -> changes.add(total to validator) },
+                onPreviewProgress = { bytes, _ ->
+                    assertTrue(changes.isEmpty())
+                    assertTrue(bytes > preview)
+                    preview = bytes
+                    if (bytes == media.size.toLong()) assertContentEquals(prefix, part.readBytes())
+                }, onProgress = { _, _ -> fail("A provisional slice became durable") })
+            assertEquals(media.size.toLong(), preview)
+            assertEquals(listOf<Pair<Long?, String?>>(item.totalBytes to null, media.size.toLong() to tag), changes)
+            assertEquals(3, server.requestCount)
+            assertContentEquals(media, out.readBytes())
+            assertFalse(File(dir, "${item.fileName}.part.new").exists())
+        }
+    }
+
+    @Test fun segmentedRestartCannotLoopOnAnUnverifiedFinalSlice(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val dir = temporary.newFolder()
+            val item = downloadItem(server.url("/media").toString())
+            val prefix = media.copyOf(cut)
+            val part = File(dir, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(MockResponse().setResponseCode(416))
+            server.enqueue(range(0, 2 * cut - 1))
+            server.enqueue(range(2 * cut, media.lastIndex).removeHeader("ETag"))
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertFailsWith<InvalidDownloadRange> {
+                transferAndroidDownload(item, dir, tag, quickReconnect = true,
+                    onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            }
+            assertEquals(3, server.requestCount)
+            assertContentEquals(prefix, part.readBytes())
+            assertFalse(File(dir, "${item.fileName}.part.new").exists())
+        }
+    }
+
+    @Test fun segmentedRestartInterruptionDoesNotReuseDiscardedSlices(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val dir = temporary.newFolder()
+            val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong() + 3)
+            val prefix = ByteArray(cut)
+            val part = File(dir, "${item.fileName}.part").apply { writeBytes(prefix) }
+            server.enqueue(MockResponse().setResponseCode(416))
+            server.enqueue(range(0, 2 * cut - 1))
+            server.enqueue(range(2 * cut, media.lastIndex)
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            server.enqueue(videoResponse())
+            var retries = 0
+            val out = transferAndroidDownload(item, dir, "\"previous\"", quickReconnect = true,
+                onReconnect = { bytes, total ->
+                    retries++
+                    assertEquals(cut.toLong(), bytes)
+                    assertEquals(item.totalBytes, total)
+                    assertContentEquals(prefix, part.readBytes())
+                }, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            assertEquals(1, retries)
+            assertEquals(4, server.requestCount)
+            repeat(3) { server.takeRequest() }
+            val request = server.takeRequest()
+            assertNull(request.getHeader("If-Range"))
+            assertNull(request.getHeader("Range"))
+            assertContentEquals(testClip(), out.readBytes())
+            assertFalse(File(dir, "${item.fileName}.part.new").exists())
+        }
+    }
+
     @Test fun ignoredRangeInterruptedReplacementRetriesOriginalPrefix(): Unit = runBlocking {
         MockWebServer().use { server ->
             val item = downloadItem(server.url("/media").toString()).copy(totalBytes = media.size.toLong())

@@ -640,6 +640,13 @@
     <string name="downloads_downloading_count">%1$d downloading</string>
     <string name="downloads_empty_message">Long-press a stream and choose Download file to watch it offline.</string>
     <string name="downloads_missing_local_video">Saved video unavailable. Check storage or download the file again.</string>
+    <string name="downloads_all_seasons">All seasons</string>
+    <string name="downloads_remaining">%1$s left to download</string>
+    <string name="downloads_remaining_min">At least %1$s left to download</string>
+    <string name="downloads_seconds_left">%1$d s left</string>
+    <string name="downloads_queue_storage_warning">There may not be enough space for these downloads.</string>
+    <string name="downloads_pause_selection">Pause (%1$d)</string>
+    <string name="downloads_resume_selection">Resume (%1$d)</string>
     <string name="downloads_filter_all">All</string>
     <string name="downloads_filter_continue">Continue</string>
     <string name="downloads_filter_unstarted">Not started</string>

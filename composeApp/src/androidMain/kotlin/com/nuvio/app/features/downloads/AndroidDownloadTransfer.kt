@@ -149,6 +149,15 @@ private fun Response.checkMediaType() {
 
 internal class DownloadHttpException(val statusCode: Int) : IOException("Download failed: HTTP $statusCode")
 
+// Keep the durable representation and the request that opened its replacement
+// separate from the transient validator and offset of individual HTTP 206 slices.
+private data class PendingReplacement(
+    val file: File,
+    val requestOffset: Long,
+    val originalValidator: String?,
+    val originalTotal: Long?,
+)
+
 internal suspend fun transferAndroidDownload(
     item: DownloadItem,
     directory: File,
@@ -163,7 +172,7 @@ internal suspend fun transferAndroidDownload(
 ): File = coroutineScope {
     val activeCall = AtomicReference<Call?>()
     val transfer = async(Dispatchers.IO) {
-        var replacement: File? = null
+        var replacement: PendingReplacement? = null
         var retryingFull = false
         try {
             require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
@@ -304,7 +313,9 @@ internal suspend fun transferAndroidDownload(
                     if (resumed && offset > 0L) {
                         if (resumeToken == null || responseValidator == null) {
                             // A matching byte range cannot establish that the prefix is still valid.
-                            // Keep the old prefix until we have a usable full response.
+                            // A second unverified final slice would otherwise restart
+                            // the same multi-segment sequence up to MAX_SEGMENTS.
+                            if (restarted) throw InvalidDownloadRange()
                             visited.remove(key)
                             offset = 0L
                             restarted = true
@@ -316,12 +327,16 @@ internal suspend fun transferAndroidDownload(
                     if (sameVersion && expectedTotal != null && totalBytes != null && totalBytes != expectedTotal) {
                         throw InvalidDownloadRange(Reason.Changed)
                     }
-                    // A full reply to If-Range may be a different representation. Preserve
-                    // the resumable file until we have validated its replacement, including
-                    // when a rejected range previously forced us to restart at zero.
-                    val stageFullBody = retryingFull ||
-                        (!resumed && !verifyOverlap && resumeToken != null && partial.length() > 0L)
-                    val outputFile = if (stageFullBody) staging.also { replacement = it } else partial
+                    // A restart from zero can also arrive as a sequence of 206s.
+                    // Stage that entire sequence, including any subsequent full
+                    // response, before replacing a resumable file.
+                    val startsOver = !verifyOverlap && (!resumed || offset == 0L)
+                    if (replacement == null && (retryingFull ||
+                            (startsOver && resumeToken != null && partial.length() > 0L))) {
+                        replacement = PendingReplacement(staging, offset, resumeToken, expectedTotal)
+                    }
+                    val pending = replacement
+                    val outputFile = pending?.file ?: partial
                     val reclaimable = if (startingBytes == 0L) outputFile.length() else 0L
                     requireSpace(totalBytes?.minus(startingBytes)?.minus(reclaimable))
                     if (reclaimable > 0L) {
@@ -331,7 +346,7 @@ internal suspend fun transferAndroidDownload(
                     }
                     // Until a replacement is complete the original prefix and its validator
                     // must remain usable after a crash, pause or another failed response.
-                    if (!stageFullBody && (!resumed || segments == 1 || responseValidator != resumeToken ||
+                    if (pending == null && (!resumed || segments == 1 || responseValidator != resumeToken ||
                             totalBytes != expectedTotal)) onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
                     val input = body.byteStream()
@@ -347,7 +362,7 @@ internal suspend fun transferAndroidDownload(
                             onPreviewProgress(verified, totalBytes)
                         }
                     } else null
-                    val report = if (stageFullBody) onPreviewProgress else onProgress
+                    val report = if (pending != null) onPreviewProgress else onProgress
                     if (readError == null) FileOutputStream(outputFile, startingBytes > 0L).use { file ->
                         file.buffered(128 * 1024).use { output ->
                             var nextCheck = startingBytes
@@ -394,11 +409,14 @@ internal suspend fun transferAndroidDownload(
                         }
                         reconnectAvailable = false
                         visited.remove(key)
-                        if (stageFullBody) {
+                        if (pending != null) {
                             // The preview has no durable bytes. Retry using only the
                             // original request state, never the incomplete replacement.
-                            if (!staging.delete()) throw IOException("Cannot clear temporary file")
+                            if (!pending.file.delete()) throw IOException("Cannot clear temporary file")
                             replacement = null
+                            offset = pending.requestOffset
+                            resumeToken = pending.originalValidator
+                            expectedTotal = pending.originalTotal
                             onReconnect(partial.length(), expectedTotal)
                         } else {
                             resumeToken = responseValidator
@@ -418,16 +436,16 @@ internal suspend fun transferAndroidDownload(
                         visited.remove(key)
                         return@use
                     }
-                    if (stageFullBody) {
+                    if (pending != null) {
                         checkTargetAccess()
                         if (sameVersion && expectedTotal != null && downloaded != expectedTotal) throw InvalidOfflineVideo()
                         if (!hasOfflineVideo(outputFile)) throw InvalidOfflineVideo()
                         ensureActive()
                         checkTargetAccess()
                         // Clear the old validator before the atomic swap, never pair it with new bytes.
-                        onHeaders(expectedTotal, null)
+                        onHeaders(pending.originalTotal, null)
                         if (!outputFile.renameTo(partial)) {
-                            onHeaders(expectedTotal, resumeToken)
+                            onHeaders(pending.originalTotal, pending.originalValidator)
                             throw IOException("Cannot install replacement")
                         }
                         onHeaders(downloaded, responseValidator)
@@ -447,7 +465,7 @@ internal suspend fun transferAndroidDownload(
             }
             throw error
         } finally {
-            replacement?.delete()
+            replacement?.file?.delete()
         }
     }
     try {

@@ -72,8 +72,8 @@ import nuvio.composeapp.generated.resources.downloads_episodes
 import nuvio.composeapp.generated.resources.downloads_open_directory
 import nuvio.composeapp.generated.resources.downloads_missing_local_video
 import nuvio.composeapp.generated.resources.downloads_open_directory_failed
-import nuvio.composeapp.generated.resources.downloads_pause_all
-import nuvio.composeapp.generated.resources.downloads_resume_all
+import nuvio.composeapp.generated.resources.downloads_pause_selection
+import nuvio.composeapp.generated.resources.downloads_resume_selection
 import nuvio.composeapp.generated.resources.downloads_section_active
 import nuvio.composeapp.generated.resources.downloads_section_downloaded
 import nuvio.composeapp.generated.resources.downloads_show_downloads
@@ -177,10 +177,19 @@ fun DownloadsScreen(
     val listState = rememberLazyListState()
     val searchState = rememberLazyListState()
     var selectedFilter by rememberSaveable(selectedShowId) { mutableStateOf(DownloadFilter.All) }
-    val scopedItems = remember(selectedShowId, uiState.items) {
+    var selectedSeason by rememberSaveable(selectedShowId) { mutableStateOf<Int?>(null) }
+    val showItems = remember(selectedShowId, uiState.items) {
         if (selectedShowId == null) uiState.items
         else uiState.items.filter { it.isEpisode && it.parentMetaId == selectedShowId }
     }
+    val seasons = remember(selectedShowId, showItems) {
+        if (selectedShowId == null) emptyList()
+        else showItems.mapNotNull { it.seasonNumber }.distinct().sorted()
+    }
+    LaunchedEffect(seasons) {
+        if (selectedSeason?.let { it !in seasons } == true) selectedSeason = null
+    }
+    val scopedItems = remember(showItems, selectedSeason) { showItems.forSavedSeason(selectedSeason) }
     val searchItems = remember(query, scopedItems) { scopedItems.searchDownloads(query.orEmpty()) }
     val counts = remember(searchItems, statuses, unavailableIds) {
         searchItems.mapNotNull { it.libraryFilter(statuses, unavailableIds) }.groupingBy { it }.eachCount()
@@ -189,9 +198,10 @@ fun DownloadsScreen(
         if (query.isNullOrBlank() && selectedFilter == DownloadFilter.All) null
         else searchItems.filteredDownloads(selectedFilter, statuses, unavailableIds)
     }
+    PlatformBackHandler(enabled = selectedSeason != null) { selectedSeason = null }
     PlatformBackHandler(enabled = selectedFilter != DownloadFilter.All) { selectedFilter = DownloadFilter.All }
     PlatformBackHandler(enabled = query != null) { query = null }
-    LaunchedEffect(query, selectedFilter) { if (matches != null) searchState.scrollToItem(0) }
+    LaunchedEffect(query, selectedFilter, selectedSeason) { if (matches != null) searchState.scrollToItem(0) }
     NuvioScreen(listState = if (matches == null) listState else searchState) {
         stickyHeader {
             if (query != null) {
@@ -211,6 +221,8 @@ fun DownloadsScreen(
                 onBack = {
                     if (selectedFilter != DownloadFilter.All) {
                         selectedFilter = DownloadFilter.All
+                    } else if (selectedSeason != null) {
+                        selectedSeason = null
                     } else if (selectedShowId != null) {
                         onBackFromShow?.invoke() ?: run { selectedShowId = null }
                     } else {
@@ -241,9 +253,20 @@ fun DownloadsScreen(
         }
 
         val showId = selectedShowId
+        if (seasons.size > 1) {
+            item(key = "download_seasons") {
+                DownloadSeasonRow(seasons, selectedSeason) { selectedSeason = it }
+            }
+        }
         if (selectedFilter != DownloadFilter.All || (searchItems.size > 1 && counts.isNotEmpty())) {
             item(key = "download_filters") {
                 DownloadFilterRow(counts, selectedFilter) { selectedFilter = it }
+            }
+        }
+        if (showId != null || matches != null) {
+            val pending = (matches ?: scopedItems).filter { it.status != DownloadStatus.Completed }
+            if (pending.any { it.status == DownloadStatus.Downloading } || pending.count { it.status == DownloadStatus.Paused } > 1) {
+                item(key = "selection_queue") { DownloadQueueHeader(pending, speeds) }
             }
         }
         if (matches != null) {
@@ -321,6 +344,32 @@ fun DownloadsScreen(
     }
 }
 
+@Composable
+private fun DownloadQueueHeader(pending: List<DownloadItem>, speeds: Map<String, Long>) {
+    val policy by PlaybackHttpPolicy.state.collectAsStateWithLifecycle()
+    val pause = pending.any { it.status == DownloadStatus.Downloading }
+    val ids = pending.queueActionIds(pause, policy.mode == PlaybackHttpMode.AlwaysAllow)
+    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4)) {
+        SectionHeader(
+            title = stringResource(if (pause) Res.string.downloads_section_active else Res.string.downloads_section_pending),
+            actionText = if (ids.size > 1) stringResource(
+                if (pause) Res.string.downloads_pause_selection else Res.string.downloads_resume_selection,
+                ids.size,
+            ) else null,
+            onAction = {
+                // Recheck state at tap time. Never turn a paused batch into a
+                // retry of failed downloads or include newly arriving items.
+                val current = DownloadsRepository.uiState.value.items
+                val eligible = current.queueActionIds(pause, PlaybackHttpPolicy.state.value.mode == PlaybackHttpMode.AlwaysAllow).toSet()
+                ids.filter { it in eligible }.forEach { id ->
+                    if (pause) DownloadsRepository.pauseDownload(id) else DownloadsRepository.resumeDownload(id)
+                }
+            },
+        )
+        DownloadQueueOverview(pending, speeds)
+    }
+}
+
 private fun LazyListScope.downloadsRootContent(
     items: List<DownloadItem>,
     speeds: Map<String, Long>,
@@ -354,28 +403,7 @@ private fun LazyListScope.downloadsRootContent(
     }
 
     if (activeItems.isNotEmpty()) {
-        item(key = "active_header") {
-            val hasDownloading = activeItems.any { it.status == DownloadStatus.Downloading }
-            val hasPaused = activeItems.any { it.status == DownloadStatus.Paused }
-            SectionHeader(
-                title = stringResource(
-                    if (hasDownloading) Res.string.downloads_section_active else Res.string.downloads_section_pending,
-                ),
-                actionText = when {
-                    activeItems.size < 2 -> null
-                    hasDownloading -> stringResource(Res.string.downloads_pause_all)
-                    hasPaused -> stringResource(Res.string.downloads_resume_all)
-                    else -> null
-                },
-                onAction = {
-                    if (hasDownloading) {
-                        DownloadsRepository.pauseActiveDownloads()
-                    } else {
-                        DownloadsRepository.resumePausedDownloads()
-                    }
-                },
-            )
-        }
+        item(key = "active_header") { DownloadQueueHeader(activeItems, speeds) }
         items(items = activeItems, key = { it.id }) { item ->
             ActiveDownloadRow(
                 item = item,

@@ -12,6 +12,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import okio.BufferedSource
 import okio.buffer
 import okio.source
@@ -108,6 +110,115 @@ class MpvSessionTransportTest {
                 assertEquals(-1, peer.getInputStream().read())
             } catch (_: SocketException) {
                 // Connection reset by peer.
+            }
+        }
+    }
+
+    private val media = byteArrayOf(0, 0, 0, 32) + "ftyp".encodeToByteArray() + ByteArray(8192) { it.toByte() }
+    private val cut = 2048
+    private val version = "\"stable\""
+
+    private fun interruptedBody(partial: Boolean = true) = MockResponse()
+        .setHeader("Content-Type", "video/mp4").setHeader("ETag", version)
+        .setBody(Buffer().write(media, 0, cut)).setHeader("Content-Length", media.size)
+        .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END).apply {
+            if (partial) setResponseCode(206).setHeader("Content-Range", "bytes 0-${media.lastIndex}/${media.size}")
+            else setHeader("Accept-Ranges", "bytes")
+        }
+    private fun remainder() = MockResponse().setResponseCode(206).setHeader("ETag", version)
+        .setHeader("Content-Range", "bytes $cut-${media.lastIndex}/${media.size}")
+        .setBody(Buffer().write(media, cut, media.size - cut))
+    private fun recoveryClient() = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+        .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).addInterceptor(MediaRedirects()).build()
+
+    @Test fun interruptedMpvOpeningCompletesAtFinalUrlWithoutReplayingCredentials() {
+        MockWebServer().use { origin ->
+            MockWebServer().use { cdn ->
+                val client = recoveryClient()
+                MpvSessionTransport(scope(), client) { true }.use { transport ->
+                    val route = transport.register(origin.url("/resolve").toString(),
+                        mapOf("Authorization" to "private", "Cookie" to "private"), playbackRoot = true)
+                    for (partial in listOf(true, false)) {
+                        origin.enqueue(MockResponse().setResponseCode(307).setHeader("Location", cdn.url("/movie?x=1")))
+                        cdn.enqueue(interruptedBody(partial))
+                        cdn.enqueue(remainder())
+                        val req = Request.Builder().url(route).apply { if (partial) header("Range", "bytes=0-") }.build()
+                        client.newCall(req).execute().use { reply ->
+                            assertEquals(if (partial) 206 else 200, reply.code)
+                            assertEquals(media.size.toLong(), reply.body.contentLength())
+                            assertContentEquals(media, reply.body.bytes())
+                        }
+                        assertEquals("private", origin.takeRequest().getHeader("Authorization"))
+                        repeat(2) { index ->
+                            val request = cdn.takeRequest()
+                            assertEquals("/movie?x=1", request.path)
+                            assertEquals(if (index == 1) "bytes=$cut-" else if (partial) "bytes=0-" else null,
+                                request.getHeader("Range"))
+                            assertEquals(if (index == 1) version else null, request.getHeader("If-Range"))
+                            assertEquals("identity", request.getHeader("Accept-Encoding"))
+                            assertNull(request.getHeader("Cookie"))
+                            assertNull(request.getHeader("Authorization"))
+                        }
+                    }
+                }
+                assertEquals(2, origin.requestCount)
+                assertEquals(4, cdn.requestCount)
+            }
+        }
+    }
+
+    @Test fun interruptedMpvRejectsChangedOrMismatchedBytesAndNeverRetriesTwice() {
+        MockWebServer().use { server ->
+            val client = recoveryClient()
+            MpvSessionTransport(scope(), client) { true }.use { transport ->
+                val route = transport.register(server.url("/v").toString(), emptyMap(), playbackRoot = true)
+                val req = Request.Builder().url(route).header("Range", "bytes=0-").build()
+                val replies = listOf(
+                    remainder().setHeader("ETag", "\"other\""),
+                    remainder().addHeader("ETag", version),
+                    remainder().setHeader("Content-Range", "bytes 0-${media.lastIndex}/${media.size}"),
+                    remainder().setHeader("Content-Range", "bytes $cut-${media.lastIndex}/${media.size + 1}"),
+                    remainder().setHeader("Content-Encoding", "gzip"),
+                    remainder().setResponseCode(200),
+                    MockResponse().setResponseCode(403),
+                    MockResponse().setResponseCode(307).setHeader("Location", "/changed"),
+                    remainder().setBody("cut").setHeader("Content-Length", media.size - cut)
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END),
+                )
+                for (reply in replies) {
+                    val before = server.requestCount
+                    server.enqueue(interruptedBody())
+                    server.enqueue(reply)
+                    assertFailsWith<IOException> {
+                        client.newCall(req).execute().use { it.body.bytes() }
+                    }
+                    assertEquals(before + 2, server.requestCount)
+                }
+            }
+        }
+    }
+
+    @Test fun interruptedMpvSkipsUnverifiedFilesTracksAndNonOpeningRequests() {
+        MockWebServer().use { server ->
+            val client = recoveryClient()
+            MpvSessionTransport(scope(), client) { true }.use { transport ->
+                val media = transport.register(server.url("/v").toString(), emptyMap(), playbackRoot = true)
+                val subtitle = transport.register(server.url("/s").toString(), emptyMap())
+                fun once(reply: MockResponse, route: String = media, range: String = "bytes=0-") {
+                    val before = server.requestCount
+                    server.enqueue(reply)
+                    val req = Request.Builder().url(route).header("Range", range).build()
+                    assertFailsWith<IOException> { client.newCall(req).execute().use { it.body.bytes() } }
+                    assertEquals(before + 1, server.requestCount)
+                }
+                once(interruptedBody().setHeader("ETag", "W/$version"))
+                once(interruptedBody().removeHeader("ETag"))
+                once(interruptedBody().setHeader("Retry-After", "30"))
+                once(interruptedBody(), subtitle)
+                once(interruptedBody(), range = "bytes=100-")
+                once(interruptedBody(), range = "bytes=0-4095")
+                once(interruptedBody(false), range = "bytes=0-")
             }
         }
     }

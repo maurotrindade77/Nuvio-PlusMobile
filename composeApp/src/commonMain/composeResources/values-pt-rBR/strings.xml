@@ -634,6 +634,13 @@
     <string name="detail_trailers_title">Trailers</string>
     <string name="downloads_empty_episodes">Nenhum episódio concluído</string>
     <string name="downloads_missing_local_video">O vídeo salvo está indisponível. Verifique o armazenamento ou baixe o arquivo novamente.</string>
+    <string name="downloads_all_seasons">Todas as temporadas</string>
+    <string name="downloads_remaining">%1$s para baixar</string>
+    <string name="downloads_remaining_min">Pelo menos %1$s para baixar</string>
+    <string name="downloads_seconds_left">Restam %1$d s</string>
+    <string name="downloads_queue_storage_warning">Talvez falte espaço para concluir estes downloads.</string>
+    <string name="downloads_pause_selection">Pausar (%1$d)</string>
+    <string name="downloads_resume_selection">Retomar (%1$d)</string>
     <string name="downloads_filter_all">Todos</string>
     <string name="downloads_filter_continue">Continuar</string>
     <string name="downloads_filter_unstarted">Não iniciados</string>

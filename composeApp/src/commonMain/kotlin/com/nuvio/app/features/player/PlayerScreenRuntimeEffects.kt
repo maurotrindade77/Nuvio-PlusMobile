@@ -87,6 +87,7 @@ private fun rememberNetworkCondition(): NetworkCondition {
 
 @Composable
 internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
+    BindSleepTimer()
     val networkCondition = rememberNetworkCondition()
     val currentFeedback = liveGestureFeedback ?: gestureFeedback
     LaunchedEffect(currentFeedback) {
@@ -935,6 +936,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
         playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
         nextEpisodeCardDismissed,
+        sleepTimer,
+        showSleepTimerDialog,
     ) {
         val shouldShow = nextEpisodeInfo != null && !nextEpisodeCardDismissed &&
             manualNextEpisodeId != nextEpisodeInfo?.videoId && isAtNextEpisodeThreshold()

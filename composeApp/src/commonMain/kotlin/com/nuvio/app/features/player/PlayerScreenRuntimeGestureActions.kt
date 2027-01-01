@@ -169,6 +169,7 @@ internal fun PlayerScreenRuntime.togglePlayback() {
         toggleOwnPlayback()
         return
     }
+    if (sleepTimer is PlayerSleepTimer.Paused) sleepTimer = null
     if (playbackSnapshot.isPlaying) {
         shouldPlay = false
         playerController?.pause()
@@ -190,6 +191,7 @@ internal fun PlayerScreenRuntime.setPlaybackPlaying(playing: Boolean) {
         toggleOwnPlayback()
         return
     }
+    if (playing && sleepTimer is PlayerSleepTimer.Paused) sleepTimer = null
     val restart = playing && playbackSnapshot.isEnded
     if (restart) playerController?.seekTo(0L)
     shouldPlay = playing

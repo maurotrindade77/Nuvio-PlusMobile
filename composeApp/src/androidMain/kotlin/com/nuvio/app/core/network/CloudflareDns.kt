@@ -322,8 +322,15 @@ internal class CloudflareDns(
         val aaaa = ipv6?.answer
         val addresses = (a?.addresses.orEmpty() + aaaa?.addresses.orEmpty()).distinct()
         if (addresses.isEmpty()) {
-            if (a?.nxDomain == true) return Cached(a)
-            if (aaaa?.nxDomain == true) return Cached(aaaa)
+            val negative = a?.takeIf { it.nxDomain } ?: aaaa?.takeIf { it.nxDomain }
+            if (negative != null) {
+                // An address received within the grace period wins above. If the
+                // other worker was still pending, keep only a short partial result.
+                val expires = if (ipv4 == null || ipv6 == null) {
+                    minOf(negative.expires, now() + PARTIAL_MS)
+                } else negative.expires
+                return Cached(negative, expires)
+            }
             if (a == null || aaaa == null) {
                 // With an unfinished family, the deadline or worker queue may have
                 // prevented a lookup. Only cache a failure after both complete.
@@ -385,8 +392,15 @@ internal class CloudflareDns(
                     ?: return results
                 val (index, result) = task.get()
                 results[index] = result
-                if (allowPartial && result.report.status == QueryStatus.ADDRESSES) {
-                    waitUntil = minOf(waitUntil, now() + FAMILY_GRACE_MS)
+                // RFC 2308: NXDOMAIN covers the name across record types.
+                // Only a cacheable negative with a matching SOA may shorten
+                // the wait. NODATA is specific to this family. Probes need both.
+                if (allowPartial) {
+                    val graceEnd = now() + FAMILY_GRACE_MS
+                    val negative = result.answer?.let { it.nxDomain && it.expires > graceEnd } == true
+                    if (result.report.status == QueryStatus.ADDRESSES || negative) {
+                        waitUntil = minOf(waitUntil, graceEnd)
+                    }
                 }
             }
             return results

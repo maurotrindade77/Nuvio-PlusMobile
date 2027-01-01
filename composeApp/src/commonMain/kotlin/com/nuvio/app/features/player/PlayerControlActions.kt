@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -69,9 +70,18 @@ internal fun PlayerToolbar(
     onPartyClick: (() -> Unit)? = null,
     partyActive: Boolean = false,
     onSwitchEngineClick: (() -> Unit)? = null,
+    timerControl: SleepTimerControl? = null,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
+        if (timerControl != null) {
+            PlayerAction(
+                description = timerControl.label,
+                icon = Icons.Rounded.Bedtime,
+                onClick = timerControl.open,
+                tint = timerControl.tint,
+            )
+        }
         if (onSwitchEngineClick != null) {
             PlayerAction(
                 description = stringResource(Res.string.cd_switch_player_engine),

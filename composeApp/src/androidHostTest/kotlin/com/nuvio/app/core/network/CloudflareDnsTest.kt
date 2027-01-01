@@ -578,6 +578,99 @@ class CloudflareDnsTest {
         assertEquals(listOf(0, 0), routes.toList())
     }
 
+    @Test fun negativeGraceForValidatedNxDomainCancelsOnlyTheSlowFamily() {
+        for (fastType in listOf(Type.A, Type.AAAA)) {
+            var now = 0L
+            val sent = AtomicInteger()
+            val started = CountDownLatch(2)
+            val release = CountDownLatch(1)
+            val cancelled = CountDownLatch(1)
+            val caller = Executors.newSingleThreadExecutor()
+            val dns = resolver(send = { route, wire, _ ->
+                sent.incrementAndGet()
+                assertEquals(0, route)
+                val question = Message(wire).question
+                if (question.name.toString() == "recovered.example." || now >= 5000) {
+                    dnsReply(wire)
+                } else {
+                    started.countDown()
+                    assertTrue(started.await(2, TimeUnit.SECONDS))
+                    if (question.type != fastType) {
+                        try {
+                            assertTrue(release.await(5, TimeUnit.SECONDS))
+                        } catch (error: InterruptedException) {
+                            cancelled.countDown()
+                            throw error
+                        }
+                    }
+                    dnsReply(wire, Rcode.NXDOMAIN, ttl = 60, soaMinimum = 60)
+                }
+            }, now = { now })
+            try {
+                val lookup = caller.submit<UnknownHostException> {
+                    assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+                }
+                assertTrue(started.await(2, TimeUnit.SECONDS))
+                assertTrue(lookup.get(2, TimeUnit.SECONDS) !is CloudflareDns.Unavailable)
+                assertTrue(cancelled.await(2, TimeUnit.SECONDS))
+                now = 4999
+                assertThrows(UnknownHostException::class.java) { dns.lookup(host) }
+                assertEquals(2, sent.get())
+                assertEquals(2, dns.lookup("recovered.example").size)
+                assertEquals(4, sent.get())
+                now = 5000
+                assertEquals(2, dns.lookup(host).size)
+                assertEquals(6, sent.get())
+            } finally {
+                release.countDown()
+                caller.shutdownNow()
+            }
+        }
+    }
+
+    @Test fun negativeGraceDoesNotShortenNodataOrUncacheableNegatives() {
+        val caller = Executors.newSingleThreadExecutor()
+        try {
+            for (index in 0..2) {
+                val ready = CountDownLatch(2)
+                val release = CountDownLatch(1)
+                val dns = resolver(send = { _, wire, _ ->
+                    ready.countDown()
+                    if (Message(wire).question.type == Type.AAAA) {
+                        assertTrue(release.await(3, TimeUnit.SECONDS))
+                        dnsReply(wire)
+                    } else when (index) {
+                        0 -> dnsReply(wire, empty = true)
+                        1 -> dnsReply(wire, Rcode.NXDOMAIN, empty = true)
+                        else -> dnsReply(wire, Rcode.NXDOMAIN, soaMinimum = 0)
+                    }
+                })
+                try {
+                    val lookup = caller.submit<List<InetAddress>> { dns.lookup(host) }
+                    assertTrue(ready.await(2, TimeUnit.SECONDS))
+                    assertThrows(TimeoutException::class.java) { lookup.get(550, TimeUnit.MILLISECONDS) }
+                    release.countDown()
+                    assertEquals(16, lookup.get(2, TimeUnit.SECONDS).single().address.size)
+                } finally {
+                    release.countDown()
+                }
+            }
+        } finally {
+            caller.shutdownNow()
+        }
+    }
+
+    @Test fun negativeGracePreservesConcurrentPositiveAnswersAndFullDiagnostics() {
+        val dns = resolver(send = { _, wire, _ ->
+            if (Message(wire).question.type == Type.A) dnsReply(wire, Rcode.NXDOMAIN)
+            else dnsReply(wire)
+        })
+        assertEquals(16, dns.lookup(host).single().address.size)
+        val diagnostic = dns.probe()
+        assertEquals(QueryStatus.NO_ADDRESSES, diagnostic.a.status)
+        assertEquals(QueryStatus.ADDRESSES, diagnostic.aaaa.status)
+    }
+
     @Test fun theFirstUsableFamilyReturnsWhileTheOtherIsStillWaiting() {
         for (fastType in listOf(Type.A, Type.AAAA)) {
             val started = CountDownLatch(2)

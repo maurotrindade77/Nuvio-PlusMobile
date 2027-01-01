@@ -11,10 +11,11 @@ from zipfile import ZipFile
 
 prefix = "lib/arm64-v8a/"
 inventory = json.loads(Path(__file__).with_name("arm64-native-beta8.json").read_text())
-from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, BETA25, BETA26, BETA27, BETA28, BETA29, BETA29R2, BETA30, BETA31, TRIAL
+from startup_evidence import BETA15, BETA16, BETA17, BETA18, BETA19, BETA20, BETA21, BETA22, BETA23, BETA24, BETA25, BETA26, BETA27, BETA28, BETA29, BETA29R2, BETA30, BETA31, BETA32, TRIAL
 
 controls = {
-    "beta31": (TRIAL.package(True), 191, TRIAL.digest),
+    "beta32": (TRIAL.package(True), 192, TRIAL.digest),
+    "beta31": (BETA32.package(True), 191, BETA32.digest),
     "beta30": (BETA31.package(True), 190, BETA31.digest),
     "beta29": (BETA30.package(True), 189, BETA30.digest),
     "beta29first": (BETA29R2.package(True), 188, BETA29R2.digest),
@@ -121,6 +122,9 @@ def references(root):
         if folder == "beta12":
             assert apk.stat().st_size == 68364035
             assert cert == "40c80a8f525871bf75a15e547360a1f05e69ab232bf12fae8053933227da7979"
+        if folder == "beta32":
+            assert apk.stat().st_size == 68689371
+            assert cert == "a97987988492812cfc063d4211096660681ddae2e4bb958bb680597c74eeaa48"
         if folder == "beta31":
             assert apk.stat().st_size == 68684391
             assert cert == "4a7742647e92abb26e276badf9edc26e37139580af30b6b2edefb82f56b5d671"

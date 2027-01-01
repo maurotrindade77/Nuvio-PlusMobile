@@ -30,6 +30,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertSame
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import io.mockk.mockk
+import io.mockk.verify
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -324,6 +329,96 @@ class PlayerAutoPlayTest {
             currentEpisode = 1,
         )
         assertEquals(4, next?.episode)
+    }
+
+    @Test fun sleepTimerStopsAutomaticSelectionAndSurvivesLateEndSnapshots() {
+        val runtime = startRuntime()
+        compose.runOnIdle { runtime.updatePlaybackSnapshot(nearEnd) }
+        compose.runOnIdle {
+            assertTrue(runtime.nextEpisodeAutoPlaySearching)
+            runtime.setSleepTimer(PlayerSleepTimer.AtEnd(SleepEpisode("autoplay-test", 1, 1)))
+            assertFalse(runtime.nextEpisodeAutoPlaySearching)
+            assertFalse(runtime.nextEpisodePreloadTriggered)
+        }
+        compose.runOnIdle {
+            runtime.updatePlaybackSnapshot(nearEnd.copy(isEnded = true))
+            runtime.finishSleepEpisode()
+        }
+        compose.runOnIdle {
+            assertTrue(runtime.sleepTimer is PlayerSleepTimer.Paused)
+            assertTrue(runtime.playerSettingsUiState.streamAutoPlayNextEpisodeEnabled)
+            assertFalse(runtime.showNextEpisodeCard)
+            assertFalse(runtime.nextEpisodeAutoPlaySearching)
+        }
+        switchEpisode(runtime, 2)
+        compose.runOnIdle {
+            assertNull(runtime.sleepTimer)
+            runtime.updatePlaybackSnapshot(nearEnd)
+        }
+        compose.runOnIdle { assertTrue(runtime.nextEpisodeAutoPlaySearching) }
+    }
+
+    @Test fun sleepTimerCancellationRestoresAutoplayAtThreshold() {
+        val runtime = startRuntime()
+        compose.runOnIdle {
+            runtime.setSleepTimer(PlayerSleepTimer.AtEnd(SleepEpisode("autoplay-test", 1, 1)))
+            runtime.updatePlaybackSnapshot(nearEnd)
+        }
+        compose.runOnIdle {
+            assertFalse(runtime.nextEpisodeAutoPlaySearching)
+            runtime.setSleepTimer(null)
+        }
+        compose.runOnIdle { assertTrue(runtime.nextEpisodeAutoPlaySearching) }
+    }
+
+    @Test fun sleepTimerUsesOneDeadlineAcrossEpisodesAndIgnoresOldTimers() {
+        val runtime = startRuntime()
+        val expired = PlayerSleepTimer.Countdown(TimeSource.Monotonic.markNow() - 1.seconds)
+        val future = PlayerSleepTimer.Countdown(TimeSource.Monotonic.markNow() + 15.minutes)
+        compose.runOnIdle {
+            runtime.setSleepTimer(future)
+            runtime.expireSleepTimer(expired)
+            runtime.expireSleepTimer(future)
+            assertTrue(runtime.shouldPlay)
+        }
+        switchEpisode(runtime, 2)
+        compose.runOnIdle {
+            assertSame(future, runtime.sleepTimer)
+            assertFalse(runtime.blocksAutoAdvanceForSleep())
+            runtime.setSleepTimer(null)
+        }
+    }
+
+    @Test fun sleepTimerPausesExactlyOnceAndAllowsManualResume() {
+        val runtime = startRuntime()
+        val controller = mockk<PlayerEngineController>(relaxed = true)
+        val expired = PlayerSleepTimer.Countdown(TimeSource.Monotonic.markNow() - 1.seconds)
+        compose.runOnIdle {
+            runtime.playerController = controller
+            runtime.setSleepTimer(expired)
+        }
+        compose.runOnIdle {
+            assertFalse(runtime.shouldPlay)
+            runtime.expireSleepTimer(expired)
+            verify(exactly = 1) { controller.pause() }
+            assertTrue(runtime.blocksAutoAdvanceForSleep())
+            runtime.setPlaybackPlaying(true)
+            assertTrue(runtime.shouldPlay)
+            assertNull(runtime.sleepTimer)
+            verify(exactly = 1) { controller.play() }
+        }
+    }
+
+    @Test fun sleepTimerIsDisarmedForLivePlayback() {
+        val runtime = startRuntime()
+        compose.runOnIdle {
+            runtime.setSleepTimer(PlayerSleepTimer.Countdown(TimeSource.Monotonic.markNow() + 30.minutes))
+            runtime.updatePlaybackSnapshot(nearEnd.copy(isLive = true, positionMs = 10_000L))
+        }
+        compose.runOnIdle {
+            assertNull(runtime.sleepTimer)
+            assertTrue(runtime.shouldPlay)
+        }
     }
 
     private fun startRuntime(settings: PlayerSettingsUiState? = null): PlayerScreenRuntime {

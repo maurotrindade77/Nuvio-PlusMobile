@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.SocketException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,13 @@ private const val MAX_REDIRECTS = 8
 private const val MIN_NONFINAL_BYTES = 64L * 1024
 private const val MAX_SEGMENTS = 4096
 private const val ACCESS_CHECK_BYTES = 4L * 1024 * 1024
+
+// HTTP/1 may close a keep-alive connection between two slices. OkHttp
+// reports EOF reading the response status as a wrapped IOException. Do not
+// include timeouts, TLS errors, connect failures, or protocol rejections.
+private fun IOException.closedBetweenSlices(): Boolean =
+    this is EOFException || (javaClass == IOException::class.java && cause is EOFException) ||
+        javaClass == SocketException::class.java
 
 private fun Response.requiresFreshConnection(): Boolean {
     // Connection can be repeated or comma-separated. A close token anywhere wins,
@@ -186,6 +194,8 @@ internal suspend fun transferAndroidDownload(
             // An interrupted full response is never a candidate for range resumption.
             if (staging.exists() && !staging.delete()) throw IOException("Cannot clear temporary file")
             var reconnectAvailable = quickReconnect
+            var continuingSlice = false
+            var forceFresh = false
             var resumeToken = validator
             var expectedTotal = item.totalBytes
             var target = item.sourceUrl.toHttpUrl()
@@ -231,11 +241,30 @@ internal suspend fun transferAndroidDownload(
                         resumeToken?.let { header("If-Range", it) }
                     }
                 }.build()
-                val transport = if (nonPersistent.any { it.sameMediaOrigin(target) }) freshClient else client
+                val transport = if (forceFresh || nonPersistent.any { it.sameMediaOrigin(target) }) freshClient else client
+                forceFresh = false
                 val call = transport.newCall(request)
                 activeCall.set(call)
                 ensureActive()
-                call.execute().use { response ->
+                val reply = try {
+                    call.execute()
+                } catch (error: IOException) {
+                    ensureActive()
+                    // Only the immediate continuation of an accepted slice may
+                    // be replayed. A resolver or redirect never earns a retry.
+                    if (!continuingSlice || !reconnectAvailable || call.isCanceled() ||
+                        !error.closedBetweenSlices()) throw error
+                    reconnectAvailable = false
+                    forceFresh = true
+                    visited.remove(key)
+                    // Keep the same Range and If-Range, including for a staged
+                    // replacement. Report only the original on-disk progress.
+                    val pending = replacement
+                    onReconnect(partial.length(), if (pending == null) expectedTotal else pending.originalTotal)
+                    continue
+                }
+                continuingSlice = false
+                reply.use { response ->
                     if (response.requiresFreshConnection()) nonPersistent.add(key)
                     if (response.isRedirect) {
                         val next = response.headers("Location").singleOrNull()?.trim()
@@ -431,6 +460,7 @@ internal suspend fun transferAndroidDownload(
                         // Yield to the existing bounded OS retry without discarding valid slices.
                         if (segments >= MAX_SEGMENTS) throw IOException("Range request budget reached")
                         offset = downloaded
+                        continuingSlice = responseValidator?.startsWith('"') == true
                         resumeToken = responseValidator
                         expectedTotal = totalBytes
                         visited.remove(key)

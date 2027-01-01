@@ -43,31 +43,57 @@ private fun Response.hasBinaryMediaPrefix(): Boolean {
 // start a second redirect chain or recover credentials lost on the way.
 internal object MpvResumeRequest
 
+private data class ProgressiveFile(val url: HttpUrl, val tag: String, val size: Long)
+private data class ProgressiveSlice(
+    val file: ProgressiveFile,
+    val first: Long,
+    val last: Long,
+    val bounded: Boolean,
+) {
+    fun remainingRange(offset: Long) = if (bounded) "bytes=$offset-$last" else "bytes=$offset-"
+
+    fun matches(response: Response, offset: Long): Boolean =
+        response.code == 206 && response.request.url == file.url &&
+            response.headers("ETag").singleOrNull() == file.tag &&
+            response.headers("Content-Range").singleOrNull()?.equals("bytes $offset-$last/${file.size}", true) == true &&
+            response.exactBody(last - offset + 1)
+}
+
 private fun Response.exactBody(length: Long): Boolean =
     headers("Content-Length").singleOrNull()?.toLongOrNull() == length &&
         body.contentLength() == length && header("Transfer-Encoding") == null &&
-        headers("Content-Encoding").all { it.equals("identity", true) }
+        headers("Content-Encoding").all { it.equals("identity", true) } &&
+        headers("Content-Type").none {
+            val type = it.substringBefore(';').trim().lowercase()
+            type == "video/mp2t" || type == "application/dash+xml" || type.contains("mpegurl") ||
+                type.startsWith("multipart/")
+        }
 
-private fun Response.hasExactRange(offset: Long, total: Long): Boolean =
-    headers("Content-Range").singleOrNull()?.equals("bytes $offset-${total - 1}/$total", true) == true
-
-// Only repair a response that identified the entire file before the interruption.
-// Never splice live chunks, arbitrary seeks, or a response which ignored Range.
-private fun Response.resumableVersion(initial: Request): String? {
-    val total = body.contentLength()
-    if (total <= 0L || !exactBody(total) || header("Retry-After") != null ||
-        initial.header("Range") != request.header("Range") ||
+// Only repair a response that identified the entire representation and
+// exactly served the requested interval. Unknown totals are never sufficient.
+private fun Response.progressiveSlice(initial: Request): ProgressiveSlice? {
+    val range = initial.header("Range")
+    if (header("Retry-After") != null || range != request.header("Range") ||
         initial.headers.names().any { it.startsWith("If-", true) }) return null
-    when (initial.header("Range")) {
-        null -> if (code != 200 || header("Content-Range") != null ||
-            !header("Accept-Ranges").equals("bytes", true)) return null
-        "bytes=0-" -> if (code != 206 || !hasExactRange(0L, total)) return null
-        else -> return null
-    }
-    return headers("ETag").singleOrNull()?.takeIf { tag ->
+    val tag = headers("ETag").singleOrNull()?.takeIf { tag ->
         tag.length in 2..512 && tag.first() == '"' && tag.last() == '"' &&
             tag.substring(1, tag.lastIndex).all { it in '!'..'~' && it != '"' }
+    } ?: return null
+    if (range == null) {
+        val size = body.contentLength()
+        if (code != 200 || size <= 0L || header("Content-Range") != null ||
+            !header("Accept-Ranges").equals("bytes", true) || !exactBody(size)) return null
+        return ProgressiveSlice(ProgressiveFile(request.url, tag, size), 0L, size - 1, false)
     }
+    // The loopback parser already permits just a single bytes=N-M or bytes=N-.
+    val first = range.substringAfter('=').substringBefore('-').toLongOrNull() ?: return null
+    val size = header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: return null
+    if (first < 0L || first >= size) return null
+    val end = range.substringAfter('-')
+    val last = if (end.isEmpty()) size - 1 else minOf(end.toLongOrNull() ?: return null, size - 1)
+    if (last < first) return null
+    return ProgressiveSlice(ProgressiveFile(request.url, tag, size), first, last, end.isNotEmpty())
+        .takeIf { it.matches(this, first) }
 }
 
 /**
@@ -84,7 +110,11 @@ internal class MpvSessionTransport(
     private data class Resource(
         val target: HttpUrl, val root: HttpUrl, val fields: Map<String, String>,
         val parentSecure: Boolean, val extension: String, val playbackRoot: Boolean, val rendition: Int? = null,
-    )
+    ) {
+        // Not part of the resource key. A playlist child created by copy()
+        // never inherits file identity from another capability.
+        @Volatile var openedFile: ProgressiveFile? = null
+    }
     @Volatile var unsupportedManifest = false
         private set
     private val resources = mutableMapOf<String, Resource>()
@@ -227,6 +257,20 @@ internal class MpvSessionTransport(
             // Inspect the actual response, including unsigned redirects and extensionless URLs.
             val inspect = sendBody && (response.code == 200 || ranges.isEmpty() || ranges.first().contains("bytes=0-"))
             val binary = inspect && response.hasBinaryMediaPrefix()
+            val slice = if (sendBody && resource.playbackRoot) {
+                val candidate = response.progressiveSlice(initial)
+                if (inspect) {
+                    // Only an opening MP4/EBML prefix can establish identity.
+                    // Later seeks have arbitrary bytes and must match this file.
+                    val opening = candidate?.takeIf {
+                        it.first == 0L && binary && body.source().buffer[0L] != 0x47.toByte()
+                    }
+                    resource.openedFile = opening?.file
+                    opening
+                } else {
+                    candidate?.takeIf { it.first > 0L && it.file == resource.openedFile }
+                }
+            } else null
             if (inspect && !binary) {
                 val prefix = response.peekBody(1024).string().trimStart().lowercase()
                 val dash = prefix.startsWith("<mpd") || prefix.startsWith("<?xml")
@@ -269,9 +313,6 @@ internal class MpvSessionTransport(
             output.flush()
             if (sendBody) {
                 val buffer = ByteArray(32768)
-                val version = if (resource.playbackRoot && binary && body.source().buffer[0L] != 0x47.toByte()) {
-                    response.resumableVersion(initial)
-                } else null
                 var delivered = 0L
                 fun forward(reply: Response) {
                     val source = reply.body.byteStream()
@@ -281,7 +322,7 @@ internal class MpvSessionTransport(
                         val count = try {
                             source.read(buffer)
                         } catch (failure: IOException) {
-                            if (version == null || reply !== response || failure is javax.net.ssl.SSLException ||
+                            if (slice == null || reply !== response || failure is javax.net.ssl.SSLException ||
                                 Thread.currentThread().isInterrupted) throw failure
                             return
                         }
@@ -291,20 +332,19 @@ internal class MpvSessionTransport(
                     }
                 }
                 forward(response)
-                val total = body.contentLength()
-                if (version != null && delivered in 1L until total && scope.isCurrent && !socket.isClosed) {
+                if (slice != null && delivered in 1L until body.contentLength() && scope.isCurrent &&
+                    !socket.isClosed && resource.openedFile == slice.file
+                ) {
+                    val offset = slice.first + delivered
                     response.close()
                     val resume = response.request.newBuilder()
-                        .header("Range", "bytes=$delivered-")
-                        .header("If-Range", version)
+                        .header("Range", slice.remainingRange(offset))
+                        .header("If-Range", slice.file.tag)
                         .tag(MpvResumeRequest::class.java, MpvResumeRequest)
                         .build()
                     execute(resume).use { next ->
                         scope.ensureCurrent()
-                        if (next.request.url == resume.url && next.code == 206 &&
-                            next.headers("ETag").singleOrNull() == version && next.hasExactRange(delivered, total) &&
-                            next.exactBody(total - delivered)
-                        ) forward(next)
+                        if (resource.openedFile == slice.file && slice.matches(next, offset)) forward(next)
                     }
                 }
                 output.flush()

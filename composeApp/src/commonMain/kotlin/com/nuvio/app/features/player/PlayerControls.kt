@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.rounded.Build
@@ -139,9 +140,11 @@ internal fun PlayerControlsShell(
     foldLayout: Boolean = false,
     gestureController: PlayerGestureController? = null,
     onWake: () -> Unit = {},
+    timerControl: SleepTimerControl? = null,
 ) {
     if (foldLayout) {
         FoldControls(
+            timerControl = timerControl,
             title = title,
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
@@ -231,6 +234,7 @@ internal fun PlayerControlsShell(
         ) {
             if (useLegacyLayout) {
                 PlayerHeader(
+                    timerControl = timerControl,
                     title = title,
                     streamTitle = streamTitle,
                     providerName = providerName,
@@ -264,6 +268,7 @@ internal fun PlayerControlsShell(
             } else {
                 if (showPlaybackControls) {
                     PlayerToolbar(
+                        timerControl = timerControl,
                         isLocked = isLocked,
                         onLockToggle = onLockToggle,
                         onBack = onBack,
@@ -397,6 +402,7 @@ internal fun PlayerControlsShell(
 
 @Composable
 private fun PlayerHeader(
+    timerControl: SleepTimerControl?,
     title: String,
     streamTitle: String,
     providerName: String,
@@ -532,6 +538,16 @@ private fun PlayerHeader(
                             buttonSize = metrics.headerIconSize + 16.dp,
                             iconSize = metrics.headerIconSize,
                             onClick = onOpenInExternalPlayer,
+                        )
+                    }
+                    if (timerControl != null) {
+                        PlayerHeaderIconButton(
+                            icon = Icons.Rounded.Bedtime,
+                            contentDescription = timerControl.label,
+                            buttonSize = metrics.headerIconSize + 16.dp,
+                            iconSize = metrics.headerIconSize,
+                            onClick = timerControl.open,
+                            tint = timerControl.tint,
                         )
                     }
                     if (onPartyClick != null) {

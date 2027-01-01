@@ -167,6 +167,8 @@ internal class PlayerScreenRuntime(
         if (percentOnlyResumeFraction != null) 0L else initialPositionMs,
     )
     var activeInitialProgressFraction by mutableStateOf(percentOnlyResumeFraction ?: initialProgressFraction)
+    var sleepTimer by mutableStateOf<PlayerSleepTimer?>(null)
+    var showSleepTimerDialog by mutableStateOf(false)
     var shouldPlay by mutableStateOf(true)
     var resizeMode by mutableStateOf(playerSettingsUiState.resizeMode)
     var layoutSize by mutableStateOf(IntSize.Zero)
@@ -290,7 +292,7 @@ internal class PlayerScreenRuntime(
     var showPartyPanel by mutableStateOf(false)
     var showPartyChat by mutableStateOf(false)
     val isPanelOpen: Boolean
-        get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showStreamInfo ||
+        get() = showSleepTimerDialog || showAudioModal || showSubtitleModal || showVideoSettingsModal || showStreamInfo ||
             showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal
     var partyBehind by mutableStateOf(false)
     var partyBehindMs by mutableStateOf<Long?>(null)

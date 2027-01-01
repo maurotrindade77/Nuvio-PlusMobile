@@ -168,7 +168,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     if (lastResetSourcePlaybackIdentity != sourceIdentity) {
         lastResetSourcePlaybackIdentity = sourceIdentity
         engineWindow.retainOnly(sourceIdentity)
-        shouldPlay = true
+        shouldPlay = sleepTimer !is PlayerSleepTimer.Paused || !blocksAutoAdvanceForSleep()
         pendingSeekTarget = null
         switchSpeed = null
         engineAlternative = null

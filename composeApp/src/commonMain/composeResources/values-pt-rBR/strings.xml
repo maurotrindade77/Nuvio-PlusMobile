@@ -634,6 +634,15 @@
     <string name="detail_trailers_title">Trailers</string>
     <string name="downloads_empty_episodes">Nenhum episódio concluído</string>
     <string name="downloads_missing_local_video">O vídeo salvo está indisponível. Verifique o armazenamento ou baixe o arquivo novamente.</string>
+    <string name="player_sleep_title">Temporizador de sono</string>
+    <string name="player_sleep_active">Temporizador de sono ativo</string>
+    <string name="player_sleep_hint">Escolha quando pausar o vídeo. O tempo continua contando mesmo em pausa.</string>
+    <string name="player_sleep_remaining">Pausa em %1$s</string>
+    <string name="player_sleep_minutes">%1$d min</string>
+    <string name="player_sleep_end">Parar ao fim deste episódio</string>
+    <string name="player_sleep_end_status">O próximo episódio não começará automaticamente.</string>
+    <string name="player_sleep_cancel">Desativar temporizador</string>
+    <string name="player_sleep_close">Fechar</string>
     <string name="downloads_all_seasons">Todas as temporadas</string>
     <string name="downloads_remaining">%1$s para baixar</string>
     <string name="downloads_remaining_min">Pelo menos %1$s para baixar</string>

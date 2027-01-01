@@ -223,6 +223,119 @@ class MpvSessionTransportTest {
         }
     }
 
+    private fun slice(first: Int, last: Int, interrupt: Boolean = false) = MockResponse()
+        .setResponseCode(206).setHeader("ETag", version)
+        .setHeader("Content-Range", "bytes $first-$last/${media.size}")
+        .setBody(Buffer().write(media, first, if (interrupt) cut else last - first + 1))
+        .setHeader("Content-Length", last - first + 1).apply {
+            if (interrupt) setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
+        }
+
+    @Test fun progressiveSeekBoundedOpeningPreservesBothEnds() {
+        MockWebServer().use { server ->
+            val client = recoveryClient()
+            MpvSessionTransport(scope(), client) { true }.use { transport ->
+                val route = transport.register(server.url("/video").toString(), emptyMap(), playbackRoot = true)
+                val req = Request.Builder().url(route).header("Range", "bytes=0-4095").build()
+                server.enqueue(slice(0, 4095, interrupt = true))
+                server.enqueue(slice(cut, 4095))
+                client.newCall(req).execute().use {
+                    assertEquals("bytes 0-4095/${media.size}", it.header("Content-Range"))
+                    assertContentEquals(media.copyOfRange(0, 4096), it.body.bytes())
+                }
+                assertEquals(2, server.requestCount)
+                assertEquals("bytes=0-4095", server.takeRequest().getHeader("Range"))
+                val resume = server.takeRequest()
+                assertEquals("bytes=$cut-4095", resume.getHeader("Range"))
+                assertEquals(version, resume.getHeader("If-Range"))
+            }
+        }
+    }
+
+    @Test fun progressiveSeekRejoinsAtAbsoluteByteWithoutReplayingTheResolver() {
+        MockWebServer().use { origin ->
+            MockWebServer().use { cdn ->
+                val client = recoveryClient()
+                MpvSessionTransport(scope(), client) { true }.use { transport ->
+                    val route = transport.register(origin.url("/resolve").toString(),
+                        mapOf("Cookie" to "private", "Authorization" to "secret"), playbackRoot = true)
+                    fun read(range: String): ByteArray {
+                        origin.enqueue(MockResponse().setResponseCode(302).setHeader("Location", cdn.url("/resolved")))
+                        val req = Request.Builder().url(route).header("Range", "bytes=$range").build()
+                        return client.newCall(req).execute().use { it.body.bytes() }
+                    }
+                    cdn.enqueue(slice(0, 127))
+                    assertContentEquals(media.copyOf(128), read("0-127"))
+                    val first = 113
+                    for (end in listOf("6200", "")) {
+                        val last = end.toIntOrNull() ?: media.lastIndex
+                        cdn.enqueue(slice(first, last, interrupt = true))
+                        cdn.enqueue(slice(first + cut, last))
+                        assertContentEquals(media.copyOfRange(first, last + 1), read("$first-$end"))
+                    }
+                    assertEquals(3, origin.requestCount)
+                    assertEquals(5, cdn.requestCount)
+                    assertEquals("bytes=0-127", cdn.takeRequest().getHeader("Range"))
+                    for (end in listOf("6200", "")) {
+                        assertEquals("bytes=$first-$end", cdn.takeRequest().getHeader("Range"))
+                        val retry = cdn.takeRequest()
+                        assertEquals("/resolved", retry.path)
+                        assertEquals("bytes=${first + cut}-$end", retry.getHeader("Range"))
+                        assertEquals(version, retry.getHeader("If-Range"))
+                        assertNull(retry.getHeader("Authorization"))
+                        assertNull(retry.getHeader("Cookie"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun progressiveSeekNeedsBinaryProofForTheSameFileAndCapability() {
+        MockWebServer().use { server ->
+            val client = recoveryClient()
+            MpvSessionTransport(scope(), client) { true }.use { transport ->
+                val route = transport.register(server.url("/video").toString(), emptyMap(), playbackRoot = true)
+                val other = transport.register(server.url("/other").toString(), emptyMap(), playbackRoot = true)
+                fun request(path: String, range: String) = Request.Builder().url(path).header("Range", "bytes=$range").build()
+                fun denied(path: String, interrupted: MockResponse) {
+                    val before = server.requestCount
+                    server.enqueue(interrupted)
+                    assertFailsWith<IOException> {
+                        client.newCall(request(path, "100-5000")).execute().use { it.body.bytes() }
+                    }
+                    assertEquals(before + 1, server.requestCount)
+                }
+                fun seek() = slice(100, 5000, interrupt = true)
+                denied(route, seek())
+                server.enqueue(slice(0, 127))
+                client.newCall(request(route, "0-127")).execute().use { it.body.bytes() }
+                denied(other, seek())
+                denied(route, seek().setHeader("ETag", "\"new\""))
+                denied(route, seek().setHeader("Content-Range", "bytes 100-5000/${media.size + 1}"))
+                denied(route, seek().setHeader("Retry-After", "3"))
+                denied(route, slice(101, 5001, interrupt = true))
+                denied(route, seek().setHeader("Content-Type", "video/mp2t"))
+            }
+        }
+    }
+
+    @Test fun progressiveSeekRejectsExtraBytesAndStopsAfterOneRetry() {
+        MockWebServer().use { server ->
+            val client = recoveryClient()
+            MpvSessionTransport(scope(), client) { true }.use { transport ->
+                val route = transport.register(server.url("/video").toString(), emptyMap(), playbackRoot = true)
+                val request = Request.Builder().url(route).header("Range", "bytes=0-5119").build()
+                for (second in listOf(slice(cut, 5120), slice(cut, 5119, interrupt = true))) {
+                    val before = server.requestCount
+                    server.enqueue(slice(0, 5119, interrupt = true))
+                    server.enqueue(second)
+                    assertFailsWith<IOException> { client.newCall(request).execute().use { it.body.bytes() } }
+                    assertEquals(before + 2, server.requestCount)
+                }
+            }
+        }
+    }
+
     @Test fun capabilityForwardsOnlyRegisteredResourcesAndKeepsRanges() {
         MockWebServer().use { origin ->
             MockWebServer().use { destination ->

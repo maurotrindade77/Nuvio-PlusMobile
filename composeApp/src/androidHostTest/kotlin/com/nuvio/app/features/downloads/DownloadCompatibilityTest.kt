@@ -154,6 +154,131 @@ class DownloadCompatibilityTest {
         }
     }
 
+    private fun missingHeaders() = MockResponse()
+        .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+
+    @Test fun segmentHeaderLossRetriesOnlyTheFinalUrlAtTheVerifiedOffset(): Unit = runBlocking {
+        MockWebServer().use { resolver ->
+            MockWebServer().use { cdn ->
+                resolver.enqueue(MockResponse().setResponseCode(302).setHeader("Location", cdn.url("/video")))
+                cdn.enqueue(range(0, cut - 1))
+                cdn.enqueue(missingHeaders())
+                cdn.enqueue(range(cut, media.lastIndex))
+                val item = downloadItem(resolver.url("/resolve").toString())
+                val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
+                assertFalse(scheduler.execute(scheduler.store.begin(item)) {})
+                val result = assertNotNull(scheduler.store.get(item.fileName))
+                assertEquals(DownloadStatus.Completed, result.item.status)
+                assertEquals(0, result.retryCount)
+                assertContentEquals(media, File(scheduler.directory, item.fileName).readBytes())
+                assertEquals(1, resolver.requestCount)
+                assertEquals(3, cdn.requestCount)
+                repeat(3) { index ->
+                    val request = cdn.takeRequest()
+                    assertEquals("/video", request.path)
+                    assertNull(request.getHeader("Authorization"))
+                    assertEquals(if (index == 0) null else "bytes=$cut-", request.getHeader("Range"))
+                    assertEquals(if (index == 0) null else tag, request.getHeader("If-Range"))
+                }
+            }
+        }
+    }
+
+    @Test fun segmentHeaderLossSharesTheSingleReconnectWithBodyLoss(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(range(0, cut - 1))
+            server.enqueue(missingHeaders())
+            server.enqueue(range(cut, media.lastIndex)
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            server.enqueue(MockResponse().setResponseCode(403))
+            val dir = temporary.newFolder()
+            val item = downloadItem(server.url("/video").toString())
+            var retries = 0
+            assertFailsWith<IOException> {
+                transferAndroidDownload(item, dir, null, quickReconnect = true,
+                    onReconnect = { bytes, total ->
+                        retries++
+                        assertEquals(cut.toLong(), bytes)
+                        assertEquals(media.size.toLong(), total)
+                    }, onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            }
+            assertEquals(1, retries)
+            assertEquals(3, server.requestCount)
+            val partial = File(dir, "${item.fileName}.part").readBytes()
+            assertTrue(partial.size in cut + 1 until media.size)
+            assertContentEquals(media.copyOf(partial.size), partial)
+        }
+    }
+
+    @Test fun segmentHeaderLossDuringReplacementPreservesOriginalOnDenial(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val dir = temporary.newFolder()
+            val item = downloadItem(server.url("/video").toString()).copy(totalBytes = null)
+            val old = ByteArray(cut) { 3 }
+            val part = File(dir, "${item.fileName}.part").apply { writeBytes(old) }
+            server.enqueue(MockResponse().setResponseCode(416))
+            server.enqueue(range(0, cut * 2 - 1))
+            server.enqueue(missingHeaders())
+            server.enqueue(MockResponse().setResponseCode(403))
+            var retries = 0
+            val failure = assertFailsWith<DownloadHttpException> {
+                transferAndroidDownload(item, dir, "\"old\"", quickReconnect = true,
+                    onReconnect = { bytes, total ->
+                        retries++
+                        assertEquals(cut.toLong(), bytes)
+                        assertNull(total)
+                    }, onHeaders = { _, _ -> fail("Published temporary headers") },
+                    onProgress = { _, _ -> fail("Published temporary progress") })
+            }
+            assertEquals(403, failure.statusCode)
+            assertEquals(1, retries)
+            assertEquals(4, server.requestCount)
+            repeat(2) { server.takeRequest() }
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("bytes=${cut * 2}-", request.getHeader("Range"))
+                assertEquals(tag, request.getHeader("If-Range"))
+            }
+            assertContentEquals(old, part.readBytes())
+            assertFalse(File(dir, "${item.fileName}.part.new").exists())
+        }
+    }
+
+    @Test fun segmentHeaderLossRejectsChangedVersion(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            val dir = temporary.newFolder()
+            val item = downloadItem(server.url("/video").toString())
+            server.enqueue(range(0, cut - 1))
+            server.enqueue(missingHeaders())
+            server.enqueue(range(cut, media.lastIndex).setHeader("ETag", "\"changed\""))
+            assertFailsWith<InvalidDownloadRange> {
+                transferAndroidDownload(item, dir, null, quickReconnect = true,
+                    onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+            }
+            assertEquals(3, server.requestCount)
+            assertContentEquals(media.copyOf(cut), File(dir, "${item.fileName}.part").readBytes())
+        }
+    }
+
+    @Test fun segmentHeaderLossCannotRepeatAnInitialRequestOrDisabledRetry(): Unit = runBlocking {
+        for (first in listOf(true, false)) {
+            MockWebServer().use { server ->
+                val dir = temporary.newFolder()
+                val item = downloadItem(server.url("/video").toString())
+                if (first) File(dir, "${item.fileName}.part").writeBytes(media.copyOf(cut))
+                else server.enqueue(range(0, cut - 1))
+                server.enqueue(missingHeaders())
+                server.enqueue(range(cut, media.lastIndex))
+                assertFailsWith<IOException> {
+                    transferAndroidDownload(item, dir, tag.takeIf { first }, quickReconnect = first,
+                        onReconnect = { _, _ -> fail("Unexpected retry") },
+                        onHeaders = { _, _ -> }, onProgress = { _, _ -> })
+                }
+                assertEquals(if (first) 1 else 2, server.requestCount)
+            }
+        }
+    }
+
     @Test fun segmentedRestartDenialPreservesOriginalAfterRecreation(): Unit = runBlocking {
         MockWebServer().use { server ->
             val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -100,6 +101,7 @@ private const val DimmedAlpha = 0.02f
 
 @Composable
 internal fun FoldControls(
+    timerControl: SleepTimerControl? = null,
     title: String,
     seasonNumber: Int?,
     episodeNumber: Int?,
@@ -224,6 +226,14 @@ internal fun FoldControls(
                 description = stringResource(Res.string.compose_player_lock_controls),
                 onClick = onLockToggle,
             )
+            if (timerControl != null) {
+                IconTile(
+                    icon = Icons.Rounded.Bedtime,
+                    description = timerControl.label,
+                    onClick = interact(timerControl.open),
+                    tint = timerControl.tint,
+                )
+            }
             if (onPartyClick != null) {
                 IconTile(
                     icon = Icons.Rounded.Groups,

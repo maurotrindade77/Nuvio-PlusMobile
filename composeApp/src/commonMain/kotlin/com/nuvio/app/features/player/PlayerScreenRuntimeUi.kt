@@ -374,6 +374,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             if (!snapshot.isLoading) initialLoadCompleted = true
                             if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
                             if (snapshot.isEnded) {
+                                finishSleepEpisode()
                                 shouldPlay = false
                                 controlsVisible = !playerControlsLocked
                             }
@@ -499,6 +500,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     val isInPip = rememberIsInPictureInPicture()
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
+    val timerControl = sleepControl(
+        !partyActive && !playbackSnapshot.isLive && !parentMetaId.startsWith(com.nuvio.app.LIVE_PREFIX) && !isInPip,
+    )
+    LaunchedEffect(isInPip) { if (isInPip) showSleepTimerDialog = false }
     val playerBadges = rememberPlayerBadges()
     LaunchedEffect(folded) {
         if (folded) {
@@ -513,6 +518,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         exit = fadeOut(),
     ) {
         PlayerControlsShell(
+            timerControl = timerControl,
             title = title,
             streamTitle = activeStreamTitle,
             providerName = activeProviderName,

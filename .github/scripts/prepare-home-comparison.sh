@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Host-test sources only. Keep the beta.31 scheduler independent of the candidate.
+# Host-test sources only. Keep the beta.32 scheduler independent of the candidate.
 set -euo pipefail
-control=5db7e6e944671ef2675d652fc719025fc738bd90
+control=661ea175355b6c4ebb1ff96b7d6bac9929e10b3e
 if ! git cat-file -e "$control^{commit}" 2>/dev/null; then
   git fetch --depth=1 --no-tags origin "$control"
 fi
 sources="$RUNNER_TEMP/home-pair"
 mkdir -p "$sources"
 git show "$control:composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt" |
-  sed 's/object HomeRepository {/object Beta31HomeRepository {/; s/isHomeCatalogStale/isBeta31HomeCatalogStale/g; /internal data class CatalogWindow/d; /internal expect fun catalogWindow/d' > "$sources/Beta31HomeRepository.kt"
+  sed 's/object HomeRepository {/object Beta32HomeRepository {/; s/isHomeCatalogStale/isBeta32HomeCatalogStale/g; /internal data class CatalogWindow/d; /internal expect fun catalogWindow/d' > "$sources/Beta32HomeRepository.kt"
 cp .github/scripts/HomeComparisonTest.kt "$sources/"
 cat > "$RUNNER_TEMP/home-pair.gradle" <<'GRADLE'
 gradle.projectsEvaluated {

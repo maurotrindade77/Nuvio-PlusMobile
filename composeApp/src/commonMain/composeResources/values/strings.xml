@@ -640,6 +640,15 @@
     <string name="downloads_downloading_count">%1$d downloading</string>
     <string name="downloads_empty_message">Long-press a stream and choose Download file to watch it offline.</string>
     <string name="downloads_missing_local_video">Saved video unavailable. Check storage or download the file again.</string>
+    <string name="player_sleep_title">Sleep timer</string>
+    <string name="player_sleep_active">Sleep timer active</string>
+    <string name="player_sleep_hint">Pause after a set time. The timer keeps counting while paused.</string>
+    <string name="player_sleep_remaining">Pausing in %1$s</string>
+    <string name="player_sleep_minutes">%1$d min</string>
+    <string name="player_sleep_end">Stop after this episode</string>
+    <string name="player_sleep_end_status">The next episode will not start automatically.</string>
+    <string name="player_sleep_cancel">Turn off timer</string>
+    <string name="player_sleep_close">Close</string>
     <string name="downloads_all_seasons">All seasons</string>
     <string name="downloads_remaining">%1$s left to download</string>
     <string name="downloads_remaining_min">At least %1$s left to download</string>
